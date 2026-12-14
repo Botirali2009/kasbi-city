@@ -73,7 +73,7 @@ export const SPOTS: Spot[] = [
   { id: 'atrium', label: 'Kirish zali', group: 'asosiy', x: 0, y: floorY(1), z: 5.2, yaw: 0, pitch: 0, fly: false },
   { id: 'balcony', label: '2-qavat balkoni', group: 'asosiy', x: 0, y: floorY(2), z: 0.6, yaw: Math.PI, pitch: -0.22, fly: false },
   { id: 'psychologist', label: 'Psixolog xonasi (210)', group: 'asosiy', x: -1.8, y: floorY(2), z: 0.0, yaw: 0.45, pitch: -0.04, fly: false },
-  { id: 'class206', label: 'Informatika (206)', group: 'asosiy', x: 27.8, y: floorY(2), z: 2.5, yaw: 0, pitch: -0.04, fly: false },
+  { id: 'class206', label: 'Informatika (206)', group: 'asosiy', x: 27.8, y: floorY(2), z: 2.35, yaw: Math.PI, pitch: -0.06, fly: false },
   { id: 'chem', label: 'Kimyo lab (212)', group: 'asosiy', x: 21.8, y: floorY(2), z: -3.2, yaw: 0.5, pitch: -0.05, fly: false },
   { id: 'phys', label: 'Fizika lab (111)', group: 'asosiy', x: 11.5, y: floorY(1), z: -3.2, yaw: 0.55, pitch: -0.05, fly: false },
   { id: 'bio', label: 'Biologiya lab (211)', group: 'asosiy', x: 11.5, y: floorY(2), z: -3.2, yaw: 0.55, pitch: -0.05, fly: false },

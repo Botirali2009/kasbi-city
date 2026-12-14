@@ -192,6 +192,156 @@ function buildInformatics45(gb: GeometryBuilder, r: RoomInfo, y: number): void {
   }
 }
 
+function buildInformatics206(gb: GeometryBuilder, r: RoomInfo, y: number): void {
+  // Room 206 (x = 22.98..32.70, z = 1.70..7.20): centered door on North wall (x = 27.14..28.44, z = 1.70)
+  // Entering through the door (facing +Z South toward windows):
+  // - Right side (-X, West wall & NW zone): Teaching board wall + Teacher's workstation
+  // - Perimeter wrap-around student PCs facing the wall: from 1st South window -> East wall -> North wall up to the door
+  addRoomCommonFixtures(gb, r, y, { accentWall: true, projector: true, ac: true, blinds: true });
+
+  // 1. Teaching Wall on West wall (r.x0, right side when entering)
+  const bx = r.x0 + 0.025;
+  // White marker board + marker tray + 65" interactive smartboard (stopping clear of South PC desk at z = 6.58)
+  gb.box(bx, y + 0.9, r.z0 + 0.7, bx + 0.04, y + 2.1, r.z0 + 2.85, { d: 'rail', px: 'board' });
+  gb.box(bx, y + 0.85, r.z0 + 0.7, bx + 0.1, y + 0.9, r.z0 + 2.85, 'rail');
+  gb.box(bx, y + 0.95, r.z0 + 3.05, bx + 0.06, y + 2.02, r.z0 + 4.55, 'metal');
+  gb.picZ('smartBoard', bx + 0.06, r.z0 + 3.11, r.z0 + 4.49, y + 1.01, y + 1.96, 1, 0.005);
+  // Wall clock & Uzbekistan emblem above the board
+  gb.picZ('clock', bx + 0.02, r.z0 + 2.45, r.z0 + 3.01, y + 2.38, y + 2.94, 1, 0.01);
+  gb.picZ('emblem', bx + 0.02, r.z0 + 1.45, r.z0 + 2.05, y + 2.38, y + 2.98, 1, 0.01);
+
+  // Informational poster framed high on East wall above student monitors
+  gb.picZ('posters', r.x1, r.z0 + 1.15, r.z1 - 1.15, y + 1.42, y + 2.42, -1, 0.02);
+
+  // 2. Teacher's Station on the right side immediately upon entering (clear of door swing x = 27.14..28.44)
+  const tdX0 = r.x0 + 1.37; // 24.35
+  const tdX1 = r.x0 + 2.97; // 25.95
+  const tdZ0 = r.z0 + 1.02; // 2.72
+  const tdZ1 = r.z0 + 1.72; // 3.42
+  const tdXC = (tdX0 + tdX1) * 0.5;
+  gb.box(tdX0, y + 0.72, tdZ0, tdX1, y + 0.755, tdZ1, 'desk');
+  gb.box(tdX0 + 0.04, y, tdZ0 + 0.04, tdX0 + 0.08, y + 0.72, tdZ1 - 0.04, 'white');
+  gb.box(tdX1 - 0.08, y, tdZ0 + 0.04, tdX1 - 0.04, y + 0.72, tdZ1 - 0.04, 'white');
+  gb.box(tdX0 + 0.08, y + 0.2, tdZ1 - 0.06, tdX1 - 0.08, y + 0.72, tdZ1 - 0.02, 'white'); // front modesty panel
+  addPcWorkstation(gb, {
+    id: 'room-206-teacher-pc',
+    label: "206-xona O'qituvchi PC",
+    deskTopY: y + 0.755,
+    floorY: y,
+    sx: tdXC,
+    sz: tdZ1 - 0.2,
+    nx: 0,
+    nz: -1,
+    screenW: 0.48,
+    screenH: 0.285,
+    withTower: true,
+    compact: false,
+  });
+  addSwivelChair(gb, tdXC, y, tdZ0 - 0.48, 0, 1, 'chairNavy', { executive: true, armrests: true });
+
+  // Network server rack & classroom cabinet tucked neatly in NW corner behind teacher
+  gb.box(r.x0 + 0.08, y, r.z0 + 0.06, r.x0 + 0.64, y + 2.05, r.z0 + 0.56, { d: 'metal', pz: 'serverRack' });
+  gb.box(r.x0 + 0.7, y, r.z0 + 0.06, r.x0 + 1.32, y + 1.98, r.z0 + 0.48, { d: 'desk', pz: 'bookshelf' });
+
+  // 3. Continuous Wrap-Around Perimeter Computer Desks (3 walls: South -> East -> North to door)
+  const deskDepth = 0.62;
+  const southX0 = r.x0 + 0.47; // 23.45 — right at the edge of the 1st South window!
+  const eastX0 = r.x1 - deskDepth - 0.02; // 32.06
+  const eastX1 = r.x1 - 0.02; // 32.68
+  const southZ0 = r.z1 - deskDepth; // 6.58
+  const southZ1 = r.z1; // 7.20
+  const northZ0 = r.z0 + 0.02; // 1.72
+  const northZ1 = northZ0 + deskDepth; // 2.34
+  const northX0 = 28.6; // stops cleanly beside door frame (x = 28.44)
+
+  // South window wall desk run
+  gb.box(southX0, y + 0.72, southZ0, eastX1, y + 0.755, southZ1, 'white');
+  gb.box(southX0 + 0.04, y + 0.44, southZ1 - 0.06, eastX1 - 0.04, y + 0.72, southZ1 - 0.02, 'metal');
+  for (const lx of [southX0 + 0.03, 25.55, 27.75, 29.95, eastX1 - 0.04]) {
+    gb.box(lx - 0.02, y, southZ0 + 0.04, lx + 0.02, y + 0.72, southZ1 - 0.04, 'metal');
+  }
+
+  // East wall desk run (seamless abutment between South and North runs — zero overlap)
+  gb.box(eastX0, y + 0.72, northZ1, eastX1, y + 0.755, southZ0, 'white');
+  gb.box(eastX1 - 0.06, y + 0.44, northZ1 + 0.02, eastX1 - 0.02, y + 0.72, southZ0 - 0.02, 'metal');
+  for (const lz of [northZ1 + 0.04, 3.56, 4.5, 5.42, southZ0 - 0.04]) {
+    gb.box(eastX0 + 0.04, y, lz - 0.02, eastX1 - 0.04, y + 0.72, lz + 0.02, 'metal');
+  }
+
+  // North corridor wall desk run (from East wall corner right up to the door)
+  gb.box(northX0, y + 0.72, northZ0, eastX1, y + 0.755, northZ1, 'white');
+  gb.box(northX0 + 0.04, y + 0.44, northZ0 + 0.02, eastX1 - 0.04, y + 0.72, northZ0 + 0.06, 'metal');
+  for (const lx of [northX0 + 0.04, 29.58, 30.58, eastX1 - 0.04]) {
+    gb.box(lx - 0.02, y, northZ0 + 0.04, lx + 0.02, y + 0.72, northZ1 - 0.04, 'metal');
+  }
+
+  // 4. Student PC Workstations + Swivel Chairs facing the walls
+  let pcIdx = 1;
+
+  // South window wall: 7 spacious stations starting under the 1st window
+  const southXs = [23.95, 25.05, 26.15, 27.25, 28.35, 29.45, 30.55];
+  for (const px of southXs) {
+    addPcWorkstation(gb, {
+      id: `room-206-pc-${pcIdx}`,
+      label: `206-xona Informatika PC #${pcIdx}`,
+      deskTopY: y + 0.755,
+      floorY: y,
+      sx: px,
+      sz: southZ1 - 0.16,
+      nx: 0,
+      nz: -1,
+      screenW: 0.46,
+      screenH: 0.275,
+      withTower: true,
+      compact: false,
+    });
+    addSwivelChair(gb, px, y, southZ0 - 0.32, 0, 1, 'chairNavy', { armrests: false });
+    pcIdx++;
+  }
+
+  // East wall: 4 stations wrapping from South corner to North corner
+  const eastZs = [5.72, 4.82, 3.92, 3.02];
+  for (const pz of eastZs) {
+    addPcWorkstation(gb, {
+      id: `room-206-pc-${pcIdx}`,
+      label: `206-xona Informatika PC #${pcIdx}`,
+      deskTopY: y + 0.755,
+      floorY: y,
+      sx: eastX1 - 0.16,
+      sz: pz,
+      nx: -1,
+      nz: 0,
+      screenW: 0.46,
+      screenH: 0.275,
+      withTower: true,
+      compact: false,
+    });
+    addSwivelChair(gb, eastX0 - 0.32, y, pz, 1, 0, 'chairNavy', { armrests: false });
+    pcIdx++;
+  }
+
+  // North corridor wall: 3 stations running from East corner right up to the door
+  const northXs = [30.92, 29.96, 29.0];
+  for (const px of northXs) {
+    addPcWorkstation(gb, {
+      id: `room-206-pc-${pcIdx}`,
+      label: `206-xona Informatika PC #${pcIdx}`,
+      deskTopY: y + 0.755,
+      floorY: y,
+      sx: px,
+      sz: northZ0 + 0.16,
+      nx: 0,
+      nz: 1,
+      screenW: 0.46,
+      screenH: 0.275,
+      withTower: true,
+      compact: false,
+    });
+    addSwivelChair(gb, px, y, northZ1 + 0.32, 0, -1, 'chairNavy', { armrests: false });
+    pcIdx++;
+  }
+}
+
 function buildScienceLab(gb: GeometryBuilder, r: RoomInfo, y: number, kind: 'chemistry' | 'physics' | 'biology'): void {
   addRoomCommonFixtures(gb, r, y, { accentWall: true, projector: true, ac: true, blinds: true });
   const chart = kind === 'chemistry' ? 'periodicTable' : kind === 'physics' ? 'physicsChart' : 'biologyChart';
@@ -605,7 +755,8 @@ function buildStoreRoom(gb: GeometryBuilder, r: RoomInfo, y: number): void {
 export function populateRoomInterior(gb: GeometryBuilder, r: RoomInfo, y: number): void {
   switch (r.kind) {
     case 'informatics':
-      buildInformatics45(gb, r, y);
+      if (r.id === 206) buildInformatics206(gb, r, y);
+      else buildInformatics45(gb, r, y);
       break;
     case 'chemistry':
     case 'physics':
