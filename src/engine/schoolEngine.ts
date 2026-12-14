@@ -7,6 +7,7 @@ import { buildMainBuilding, buildRoomPlateAtlas, buildSideBlocks } from './inter
 import { buildExteriorDynamic, buildExteriorStatic, type AnimatedFlag } from './exteriorBuilder';
 import { createDevZoneGroup, formatDevInfo, resolveLocationName } from './devZones';
 import { FootstepSynth, type SurfaceType } from './footsteps';
+import { PostFx, type PostFxLevel, type PostFxTuning } from './postFx';
 import { DRINK_DURATION, InteractableManager, PC_BOOT_DURATION } from './interactables';
 import type { PcStationSpec, WaterCoolerSpec } from './geometryBuilder';
 import type { HudSnapshot, JoystickState, PcSession, QualityPreset, RoomInfo, Spot, UserSettings } from '../types/scene';
@@ -27,6 +28,8 @@ interface QualitySettings {
   anisotropy: number;
   fogFar: number;
   atriumLight: boolean;
+  /** Post-processing level (AO + bloom + colour grade); null = render directly */
+  postFx: PostFxLevel | null;
 }
 
 const QUALITY_CONFIG: Record<QualityPreset, QualitySettings> = {
@@ -37,6 +40,7 @@ const QUALITY_CONFIG: Record<QualityPreset, QualitySettings> = {
     anisotropy: 2,
     fogFar: 320,
     atriumLight: false,
+    postFx: null,
   },
   medium: {
     pixelRatioMax: 1.5,
@@ -45,6 +49,7 @@ const QUALITY_CONFIG: Record<QualityPreset, QualitySettings> = {
     anisotropy: 4,
     fogFar: 440,
     atriumLight: true,
+    postFx: 'medium',
   },
   high: {
     pixelRatioMax: 2.0,
@@ -53,6 +58,7 @@ const QUALITY_CONFIG: Record<QualityPreset, QualitySettings> = {
     anisotropy: 8,
     fogFar: 560,
     atriumLight: true,
+    postFx: 'high',
   },
 };
 
@@ -120,6 +126,7 @@ declare global {
       goSpot: (id: string) => void;
       setQuality: (q: QualityPreset) => void;
       toggleDev: () => void;
+      postFx: (partial?: Partial<PostFxTuning>) => PostFxTuning | null;
       getState: () => { x: number; y: number; z: number; yaw: number; pitch: number; fly: boolean; zone: string };
     };
   }
@@ -142,6 +149,8 @@ export class SchoolEngine {
   private fog!: THREE.Fog;
   private skyMesh!: THREE.Mesh;
   private envRenderTarget: THREE.WebGLRenderTarget | null = null;
+  private postFx: PostFx | null = null;
+  private postFxTuning: PostFxTuning | null = null;
   private matLib!: MaterialLibrary;
   private devZoneHandle!: { group: THREE.Group; dispose: () => void };
 
@@ -389,6 +398,27 @@ export class SchoolEngine {
 
     const startSpot = SPOTS.find((s) => s.id === 'facade') ?? SPOTS[0];
     this.applySpot(startSpot);
+
+    this.rebuildPostFx();
+  }
+
+  /** (Re)creates the post-processing chain for the current quality preset. */
+  private rebuildPostFx(): void {
+    if (this.postFx) {
+      this.postFxTuning = this.postFx.getTuning();
+      this.postFx.dispose();
+      this.postFx = null;
+    }
+    const level = QUALITY_CONFIG[this.settings.quality].postFx;
+    if (!level || this.isSoftwareGl || !this.renderer.capabilities.isWebGL2) return;
+    try {
+      const width = Math.max(1, this.container.clientWidth || window.innerWidth);
+      const height = Math.max(1, this.container.clientHeight || window.innerHeight);
+      this.postFx = new PostFx(this.renderer, this.scene, this.camera, level, width, height, this.postFxTuning ?? undefined);
+    } catch (err) {
+      console.warn('PostFx disabled:', err);
+      this.postFx = null;
+    }
   }
 
   private bindEvents(): void {
@@ -455,6 +485,10 @@ export class SchoolEngine {
       },
       setQuality: (q) => this.updateSettings({ quality: q }),
       toggleDev: () => this.toggleDevMode(),
+      postFx: (partial) => {
+        if (!this.postFx) return null;
+        return partial ? this.postFx.setTuning(partial) : this.postFx.getTuning();
+      },
       getState: () => ({
         x: Number(this.pos.x.toFixed(2)),
         y: Number(this.pos.y.toFixed(2)),
@@ -546,6 +580,7 @@ export class SchoolEngine {
     this.interiorLights.forEach((pl) => {
       pl.visible = q.atriumLight;
     });
+    this.rebuildPostFx();
   }
 
   public goToElevatorFloor(floorNum: number): void {
@@ -841,6 +876,7 @@ export class SchoolEngine {
     const maxPR = this.isSoftwareGl ? 1 : q.pixelRatioMax;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPR));
     this.renderer.setSize(width, height);
+    this.postFx?.setSize(width, height);
     if (this.pcFocus && this.pcFocus.phase === 'active') {
       this.pcFocus.targetPos = this.computePcCameraTarget(this.pcFocus.pc);
       this.camera.position.copy(this.pcFocus.targetPos);
@@ -1372,7 +1408,8 @@ export class SchoolEngine {
       if (!this.isSoftwareGl || Math.floor(this.elapsed * 12) !== Math.floor((this.elapsed - dt) * 12)) {
         this.updateFlags(this.elapsed);
       }
-      this.renderer.render(this.scene, this.camera);
+      if (this.postFx) this.postFx.render(dt);
+      else this.renderer.render(this.scene, this.camera);
     }
 
     this.hudTimer += dt;
@@ -1434,6 +1471,8 @@ export class SchoolEngine {
     this.devZoneHandle?.dispose();
     this.matLib?.dispose();
     this.envRenderTarget?.dispose();
+    this.postFx?.dispose();
+    this.postFx = null;
 
     if (this.renderer) {
       this.renderer.dispose();
