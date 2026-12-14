@@ -1,0 +1,469 @@
+import * as THREE from 'three';
+import type { RoomInfo, RoomKind } from '../types/scene';
+
+export interface BoxFaceMap {
+  px?: string | null;
+  nx?: string | null;
+  py?: string | null;
+  ny?: string | null;
+  pz?: string | null;
+  nz?: string | null;
+  d?: string | null;
+}
+
+export interface WallOpening {
+  a: number;
+  b: number;
+  y0: number;
+  y1: number;
+  k: 'w' | 'bw' | 'd'; // w = regular window, bw = blue reflective curtain glass, d = door
+  leaf?: number;
+  hinge?: 'a' | 'b';
+}
+
+export interface WallSpec {
+  ax: 'x' | 'z';
+  c: number;
+  t?: number;
+  a0: number;
+  a1: number;
+  y0: number;
+  y1: number;
+  yb?: number;
+  mn: string;
+  mp: string;
+  md?: string;
+  ops?: WallOpening[];
+  col?: boolean;
+}
+
+export interface PlateQuad {
+  id: number | string;
+  v: [number[], number[], number[], number[]];
+  n: [number, number, number];
+}
+
+interface GeomBuf {
+  p: number[];
+  n: number[];
+  u: number[];
+  i: number[];
+}
+
+export interface InteractiveDoorSpec {
+  ax: 'x' | 'z';
+  c: number;
+  h: number;
+  a: number;
+  b: number;
+  y0: number;
+  y1: number;
+  leaf: number;
+  hinge: 'a' | 'b';
+  style?: 'wood' | 'glass';
+  label?: string;
+}
+
+export interface WaterCoolerSpec {
+  x: number;
+  y: number;
+  z: number;
+  spoutX: number;
+  spoutY: number;
+  spoutZ: number;
+  jugX: number;
+  jugY: number;
+  jugZ: number;
+  faceDirZ: number;
+}
+
+export interface PcStationSpec {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  screenX: number;
+  screenY: number;
+  screenZ: number;
+  nx: number;
+  nz: number;
+  screenW: number;
+  screenH: number;
+  label: string;
+}
+
+export interface IndoorFlagSpec {
+  x: number;
+  y: number;
+  z: number;
+  mat: string;
+  yaw: number;
+}
+
+export type CollisionBox = [number, number, number, number, number, number]; // x0,z0,x1,z1,y0,y1
+export type SurfaceEntry = [number, number, number, number, number] | [number, number, number, number, number, number];
+
+const NON_SHADOW_CASTERS = new Set([
+  'glass',
+  'blueGlass',
+  'glassBalustrade',
+  'waterBlue',
+  'grass',
+  'paving',
+  'pavingRed',
+  'asphalt',
+  'field',
+  'whiteLine',
+  'lamp',
+  'lampWarm',
+  'exitSign',
+  'net',
+]);
+
+export class GeometryBuilder {
+  private bufs: Record<string, GeomBuf> = {};
+  public col: CollisionBox[] = [];
+  public sur: SurfaceEntry[] = [];
+  public rooms: RoomInfo[] = [];
+  public plates: PlateQuad[] = [];
+  public labels: Array<number | string> = [];
+  public plants: Array<[number, number, number]> = [];
+  public excl: Array<[number, number, number, number]> = [];
+  public gymHoops: Array<[number, number, number]> = [];
+  public gymBalls: Array<[number, number, number]> = [];
+  public doors: InteractiveDoorSpec[] = [];
+  public coolers: WaterCoolerSpec[] = [];
+  public pcs: PcStationSpec[] = [];
+  public indoorFlags: IndoorFlagSpec[] = [];
+
+  private getBuf(m: string): GeomBuf {
+    let b = this.bufs[m];
+    if (!b) {
+      b = { p: [], n: [], u: [], i: [] };
+      this.bufs[m] = b;
+    }
+    return b;
+  }
+
+  public quad(
+    m: string,
+    a: number[],
+    b: number[],
+    c: number[],
+    d: number[],
+    nx: number,
+    ny: number,
+    nz: number,
+    ua: number[],
+    ub: number[],
+    uc: number[],
+    ud: number[],
+  ): void {
+    const q = this.getBuf(m);
+    const k = q.p.length / 3;
+    q.p.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], d[0], d[1], d[2]);
+    q.n.push(nx, ny, nz, nx, ny, nz, nx, ny, nz, nx, ny, nz);
+    q.u.push(ua[0], ua[1], ub[0], ub[1], uc[0], uc[1], ud[0], ud[1]);
+    q.i.push(k, k + 1, k + 2, k, k + 2, k + 3);
+  }
+
+  public box(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, m: string | BoxFaceMap): void {
+    if (x0 > x1) [x0, x1] = [x1, x0];
+    if (y0 > y1) [y0, y1] = [y1, y0];
+    if (z0 > z1) [z0, z1] = [z1, z0];
+    const isStr = typeof m === 'string';
+    const face = (k: keyof BoxFaceMap): string | null | undefined =>
+      isStr ? m : m[k] !== undefined ? m[k] : m.d;
+
+    let a: string | null | undefined;
+    if ((a = face('px')))
+      this.quad(a, [x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], 1, 0, 0, [-z1, y0], [-z0, y0], [-z0, y1], [-z1, y1]);
+    if ((a = face('nx')))
+      this.quad(a, [x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], -1, 0, 0, [z0, y0], [z1, y0], [z1, y1], [z0, y1]);
+    if ((a = face('py')))
+      this.quad(a, [x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], 0, 1, 0, [x0, -z1], [x1, -z1], [x1, -z0], [x0, -z0]);
+    if ((a = face('ny')))
+      this.quad(a, [x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], 0, -1, 0, [x0, z0], [x1, z0], [x1, z1], [x0, z1]);
+    if ((a = face('pz')))
+      this.quad(a, [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], 0, 0, 1, [x0, y0], [x1, y0], [x1, y1], [x0, y1]);
+    if ((a = face('nz')))
+      this.quad(a, [x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], 0, 0, -1, [-x1, y0], [-x0, y0], [-x0, y1], [-x1, y1]);
+  }
+
+  public addCol(x0: number, z0: number, x1: number, z1: number, y0: number, y1: number): void {
+    this.col.push([Math.min(x0, x1), Math.min(z0, z1), Math.max(x0, x1), Math.max(z0, z1), y0, y1]);
+  }
+
+  public addPlat(x0: number, z0: number, x1: number, z1: number, y: number): void {
+    this.sur.push([Math.min(x0, x1), Math.min(z0, z1), Math.max(x0, x1), Math.max(z0, z1), y]);
+  }
+
+  public addRamp(x0: number, z0: number, x1: number, z1: number, h0: number, h1: number): void {
+    this.sur.push([x0, z0, x1, z1, h0, h1]);
+  }
+
+  public addRoom(f: number, n: number, ix0: number, iz0: number, ix1: number, iz1: number, kind: RoomKind): number {
+    const id = f * 100 + n;
+    this.rooms.push({ id, f, x0: ix0, z0: iz0, x1: ix1, z1: iz1, kind });
+    return id;
+  }
+
+  public plateX(id: number | string, mid: number, c: number, s: number, y: number): void {
+    this.labels.push(id);
+    const z = c - s * 0.114;
+    const w = 0.5;
+    const y0 = y + 2.2;
+    const y1 = y + 2.68;
+    if (s > 0) {
+      this.plates.push({ id, v: [[mid + w, y0, z], [mid - w, y0, z], [mid - w, y1, z], [mid + w, y1, z]], n: [0, 0, -1] });
+    } else {
+      this.plates.push({ id, v: [[mid - w, y0, z], [mid + w, y0, z], [mid + w, y1, z], [mid - w, y1, z]], n: [0, 0, 1] });
+    }
+  }
+
+  public plateZ(id: number | string, mid: number, c: number, s: number, y: number): void {
+    this.labels.push(id);
+    const x = c - s * 0.114;
+    const w = 0.5;
+    const y0 = y + 2.2;
+    const y1 = y + 2.68;
+    if (s > 0) {
+      this.plates.push({ id, v: [[x, y0, mid - w], [x, y0, mid + w], [x, y1, mid + w], [x, y1, mid - w]], n: [-1, 0, 0] });
+    } else {
+      this.plates.push({ id, v: [[x, y0, mid + w], [x, y0, mid - w], [x, y1, mid - w], [x, y1, mid + w]], n: [1, 0, 0] });
+    }
+  }
+
+  public picX(m: string, z: number, xa: number, xb: number, y0: number, y1: number, dir: number, off: number): void {
+    if (dir > 0) {
+      this.quad(m, [xa, y0, z + off], [xb, y0, z + off], [xb, y1, z + off], [xa, y1, z + off], 0, 0, 1, [0, 0], [1, 0], [1, 1], [0, 1]);
+    } else {
+      this.quad(m, [xb, y0, z - off], [xa, y0, z - off], [xa, y1, z - off], [xb, y1, z - off], 0, 0, -1, [0, 0], [1, 0], [1, 1], [0, 1]);
+    }
+  }
+
+  public picZ(m: string, x: number, za: number, zb: number, y0: number, y1: number, dir: number, off: number): void {
+    if (dir > 0) {
+      this.quad(m, [x + off, y0, zb], [x + off, y0, za], [x + off, y1, za], [x + off, y1, zb], 1, 0, 0, [0, 0], [1, 0], [1, 1], [0, 1]);
+    } else {
+      this.quad(m, [x - off, y0, za], [x - off, y0, zb], [x - off, y1, zb], [x - off, y1, za], -1, 0, 0, [0, 0], [1, 0], [1, 1], [0, 1]);
+    }
+  }
+
+  public fwRowX(z: number, x0: number, x1: number, n: number, w: number, y0: number, y1: number, dir: number): void {
+    for (let i = 0; i < n; i++) {
+      const m = x0 + ((x1 - x0) * (i + 0.5)) / n;
+      this.picX('winFake', z, m - w / 2, m + w / 2, y0, y1, dir, 0.03);
+    }
+  }
+
+  public wall(o: WallSpec): void {
+    const t = o.t ?? 0.2;
+    const h = t / 2;
+    const ax = o.ax;
+    const c = o.c;
+    const md = o.md ?? o.mp;
+    const mats: BoxFaceMap = ax === 'x' ? { nz: o.mn, pz: o.mp, d: md } : { nx: o.mn, px: o.mp, d: md };
+
+    const bx = (a0: number, a1: number, y0: number, y1: number, m: string | BoxFaceMap, hh = h) => {
+      if (a1 - a0 < 1e-4 || y1 - y0 < 1e-4) return;
+      if (ax === 'x') this.box(a0, y0, c - hh, a1, y1, c + hh, m);
+      else this.box(c - hh, y0, a0, c + hh, y1, a1, m);
+    };
+    const cl = (a0: number, a1: number) => {
+      if (o.col === false || a1 - a0 < 1e-4) return;
+      if (ax === 'x') this.addCol(a0, c - h, a1, c + h, o.y0, o.y1);
+      else this.addCol(c - h, a0, c + h, a1, o.y0, o.y1);
+    };
+
+    const ops = (o.ops ?? []).slice().sort((p, q) => p.a - q.a);
+    const yb = o.yb !== undefined ? o.yb : o.y0;
+    let cur = o.a0;
+
+    ops.forEach((op) => {
+      bx(cur, op.a, o.y0, o.y1, mats);
+      cl(cur, op.a);
+      const y0 = yb + op.y0;
+      const y1 = yb + op.y1;
+      bx(op.a, op.b, o.y0, y0, mats);
+      bx(op.a, op.b, y1, o.y1, mats);
+
+      if (op.k === 'w' || op.k === 'bw') {
+        const glassMat = op.k === 'bw' ? 'blueGlass' : 'glass';
+        bx(op.a, op.b, y0, y1, glassMat, 0.015);
+        // Perimeter window frame
+        bx(op.a, op.a + 0.055, y0, y1, 'white', 0.045);
+        bx(op.b - 0.055, op.b, y0, y1, 'white', 0.045);
+        const n = op.k === 'bw' ? Math.max(2, Math.round((op.b - op.a) / 1.05)) : Math.max(2, Math.round((op.b - op.a) / 1.1));
+        for (let i = 1; i < n; i++) {
+          const m = op.a + ((op.b - op.a) * i) / n;
+          bx(m - 0.032, m + 0.032, y0, y1, 'white', 0.04);
+        }
+        if (op.k === 'bw') {
+          // Horizontal curtain wall grid mullions matching the real blue glass facade
+          const rows = Math.max(2, Math.round((y1 - y0) / 0.92));
+          for (let r = 1; r < rows; r++) {
+            const yy = y0 + ((y1 - y0) * r) / rows;
+            bx(op.a, op.b, yy - 0.032, yy + 0.032, 'white', 0.042);
+          }
+        } else {
+          const yy = y0 + (y1 - y0) * 0.7;
+          bx(op.a, op.b, yy - 0.032, yy + 0.032, 'white', 0.04);
+        }
+        bx(op.a - 0.04, op.b + 0.04, y0, y0 + 0.055, 'white', h + 0.06);
+        bx(op.a, op.b, y1 - 0.055, y1, 'white', 0.05);
+        cl(op.a, op.b);
+      } else if (op.k === 'd') {
+        // Door jamb trim
+        bx(op.a, op.a + 0.04, y0, y1, 'white', h + 0.01);
+        bx(op.b - 0.04, op.b, y0, y1, 'white', h + 0.01);
+        bx(op.a, op.b, y1 - 0.04, y1, 'white', h + 0.01);
+        // Automatically bridge floor platform across the wall thickness so ZERO doorway dips/pits ever occur!
+        if (op.y0 <= 0.05) {
+          if (ax === 'x') this.addPlat(op.a - 0.06, c - h - 0.16, op.b + 0.06, c + h + 0.16, y0);
+          else this.addPlat(c - h - 0.16, op.a - 0.06, c + h + 0.16, op.b + 0.06, y0);
+        }
+        if (op.leaf) {
+          // Emit dynamic pivoted interactive door leaf instead of static baked boxes
+          this.doors.push({
+            ax,
+            c,
+            h,
+            a: op.a + 0.04,
+            b: op.b - 0.04,
+            y0,
+            y1: y1 - 0.04,
+            leaf: op.leaf,
+            hinge: op.hinge ?? 'a',
+            style: 'wood',
+          });
+        }
+        if (y0 > o.y0 + 0.3 && o.col !== false) {
+          if (ax === 'x') this.addCol(op.a, c - h, op.b, c + h, o.y0, y0 - 0.25);
+          else this.addCol(c - h, op.a, c + h, op.b, o.y0, y0 - 0.25);
+        }
+      }
+      cur = op.b;
+    });
+
+    bx(cur, o.a1, o.y0, o.y1, mats);
+    cl(cur, o.a1);
+  }
+
+  public hip(x0: number, z0: number, x1: number, z1: number, y: number, h: number, m: string, openS = false): void {
+    const dx = x1 - x0;
+    const dz = z1 - z0;
+    if (dx >= dz) {
+      const r = dz / 2;
+      const len = Math.sqrt(r * r + h * h);
+      const xa = x0 + r;
+      const xb = x1 - r;
+      const zc = (z0 + z1) / 2;
+      const a = r / len;
+      const b = h / len;
+      this.quad(m, [x0, y, z1], [x1, y, z1], [xb, y + h, zc], [xa, y + h, zc], 0, a, b, [x0, 0], [x1, 0], [xb, len], [xa, len]);
+      this.quad(m, [x1, y, z0], [x0, y, z0], [xa, y + h, zc], [xb, y + h, zc], 0, a, -b, [x1, 0], [x0, 0], [xa, len], [xb, len]);
+      this.quad(m, [x0, y, z0], [x0, y, z1], [xa, y + h, zc], [xa, y + h, zc], -b, a, 0, [z0, 0], [z1, 0], [zc, len], [zc, len]);
+      this.quad(m, [x1, y, z1], [x1, y, z0], [xb, y + h, zc], [xb, y + h, zc], b, a, 0, [z1, 0], [z0, 0], [zc, len], [zc, len]);
+    } else {
+      const r = dx / 2;
+      const len = Math.sqrt(r * r + h * h);
+      const za = z0 + r;
+      const zb = openS ? z1 : z1 - r;
+      const xc = (x0 + x1) / 2;
+      const a = r / len;
+      const b = h / len;
+      this.quad(m, [x1, y, z1], [x1, y, z0], [xc, y + h, za], [xc, y + h, zb], b, a, 0, [z1, 0], [z0, 0], [za, len], [zb, len]);
+      this.quad(m, [x0, y, z0], [x0, y, z1], [xc, y + h, zb], [xc, y + h, za], -b, a, 0, [z0, 0], [z1, 0], [zb, len], [za, len]);
+      if (!openS) {
+        this.quad(m, [x0, y, z1], [x1, y, z1], [xc, y + h, zb], [xc, y + h, zb], 0, a, b, [x0, 0], [x1, 0], [xc, len], [xc, len]);
+      }
+      this.quad(m, [x1, y, z0], [x0, y, z0], [xc, y + h, za], [xc, y + h, za], 0, a, -b, [x1, 0], [x0, 0], [xc, len], [xc, len]);
+    }
+  }
+
+  public gable(x0: number, z0: number, x1: number, z1: number, y: number, h: number, m: string): void {
+    const r = (z1 - z0) / 2;
+    const len = Math.sqrt(r * r + h * h);
+    const a = r / len;
+    const b = h / len;
+    const zc = (z0 + z1) / 2;
+    this.quad(m, [x0, y, z1], [x1, y, z1], [x1, y + h, zc], [x0, y + h, zc], 0, a, b, [x0, 0], [x1, 0], [x1, len], [x0, len]);
+    this.quad(m, [x1, y, z0], [x0, y, z0], [x0, y + h, zc], [x1, y + h, zc], 0, a, -b, [x1, 0], [x0, 0], [x0, len], [x1, len]);
+  }
+
+  public pave(x0: number, z0: number, x1: number, z1: number): void {
+    this.box(x0, 0, z0, x1, 0.06, z1, { py: 'paving', d: 'concrete', ny: null });
+    this.excl.push([x0 - 1.6, z0 - 1.6, x1 + 1.6, z1 + 1.6]);
+  }
+
+  public lampAt(x: number, z: number, y: number): void {
+    // Modern 60x60cm recessed LED panel with white aluminum trim bezel
+    this.box(x - 0.36, y + 3.21, z - 0.36, x + 0.36, y + 3.25, z + 0.36, 'white');
+    this.box(x - 0.3, y + 3.195, z - 0.3, x + 0.3, y + 3.215, z + 0.3, { d: 'white', ny: 'lamp' });
+  }
+
+  public hrailX(x0: number, x1: number, z: number, y: number, addCollision = true): void {
+    this.box(x0, y + 0.94, z - 0.026, x1, y + 0.99, z + 0.026, 'rail');
+    this.box(x0, y + 0.62, z - 0.014, x1, y + 0.65, z + 0.014, 'rail');
+    this.box(x0, y + 0.32, z - 0.014, x1, y + 0.35, z + 0.014, 'rail');
+    const n = Math.max(1, Math.round((x1 - x0) / 1.0));
+    for (let i = 0; i <= n; i++) {
+      const x = x0 + ((x1 - x0) * i) / n;
+      this.box(x - 0.02, y, z - 0.02, x + 0.02, y + 0.96, z + 0.02, 'rail');
+    }
+    if (addCollision) this.addCol(x0, z - 0.05, x1, z + 0.05, y, y + 1.2);
+  }
+
+  public hrailXGlass(x0: number, x1: number, z: number, y: number, addCollision = true): void {
+    // Sleek brushed stainless handrail + tempered glass balustrade panels
+    this.box(x0, y + 0.96, z - 0.032, x1, y + 1.02, z + 0.032, 'rail');
+    this.box(x0, y + 0.02, z - 0.024, x1, y + 0.08, z + 0.024, 'rail');
+    this.box(x0 + 0.04, y + 0.09, z - 0.008, x1 - 0.04, y + 0.9, z + 0.008, 'glassBalustrade');
+    const n = Math.max(2, Math.round((x1 - x0) / 1.4));
+    for (let i = 0; i <= n; i++) {
+      const x = x0 + ((x1 - x0) * i) / n;
+      this.box(x - 0.024, y, z - 0.024, x + 0.024, y + 0.98, z + 0.024, 'rail');
+      this.box(x - 0.045, y, z - 0.045, x + 0.045, y + 0.04, z + 0.045, 'rail');
+    }
+    if (addCollision) this.addCol(x0, z - 0.06, x1, z + 0.06, y, y + 1.25);
+  }
+
+  public hrailZ(z0: number, z1: number, x: number, y: number, addCollision = true): void {
+    this.box(x - 0.026, y + 0.94, z0, x + 0.026, y + 0.99, z1, 'rail');
+    this.box(x - 0.014, y + 0.62, z0, x + 0.014, y + 0.65, z1, 'rail');
+    this.box(x - 0.014, y + 0.32, z0, x + 0.014, y + 0.35, z1, 'rail');
+    const n = Math.max(1, Math.round((z1 - z0) / 1.0));
+    for (let i = 0; i <= n; i++) {
+      const z = z0 + ((z1 - z0) * i) / n;
+      this.box(x - 0.02, y, z - 0.02, x + 0.02, y + 0.96, z + 0.02, 'rail');
+    }
+    if (addCollision) this.addCol(x - 0.05, z0, x + 0.05, z1, y, y + 1.2);
+  }
+
+  public buildMeshes(scene: THREE.Scene, mats: Record<string, THREE.Material>): THREE.Mesh[] {
+    const created: THREE.Mesh[] = [];
+    Object.keys(this.bufs).forEach((k) => {
+      const b = this.bufs[k];
+      const mat = mats[k];
+      if (!mat || b.p.length === 0) return;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(b.p), 3));
+      g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(b.n), 3));
+      const uvAttr = new THREE.BufferAttribute(new Float32Array(b.u), 2);
+      g.setAttribute('uv', uvAttr);
+      g.setAttribute('uv2', uvAttr);
+      g.setIndex(new THREE.BufferAttribute(new Uint32Array(b.i), 1));
+      const mesh = new THREE.Mesh(g, mat);
+      mesh.frustumCulled = false;
+      mesh.castShadow = !NON_SHADOW_CASTERS.has(k);
+      mesh.receiveShadow = k !== 'lamp' && k !== 'lampWarm' && k !== 'exitSign' && k !== 'glass' && k !== 'blueGlass' && k !== 'glassBalustrade';
+      if (k === 'glass' || k === 'blueGlass' || k === 'glassBalustrade' || k === 'waterBlue') mesh.renderOrder = 5;
+      if (k === 'pavingRed' || k === 'whiteLine' || k === 'field') mesh.renderOrder = 1;
+      scene.add(mesh);
+      created.push(mesh);
+    });
+    this.bufs = {};
+    return created;
+  }
+}

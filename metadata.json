@@ -1,0 +1,8 @@
+{
+  "name": "Kasbi maktabi — 3D sayr",
+  "description": "Kasbi tuman ixtisoslashtirilgan maktabining realistik PBR materiallar va yoritishga ega interaktiv 3D virtual sayri.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

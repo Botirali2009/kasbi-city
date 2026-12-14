@@ -1,0 +1,655 @@
+import { addGroundedTable, addLabStool, addPcWorkstation, addStudentChair, addSwivelChair } from './furnitureHelpers';
+import { GeometryBuilder } from './geometryBuilder';
+import type { RoomInfo } from '../types/scene';
+
+const ACCENT_WALLS = ['accentBlue', 'accentMint', 'accentWarm', 'accentSage', 'accentSlate'] as const;
+const CHAIR_COLORS = ['chairB', 'chairG', 'chairOrange', 'chairYellow', 'chairNavy'] as const;
+
+function addRoomCommonFixtures(
+  gb: GeometryBuilder,
+  r: RoomInfo,
+  y: number,
+  opts: { accentWall?: boolean; projector?: boolean; ac?: boolean; blinds?: boolean } = {},
+): void {
+  const zc = (r.z0 + r.z1) / 2;
+  const xc = (r.x0 + r.x1) / 2;
+  const w = r.x1 - r.x0;
+
+  // Recessed LED ceiling panels scaled to room width
+  const lampCols = w > 11 ? 3 : 2;
+  for (let i = 0; i < lampCols; i++) {
+    const lx = r.x0 + (w * (i + 0.5)) / lampCols;
+    gb.lampAt(lx, r.z0 + (r.z1 - r.z0) * 0.32, y);
+    gb.lampAt(lx, r.z0 + (r.z1 - r.z0) * 0.72, y);
+  }
+
+  // Colored accent wall on front (x0) teaching wall
+  if (opts.accentWall !== false) {
+    const accent = ACCENT_WALLS[r.id % ACCENT_WALLS.length];
+    gb.box(r.x0 + 0.004, y + 0.12, r.z0 + 0.06, r.x0 + 0.018, y + 3.22, r.z1 - 0.06, accent);
+  }
+
+  // Split air conditioner on interior side wall
+  if (opts.ac !== false) {
+    const acZ = r.z1 > 0 ? r.z0 + 0.14 : r.z1 - 0.14;
+    const dir = r.z1 > 0 ? 1 : -1;
+    const zA = Math.min(acZ, acZ + dir * 0.22);
+    const zB = Math.max(acZ, acZ + dir * 0.22);
+    gb.box(xc - 0.48, y + 2.68, zA, xc + 0.48, y + 2.98, zB, 'white');
+    gb.box(xc - 0.42, y + 2.71, dir > 0 ? zB - 0.01 : zA, xc + 0.42, y + 2.77, dir > 0 ? zB + 0.01 : zA + 0.01, 'metal');
+  }
+
+  // Ceiling-mounted projector facing front board
+  if (opts.projector) {
+    const px = r.x0 + 3.1;
+    gb.box(px - 0.025, y + 2.78, zc - 0.025, px + 0.025, y + 3.25, zc + 0.025, 'rail');
+    gb.box(px - 0.18, y + 2.66, zc - 0.16, px + 0.18, y + 2.78, zc + 0.16, 'white');
+    gb.box(px - 0.2, y + 2.69, zc - 0.05, px - 0.18, y + 2.75, zc + 0.05, 'cctvDark');
+  }
+
+  // Tidy roller window blinds mounted at top of exterior window wall
+  if (opts.blinds !== false) {
+    const isSouth = r.z1 > 6.5;
+    const isNorth = r.z0 < -6.5;
+    if (isSouth || isNorth) {
+      const bz = isSouth ? r.z1 - 0.08 : r.z0 + 0.08;
+      gb.box(r.x0 + 0.4, y + 2.52, bz - 0.03, r.x1 - 0.4, y + 2.76, bz + 0.03, 'blind');
+    }
+  }
+}
+
+function addTeacherBoardWall(gb: GeometryBuilder, r: RoomInfo, y: number, chartMat?: string): void {
+  const bx = r.x0 + 0.025;
+  const zc = (r.z0 + r.z1) / 2;
+  // White marker board + interactive smart panel
+  gb.box(bx, y + 0.9, zc - 2.15, bx + 0.04, y + 2.1, zc + 0.2, { d: 'rail', px: 'board' });
+  gb.box(bx, y + 0.85, zc - 2.15, bx + 0.1, y + 0.9, zc + 0.2, 'rail');
+  gb.box(bx, y + 0.95, zc + 0.45, bx + 0.06, y + 2.02, zc + 2.2, 'metal');
+  gb.picZ('smartBoard', bx + 0.06, zc + 0.51, zc + 2.14, y + 1.01, y + 1.96, 1, 0.005);
+
+  // Wall clock + Uzbekistan emblem above board
+  gb.picZ('clock', bx + 0.02, zc - 0.28, zc + 0.28, y + 2.38, y + 2.94, 1, 0.01);
+  gb.picZ('emblem', bx + 0.02, zc - 1.35, zc - 0.75, y + 2.38, y + 2.98, 1, 0.01);
+
+  // Subject poster or general posters on back wall (x1)
+  if (chartMat) {
+    gb.box(r.x1 - 0.04, y + 1.15, zc - 1.75, r.x1 - 0.01, y + 2.35, zc + 1.75, 'rail');
+    gb.picZ(chartMat, r.x1 - 0.04, zc - 1.7, zc + 1.7, y + 1.2, y + 2.3, -1, 0.005);
+  } else {
+    gb.picZ('posters', r.x1, zc - 2.1, zc + 2.1, y + 1.25, y + 2.3, -1, 0.02);
+  }
+
+  // Teacher desk with realistic laptop, mouse & grounded swivel chair
+  const tz = r.z1 > 0 ? r.z1 - 1.25 : r.z0 + 1.25;
+  gb.box(r.x0 + 1.05, y + 0.73, tz - 0.72, r.x0 + 1.72, y + 0.77, tz + 0.72, 'desk');
+  gb.box(r.x0 + 1.08, y, tz - 0.7, r.x0 + 1.68, y + 0.73, tz - 0.66, 'white');
+  gb.box(r.x0 + 1.08, y, tz + 0.66, r.x0 + 1.68, y + 0.73, tz + 0.7, 'white');
+  gb.box(r.x0 + 1.68, y + 0.2, tz - 0.7, r.x0 + 1.72, y + 0.73, tz + 0.7, 'white');
+  // Open laptop with keyboard deck & dark off-screen + mouse beside it
+  gb.box(r.x0 + 1.24, y + 0.77, tz - 0.18, r.x0 + 1.48, y + 0.786, tz + 0.18, 'chairPlastic');
+  gb.quad(
+    'keyboard',
+    [r.x0 + 1.26, y + 0.787, tz - 0.16],
+    [r.x0 + 1.26, y + 0.787, tz + 0.16],
+    [r.x0 + 1.46, y + 0.787, tz + 0.16],
+    [r.x0 + 1.46, y + 0.787, tz - 0.16],
+    0,
+    1,
+    0,
+    [0, 0],
+    [1, 0],
+    [1, 1],
+    [0, 1],
+  );
+  gb.box(r.x0 + 1.47, y + 0.786, tz - 0.18, r.x0 + 1.495, y + 1.02, tz + 0.18, 'chairPlastic');
+  gb.picZ('screen', r.x0 + 1.47, tz - 0.165, tz + 0.165, y + 0.805, y + 1.005, -1, 0.004);
+  gb.box(r.x0 + 1.28, y + 0.77, tz + 0.24, r.x0 + 1.46, y + 0.774, tz + 0.42, 'mousePad');
+  gb.box(r.x0 + 1.32, y + 0.774, tz + 0.3, r.x0 + 1.41, y + 0.798, tz + 0.36, 'chairPlastic');
+  // Grounded ergonomic teacher swivel chair
+  addSwivelChair(gb, r.x0 + 0.68, y, tz, 1, 0, 'chairPlastic');
+
+  // Book cabinet on back wall corner
+  gb.box(r.x1 - 0.46, y, r.z0 + 0.2, r.x1 - 0.03, y + 2.05, r.z0 + 1.6, { d: 'desk', nx: 'bookshelf' });
+}
+
+function buildModernClassroom(gb: GeometryBuilder, r: RoomInfo, y: number): void {
+  addRoomCommonFixtures(gb, r, y, { accentWall: true, projector: true, ac: true, blinds: true });
+  addTeacherBoardWall(gb, r, y);
+
+  const chairMat = CHAIR_COLORS[r.id % CHAIR_COLORS.length];
+  const cols = 3;
+  const rows = Math.max(3, Math.min(5, Math.floor((r.x1 - r.x0 - 2.9) / 1.15)));
+  const dz = (r.z1 - r.z0 - 0.5) / cols;
+
+  for (let i = 0; i < cols; i++) {
+    for (let j = 0; j < rows; j++) {
+      const z = r.z0 + 0.25 + dz * (i + 0.5);
+      const x = r.x0 + 2.45 + j * 1.18;
+      if (x + 1.05 > r.x1 - 0.55) continue;
+      // Ergonomic height-adjustable 2-student desk
+      gb.box(x, y + 0.72, z - 0.62, x + 0.52, y + 0.755, z + 0.62, 'desk');
+      gb.box(x + 0.06, y + 0.56, z - 0.58, x + 0.44, y + 0.59, z + 0.58, 'metal'); // under-desk shelf
+      gb.box(x + 0.05, y, z - 0.59, x + 0.46, y + 0.72, z - 0.56, 'rail');
+      gb.box(x + 0.05, y, z + 0.56, x + 0.46, y + 0.72, z + 0.59, 'rail');
+      gb.box(x + 0.02, y + 0.36, z - 0.56, x + 0.04, y + 0.72, z + 0.56, chairMat);
+      for (let k = -1; k <= 1; k += 2) {
+        const zz = z + k * 0.31;
+        addStudentChair(gb, x + 0.78, y, zz, -1, 0, chairMat);
+      }
+    }
+  }
+}
+
+function buildInformatics45(gb: GeometryBuilder, r: RoomInfo, y: number): void {
+  // Room 209: 13.6m x 5.5m = 75m2 Informatics Lab with 45 computer workstations in rows!
+  addRoomCommonFixtures(gb, r, y, { accentWall: true, projector: true, ac: true, blinds: true });
+  addTeacherBoardWall(gb, r, y);
+
+  // Corner network rack
+  gb.box(r.x1 - 0.72, y, r.z1 - 0.85, r.x1 - 0.06, y + 2.1, r.z1 - 0.12, { d: 'metal', nx: 'serverRack' });
+
+  // 5 rows along X × 9 computers across 3 double-aisle columns = 45 computers!
+  // Let's lay out 3 long desk columns along Z, each holding 3 stations per row? No: 9 rows along X × 5 stations across Z = 45 PCs!
+  // Let's verify space: room X span = 13.6m (usable X = 10.6m -> 9 rows × 1.12m = 10.08m!), Z span = 5.5m (usable = 5.1m -> 5 PCs × 0.85m with 2 walkways!)
+  const rows = 9;
+  const startX = r.x0 + 2.25;
+  const stepX = Math.min(1.12, (r.x1 - startX - 0.9) / rows);
+  // 5 PC stations per row: group of 2 on north side + group of 3 on south side with clear central aisle
+  const zSlots = [r.z0 + 0.55, r.z0 + 1.32, r.z0 + 2.85, r.z0 + 3.62, r.z0 + 4.39];
+
+  for (let row = 0; row < rows; row++) {
+    const x = startX + row * stepX;
+    // Continuous sleek desk runs for left-2 and right-3 clusters
+    gb.box(x, y + 0.72, r.z0 + 0.16, x + 0.52, y + 0.755, r.z0 + 1.72, 'white');
+    gb.box(x + 0.04, y, r.z0 + 0.18, x + 0.48, y + 0.72, r.z0 + 0.22, 'metal');
+    gb.box(x + 0.04, y, r.z0 + 1.68, x + 0.48, y + 0.72, r.z0 + 1.72, 'metal');
+
+    gb.box(x, y + 0.72, r.z0 + 2.46, x + 0.52, y + 0.755, r.z0 + 4.82, 'white');
+    gb.box(x + 0.04, y, r.z0 + 2.48, x + 0.48, y + 0.72, r.z0 + 2.52, 'metal');
+    gb.box(x + 0.04, y, r.z0 + 3.62, x + 0.48, y + 0.72, r.z0 + 3.66, 'metal');
+    gb.box(x + 0.04, y, r.z0 + 4.78, x + 0.48, y + 0.72, r.z0 + 4.82, 'metal');
+
+    for (let s = 0; s < zSlots.length; s++) {
+      const z = zSlots[s];
+      const idx = row * zSlots.length + s + 1;
+      addPcWorkstation(gb, {
+        id: `room-${r.id}-pc-${idx}`,
+        label: `${r.id}-xona Informatika PC #${idx}`,
+        deskTopY: y + 0.755,
+        floorY: y,
+        sx: x + 0.13,
+        sz: z,
+        nx: 1,
+        nz: 0,
+        screenW: 0.44,
+        screenH: 0.265,
+        withTower: true,
+        compact: true,
+      });
+      // Grounded compact 5-star rolling computer swivel chair
+      addSwivelChair(gb, x + 0.75, y, z, -1, 0, 'chairNavy', { armrests: false });
+    }
+  }
+}
+
+function buildScienceLab(gb: GeometryBuilder, r: RoomInfo, y: number, kind: 'chemistry' | 'physics' | 'biology'): void {
+  addRoomCommonFixtures(gb, r, y, { accentWall: true, projector: true, ac: true, blinds: true });
+  const chart = kind === 'chemistry' ? 'periodicTable' : kind === 'physics' ? 'physicsChart' : 'biologyChart';
+  addTeacherBoardWall(gb, r, y, chart);
+
+  // Prep room glass-front chemical/apparatus storage cabinet along back wall
+  gb.box(r.x1 - 0.55, y, r.z0 + 0.15, r.x1 - 0.04, y + 2.25, r.z1 - 0.15, { d: 'white', nx: 'bookshelf' });
+
+  // Chemistry Fume Hood (or Physics/Biology demonstration cabinet) on north-east corner
+  if (kind === 'chemistry') {
+    const fx0 = r.x0 + 0.2;
+    const fx1 = r.x0 + 1.25;
+    const fz0 = r.z0 + 0.15;
+    const fz1 = r.z0 + 1.55;
+    gb.box(fx0, y, fz0, fx1, y + 0.9, fz1, 'white');
+    gb.box(fx0, y + 0.9, fz0, fx1, y + 0.96, fz1, 'labTop');
+    gb.box(fx0, y + 0.96, fz0, fx1, y + 2.35, fz0 + 0.08, 'white');
+    gb.box(fx0, y + 0.96, fz1 - 0.08, fx1, y + 2.35, fz1, 'white');
+    gb.box(fx0, y + 2.1, fz0, fx1, y + 2.42, fz1, 'white');
+    gb.box(fx1 - 0.04, y + 1.05, fz0 + 0.1, fx1, y + 2.08, fz1 - 0.1, 'glass'); // transparent sash
+    gb.box(fx0 + 0.3, y + 2.42, fz0 + 0.45, fx0 + 0.7, y + 3.25, fz0 + 0.85, 'rail'); // exhaust duct
+  }
+
+  // Heavy-duty black epoxy lab island benches with sinks / apparatus
+  const rows = r.x1 - r.x0 > 11.5 ? 4 : 3;
+  const cols = 2;
+  const dz = (r.z1 - r.z0 - 0.7) / cols;
+  for (let i = 0; i < cols; i++) {
+    for (let j = 0; j < rows; j++) {
+      const z = r.z0 + 0.35 + dz * (i + 0.5);
+      const x = r.x0 + 2.55 + j * 1.95;
+      if (x + 1.3 > r.x1 - 0.7) continue;
+      // Black chemical-resistant workbench
+      gb.box(x, y + 0.82, z - 0.9, x + 0.78, y + 0.87, z + 0.9, 'labTop');
+      gb.box(x + 0.05, y, z - 0.86, x + 0.73, y + 0.82, z - 0.8, 'white');
+      gb.box(x + 0.05, y, z + 0.8, x + 0.73, y + 0.82, z + 0.86, 'white');
+      gb.box(x + 0.08, y + 0.12, z - 0.8, x + 0.7, y + 0.78, z + 0.8, 'lockerGrey');
+
+      if (kind === 'chemistry' || kind === 'biology') {
+        // Stainless sink basin + goose-neck lab faucet in center of table
+        gb.box(x + 0.22, y + 0.86, z - 0.16, x + 0.54, y + 0.885, z + 0.16, 'rail');
+        gb.box(x + 0.2, y + 0.87, z - 0.02, x + 0.24, y + 1.16, z + 0.02, 'rail');
+        gb.box(x + 0.2, y + 1.14, z - 0.02, x + 0.36, y + 1.18, z + 0.02, 'rail');
+      }
+      if (kind === 'biology') {
+        // Benchtop microscopes
+        [-0.5, 0.5].forEach((oz) => {
+          gb.box(x + 0.28, y + 0.87, z + oz - 0.07, x + 0.48, y + 0.9, z + oz + 0.07, 'metal');
+          gb.box(x + 0.32, y + 0.9, z + oz - 0.03, x + 0.37, y + 1.16, z + oz + 0.03, 'white');
+          gb.box(x + 0.36, y + 1.12, z + oz - 0.025, x + 0.46, y + 1.19, z + oz + 0.025, 'metal');
+        });
+      } else if (kind === 'physics') {
+        // Raised electrical power trunking rail + circuit box
+        gb.box(x + 0.08, y + 0.87, z - 0.82, x + 0.22, y + 1.02, z + 0.82, 'metal');
+        gb.box(x + 0.34, y + 0.87, z - 0.45, x + 0.56, y + 1.01, z - 0.2, 'chairG');
+      } else {
+        // Chemistry glassware / reagent rack
+        gb.box(x + 0.1, y + 0.87, z - 0.72, x + 0.24, y + 1.12, z - 0.32, 'waterBlue');
+        gb.box(x + 0.1, y + 0.87, z + 0.32, x + 0.24, y + 1.12, z + 0.72, 'fireRed');
+      }
+
+      // Grounded 4-leg lab stools with footrest rings
+      [-0.52, 0.52].forEach((oz) => {
+        addLabStool(gb, x + 1.07, y, z + oz, 'chairB', 0.56);
+      });
+    }
+  }
+}
+
+function buildRoboticsLab(gb: GeometryBuilder, r: RoomInfo, y: number): void {
+  addRoomCommonFixtures(gb, r, y, { accentWall: true, projector: true, ac: true, blinds: true });
+  addTeacherBoardWall(gb, r, y, 'roboticsChart');
+
+  const zc = (r.z0 + r.z1) / 2;
+  // Central Robotics Competition & Testing Arena Table
+  const ax0 = r.x0 + 2.6;
+  const ax1 = r.x0 + 5.8;
+  gb.box(ax0, y + 0.65, zc - 1.15, ax1, y + 0.72, zc + 1.15, 'white');
+  gb.box(ax0 + 0.12, y + 0.72, zc - 1.02, ax1 - 0.12, y + 0.74, zc + 1.02, 'labTop'); // black arena surface
+  // Arena perimeter low bumper wall
+  gb.box(ax0, y + 0.72, zc - 1.15, ax1, y + 0.84, zc - 1.08, 'chairOrange');
+  gb.box(ax0, y + 0.72, zc + 1.08, ax1, y + 0.84, zc + 1.15, 'chairOrange');
+  gb.box(ax0, y, zc - 1.1, ax0 + 0.08, y + 0.65, zc - 1.02, 'metal');
+  gb.box(ax1 - 0.08, y, zc - 1.1, ax1, y + 0.65, zc - 1.02, 'metal');
+  gb.box(ax0, y, zc + 1.02, ax0 + 0.08, y + 0.65, zc + 1.1, 'metal');
+  gb.box(ax1 - 0.08, y, zc + 1.02, ax1, y + 0.65, zc + 1.1, 'metal');
+  // Mini rover robot model on arena
+  gb.box(ax0 + 1.3, y + 0.74, zc - 0.18, ax0 + 1.72, y + 0.9, zc + 0.18, 'chairYellow');
+  gb.box(ax0 + 1.44, y + 0.9, zc - 0.08, ax0 + 1.62, y + 1.04, zc + 0.08, 'metal');
+
+  // 3D Printer & Fabrication workbench along back wall
+  gb.box(r.x1 - 0.9, y + 0.78, r.z0 + 0.6, r.x1 - 0.12, y + 0.83, r.z1 - 0.6, 'desk');
+  gb.box(r.x1 - 0.85, y, r.z0 + 0.65, r.x1 - 0.16, y + 0.78, r.z1 - 0.65, 'lockerGrey');
+  // Two enclosed 3D printers
+  [zc - 1.1, zc + 0.4].forEach((pz) => {
+    gb.box(r.x1 - 0.75, y + 0.83, pz, r.x1 - 0.25, y + 1.35, pz + 0.5, 'metal');
+    gb.box(r.x1 - 0.76, y + 0.92, pz + 0.06, r.x1 - 0.72, y + 1.28, pz + 0.44, 'glass');
+    gb.box(r.x1 - 0.58, y + 1.05, pz + 0.12, r.x1 - 0.42, y + 1.12, pz + 0.38, 'chairOrange');
+  });
+
+  // STEM project benches along side walls
+  [r.x0 + 6.5, r.x0 + 8.1].forEach((bx) => {
+    if (bx + 0.7 > r.x1 - 1.1) return;
+    [r.z0 + 0.9, r.z1 - 0.9].forEach((bz) => {
+      gb.box(bx, y + 0.74, bz - 0.55, bx + 0.68, y + 0.78, bz + 0.55, 'desk');
+      gb.box(bx + 0.05, y, bz - 0.5, bx + 0.63, y + 0.74, bz - 0.46, 'metal');
+      gb.box(bx + 0.05, y, bz + 0.46, bx + 0.63, y + 0.74, bz + 0.5, 'metal');
+      addLabStool(gb, bx + 0.94, y, bz, 'chairOrange', 0.5);
+    });
+  });
+}
+
+function buildIeltsRoom(gb: GeometryBuilder, r: RoomInfo, y: number): void {
+  addRoomCommonFixtures(gb, r, y, { accentWall: true, projector: true, ac: true, blinds: true });
+  addTeacherBoardWall(gb, r, y, 'ieltsChart');
+
+  // Collaborative speaking-club pods (modern square group tables with colorful chairs around all 4 sides)
+  const podCount = r.x1 - r.x0 > 8.5 ? 3 : 2;
+  const cols = 2;
+  const dz = (r.z1 - r.z0 - 0.6) / cols;
+  for (let i = 0; i < cols; i++) {
+    for (let j = 0; j < podCount; j++) {
+      const px = r.x0 + 2.8 + j * 2.35;
+      const pz = r.z0 + 0.3 + dz * (i + 0.5);
+      if (px + 0.85 > r.x1 - 0.7) continue;
+      gb.box(px - 0.6, y + 0.72, pz - 0.6, px + 0.6, y + 0.76, pz + 0.6, 'white');
+      gb.box(px - 0.08, y + 0.03, pz - 0.08, px + 0.08, y + 0.72, pz + 0.08, 'rail');
+      gb.box(px - 0.28, y, pz - 0.28, px + 0.28, y + 0.035, pz + 0.28, 'metal');
+      // 4 grounded chairs facing inward around pod
+      const chairMat = (i + j) % 2 === 0 ? 'chairG' : 'chairB';
+      addStudentChair(gb, px - 0.82, y, pz, 1, 0, chairMat);
+      addStudentChair(gb, px + 0.82, y, pz, -1, 0, chairMat);
+      addStudentChair(gb, px, y, pz - 0.82, 0, 1, chairMat);
+      addStudentChair(gb, px, y, pz + 0.82, 0, -1, chairMat);
+    }
+  }
+}
+
+function buildLibrary(gb: GeometryBuilder, r: RoomInfo, y: number): void {
+  // Room 109: 13.6m x 5.5m = 75m2 Modern Library & Reading Center
+  addRoomCommonFixtures(gb, r, y, { accentWall: true, projector: false, ac: true, blinds: true });
+
+  // Tall perimeter bookshelves along west & east walls
+  gb.box(r.x0 + 0.06, y, r.z0 + 0.25, r.x0 + 0.5, y + 2.25, r.z1 - 0.25, { d: 'desk', px: 'bookshelf' });
+  gb.box(r.x1 - 0.5, y, r.z0 + 0.25, r.x1 - 0.06, y + 2.25, r.z1 - 0.25, { d: 'desk', nx: 'bookshelf' });
+
+  // 4 freestanding double-sided library book stacks on the west half
+  for (let i = 0; i < 4; i++) {
+    const sx = r.x0 + 1.65 + i * 1.6;
+    gb.box(sx, y, r.z0 + 0.55, sx + 0.46, y + 2.05, r.z0 + 3.45, { d: 'desk', px: 'bookshelf', nx: 'bookshelf' });
+    gb.addCol(sx, r.z0 + 0.55, sx + 0.46, r.z0 + 3.45, y, y + 2.0);
+  }
+
+  // Sunlit reading tables & chairs on the east half
+  for (let row = 0; row < 2; row++) {
+    const tx = r.x0 + 8.6 + row * 2.15;
+    [r.z0 + 1.35, r.z0 + 3.65].forEach((tz) => {
+      gb.box(tx - 0.65, y + 0.74, tz - 0.55, tx + 0.65, y + 0.78, tz + 0.55, 'desk');
+      gb.box(tx - 0.58, y, tz - 0.5, tx - 0.52, y + 0.74, tz + 0.5, 'metal');
+      gb.box(tx + 0.52, y, tz - 0.5, tx + 0.58, y + 0.74, tz + 0.5, 'metal');
+      [-0.85, 0.85].forEach((ox) => {
+        addStudentChair(gb, tx + ox, y, tz, ox > 0 ? -1 : 1, 0, 'chairB');
+      });
+    });
+  }
+
+  // Librarian circulation desk with realistic PC workstation & swivel chair
+  const lx = r.x0 + 8.4;
+  gb.box(lx, y, r.z1 - 0.9, lx + 2.2, y + 0.96, r.z1 - 0.25, { d: 'white', py: 'desk' });
+  addPcWorkstation(gb, {
+    id: `room-${r.id}-lib`,
+    label: 'Kutubxona elektron katalogi',
+    deskTopY: y + 0.96,
+    floorY: y,
+    sx: lx + 1.08,
+    sz: r.z1 - 0.44,
+    nx: 0,
+    nz: -1,
+    screenW: 0.48,
+    screenH: 0.29,
+    withTower: true,
+    compact: true,
+  });
+  addSwivelChair(gb, lx + 1.08, y, r.z1 - 1.22, 0, 1, 'chairNavy');
+  gb.plants.push([r.x1 - 0.9, y, r.z1 - 0.6]);
+}
+
+function buildMedicalRoom(gb: GeometryBuilder, r: RoomInfo, y: number): void {
+  addRoomCommonFixtures(gb, r, y, { accentWall: false, projector: false, ac: true, blinds: true });
+  const zc = (r.z0 + r.z1) / 2;
+  const w = r.x1 - r.x0;
+  const bedLen = Math.min(1.9, w - 1.1);
+
+  // Red cross wall emblem
+  gb.picZ('medCross', r.x0 + 0.02, zc - 0.42, zc + 0.42, y + 1.55, y + 2.38, 1, 0.01);
+
+  // Medical examination bed with pillow & steel legs (scales cleanly for compact nurse room)
+  gb.box(r.x0 + 0.22, y + 0.52, r.z1 - 1.15, r.x0 + 0.22 + bedLen, y + 0.68, r.z1 - 0.3, 'white');
+  gb.box(r.x0 + 0.3, y + 0.68, r.z1 - 1.02, r.x0 + 0.65, y + 0.8, r.z1 - 0.42, 'chairG'); // pillow
+  gb.box(r.x0 + 0.26, y, r.z1 - 1.1, r.x0 + 0.33, y + 0.52, r.z1 - 1.02, 'rail');
+  gb.box(r.x0 + 0.14 + bedLen, y, r.z1 - 1.1, r.x0 + 0.21 + bedLen, y + 0.52, r.z1 - 1.02, 'rail');
+  gb.box(r.x0 + 0.26, y, r.z1 - 0.38, r.x0 + 0.33, y + 0.52, r.z1 - 0.3, 'rail');
+  gb.box(r.x0 + 0.14 + bedLen, y, r.z1 - 0.38, r.x0 + 0.21 + bedLen, y + 0.52, r.z1 - 0.3, 'rail');
+
+  // Glass-front medicine cabinet & washbasin on east wall
+  gb.box(r.x1 - 0.48, y, r.z1 - 2.6, r.x1 - 0.05, y + 2.0, r.z1 - 1.4, { d: 'white', nx: 'glass' });
+  gb.box(r.x1 - 0.52, y + 0.78, r.z0 + 1.4, r.x1 - 0.06, y + 0.86, r.z0 + 2.1, 'white');
+
+  // Compact nurse desk with realistic PC workstation & swivel chair
+  const dx1 = r.x1 - 0.15;
+  const dx0 = Math.max(r.x0 + 1.25, dx1 - 1.15);
+  gb.box(dx0, y + 0.72, r.z0 + 0.4, dx1, y + 0.76, r.z0 + 1.25, 'white');
+  gb.box(dx0 + 0.04, y, r.z0 + 0.44, dx0 + 0.1, y + 0.72, r.z0 + 1.21, 'rail');
+  gb.box(dx1 - 0.1, y, r.z0 + 0.44, dx1 - 0.04, y + 0.72, r.z0 + 1.21, 'rail');
+  addPcWorkstation(gb, {
+    id: `room-${r.id}-med`,
+    label: 'Hamshira xonasi kompyuteri',
+    deskTopY: y + 0.76,
+    floorY: y,
+    sx: dx0 + 0.58,
+    sz: r.z0 + 0.6,
+    nx: 0,
+    nz: 1,
+    screenW: 0.44,
+    screenH: 0.28,
+    withTower: true,
+    compact: true,
+  });
+  addSwivelChair(gb, dx0 + 0.58, y, r.z0 + 1.56, 0, -1, 'chairB');
+}
+
+function buildPsychologistRoom(gb: GeometryBuilder, r: RoomInfo, y: number): void {
+  addRoomCommonFixtures(gb, r, y, { accentWall: true, projector: false, ac: true, blinds: true });
+  const xc = (r.x0 + r.x1) / 2;
+  const zc = (r.z0 + r.z1) / 2;
+
+  // Cozy soft area rug in counseling lounge corner (clean elevation above floor)
+  gb.box(r.x0 + 0.45, y + 0.008, r.z0 + 0.8, r.x0 + 3.05, y + 0.024, r.z0 + 3.2, 'carpet');
+
+  // Two comfortable counseling armchairs facing a round coffee table
+  [r.x0 + 0.85, r.x0 + 2.55].forEach((ax, idx) => {
+    const dir = idx === 0 ? 1 : -1;
+    gb.box(ax - 0.36, y + 0.38, zc - 0.36, ax + 0.36, y + 0.48, zc + 0.36, 'chairG');
+    gb.box(ax - dir * 0.36, y + 0.48, zc - 0.36, ax - dir * 0.24, y + 0.96, zc + 0.36, 'chairG');
+    gb.box(ax - 0.34, y, zc - 0.34, ax - 0.28, y + 0.38, zc - 0.28, 'wood');
+    gb.box(ax + 0.28, y, zc - 0.34, ax + 0.34, y + 0.38, zc - 0.28, 'wood');
+    gb.box(ax - 0.34, y, zc + 0.28, ax - 0.28, y + 0.38, zc + 0.34, 'wood');
+    gb.box(ax + 0.28, y, zc + 0.28, ax + 0.34, y + 0.38, zc + 0.34, 'wood');
+  });
+  // Coffee table between armchairs (4 grounded legs)
+  addGroundedTable(gb, r.x0 + 1.38, y, zc - 0.32, r.x0 + 2.02, zc + 0.32, 0.51, 'wood', 'metal');
+
+  // Psychologist desk with full PC workstation & grounded executive swivel chair
+  gb.box(r.x1 - 1.75, y + 0.72, r.z0 + 1.25, r.x1 - 0.45, y + 0.77, r.z0 + 2.05, 'desk');
+  gb.box(r.x1 - 1.7, y, r.z0 + 1.3, r.x1 - 1.64, y + 0.72, r.z0 + 2.0, 'metal');
+  gb.box(r.x1 - 0.51, y, r.z0 + 1.3, r.x1 - 0.45, y + 0.72, r.z0 + 2.0, 'metal');
+  addPcWorkstation(gb, {
+    id: `room-${r.id}-psych`,
+    label: 'Psixolog xonasi kompyuteri (210)',
+    deskTopY: y + 0.77,
+    floorY: y,
+    sx: r.x1 - 1.07,
+    sz: r.z0 + 1.44,
+    nx: 0,
+    nz: 1,
+    screenW: 0.46,
+    screenH: 0.29,
+    withTower: true,
+  });
+  addSwivelChair(gb, r.x1 - 1.07, y, r.z0 + 2.38, 0, -1, 'chairNavy', { executive: true });
+
+  // Warm tall bookcase along east wall + calming wall notice board + indoor plant
+  gb.box(r.x1 - 0.45, y, r.z0 + 2.55, r.x1 - 0.04, y + 2.1, r.z1 - 0.55, { d: 'desk', nx: 'bookshelf' });
+  gb.picX('noticeBoard', r.z0 + 0.05, xc - 1.1, xc + 1.1, y + 1.2, y + 2.25, 1, 0.01);
+  gb.plants.push([r.x0 + 0.55, y, r.z0 + 0.55]);
+}
+
+function buildTeachersRoom(gb: GeometryBuilder, r: RoomInfo, y: number): void {
+  addRoomCommonFixtures(gb, r, y, { accentWall: true, projector: false, ac: true, blinds: true });
+  const xc = (r.x0 + r.x1) / 2;
+  const zc = (r.z0 + r.z1) / 2;
+
+  // Long staff conference table
+  gb.box(xc - 1.7, y + 0.74, zc - 0.7, xc + 1.7, y + 0.78, zc + 0.7, 'desk');
+  gb.box(xc - 1.4, y, zc - 0.55, xc - 1.32, y + 0.74, zc + 0.55, 'metal');
+  gb.box(xc + 1.32, y, zc - 0.55, xc + 1.4, y + 0.74, zc + 0.55, 'metal');
+  for (let i = 0; i < 4; i++) {
+    const cx = xc - 1.2 + i * 0.8;
+    addStudentChair(gb, cx, y, zc - 0.95, 0, 1, 'chairNavy');
+    addStudentChair(gb, cx, y, zc + 0.95, 0, -1, 'chairNavy');
+  }
+
+  // Teacher cubbies / mailbox lockers + coffee counter
+  gb.box(r.x0 + 0.05, y, r.z0 + 0.3, r.x0 + 0.48, y + 2.05, r.z1 - 0.3, { d: 'desk', px: 'bookshelf' });
+  gb.box(r.x1 - 0.52, y, r.z0 + 0.4, r.x1 - 0.05, y + 0.88, r.z0 + 2.2, { d: 'white', py: 'desk' });
+  gb.picZ('noticeBoard', r.x1 - 0.04, r.z0 + 2.5, r.z1 - 0.5, y + 1.15, y + 2.25, -1, 0.01);
+}
+
+function buildServerRoom(gb: GeometryBuilder, r: RoomInfo, y: number): void {
+  addRoomCommonFixtures(gb, r, y, { accentWall: false, projector: false, ac: true, blinds: false });
+  // 3 tall 42U black server racks with glowing LED status panels
+  for (let i = 0; i < 3; i++) {
+    const rz = r.z0 + 0.4 + i * 1.05;
+    gb.box(r.x0 + 0.25, y, rz, r.x0 + 1.05, y + 2.25, rz + 0.82, { d: 'metal', px: 'serverRack' });
+  }
+  // Grounded technician diagnostic bench + realistic PC terminal + swivel chair
+  addGroundedTable(gb, r.x1 - 0.72, y, r.z0 + 0.6, r.x1 - 0.08, r.z0 + 2.1, 0.78, 'desk', 'metal');
+  addPcWorkstation(gb, {
+    id: `room-${r.id}-srv`,
+    label: 'Server xonasi terminali',
+    deskTopY: y + 0.78,
+    floorY: y,
+    sx: r.x1 - 0.24,
+    sz: r.z0 + 1.32,
+    nx: -1,
+    nz: 0,
+    screenW: 0.52,
+    screenH: 0.31,
+    withTower: true,
+    compact: true,
+  });
+  addSwivelChair(gb, r.x1 - 1.06, y, r.z0 + 1.32, 1, 0, 'chairPlastic');
+}
+
+function buildRestroom(gb: GeometryBuilder, r: RoomInfo, y: number, isBoys: boolean): void {
+  // Glossy restroom ceramic tile overlay on floor (clean 12mm elevation to prevent Z-fighting)
+  gb.quad('restroomTile', [r.x0, y + 0.012, r.z1], [r.x1, y + 0.012, r.z1], [r.x1, y + 0.012, r.z0], [r.x0, y + 0.012, r.z0], 0, 1, 0, [0, 0], [3, 0], [3, 5], [0, 5]);
+  gb.lampAt((r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2, y);
+
+  const stallMat = isBoys ? 'lockerBlue' : 'accentWarm';
+  // 3 toilet stalls along the west wall of the restroom
+  const stallCount = 3;
+  const stallLen = (r.z1 - r.z0 - 1.3) / stallCount;
+  for (let i = 0; i < stallCount; i++) {
+    const sz0 = r.z0 + 0.2 + i * stallLen;
+    const sz1 = sz0 + stallLen - 0.05;
+    // Partition dividers
+    gb.box(r.x0 + 0.04, y + 0.14, sz1, r.x0 + 1.35, y + 2.02, sz1 + 0.04, stallMat);
+    // Stall door
+    gb.box(r.x0 + 1.31, y + 0.14, sz0 + 0.12, r.x0 + 1.35, y + 2.02, sz1 - 0.06, stallMat);
+    // Ceramic toilet inside
+    const midZ = (sz0 + sz1) / 2;
+    gb.box(r.x0 + 0.12, y, midZ - 0.2, r.x0 + 0.62, y + 0.42, midZ + 0.2, 'white');
+    gb.box(r.x0 + 0.08, y + 0.42, midZ - 0.2, r.x0 + 0.26, y + 0.84, midZ + 0.2, 'white');
+  }
+
+  // Vanity countertop with 3 washbasins & wide mirror along east wall
+  gb.box(r.x1 - 0.56, y + 0.72, r.z0 + 0.5, r.x1 - 0.04, y + 0.82, r.z0 + 3.5, 'white');
+  gb.box(r.x1 - 0.07, y + 1.05, r.z0 + 0.55, r.x1 - 0.04, y + 2.05, r.z0 + 3.45, 'rail'); // mirror surface
+  for (let i = 0; i < 3; i++) {
+    const mz = r.z0 + 1.0 + i * 0.95;
+    gb.box(r.x1 - 0.44, y + 0.82, mz - 0.2, r.x1 - 0.14, y + 0.86, mz + 0.2, 'lockerGrey');
+    gb.box(r.x1 - 0.16, y + 0.86, mz - 0.02, r.x1 - 0.1, y + 1.02, mz + 0.02, 'rail');
+  }
+}
+
+function buildOfficeRoom(gb: GeometryBuilder, r: RoomInfo, y: number, isDirector: boolean): void {
+  addRoomCommonFixtures(gb, r, y, { accentWall: isDirector, projector: false, ac: true, blinds: false });
+  const zc = (r.z0 + r.z1) / 2;
+  const outer = r.x0 < 0 ? r.x0 : r.x1;
+  const s = r.x0 < 0 ? 1 : -1;
+  const acc = isDirector ? 'chairNavy' : r.id % 2 ? 'chairB' : 'chairG';
+  const x = outer + s * 1.35;
+
+  // Main desk
+  gb.box(x, y + 0.73, zc - 0.9, x + s * 0.78, y + 0.78, zc + 0.9, 'desk');
+  gb.box(x + s * 0.04, y, zc - 0.88, x + s * 0.74, y + 0.73, zc - 0.84, 'white');
+  gb.box(x + s * 0.04, y, zc + 0.84, x + s * 0.74, y + 0.73, zc + 0.88, 'white');
+  gb.box(x + s * 0.74, y + 0.15, zc - 0.88, x + s * 0.78, y + 0.73, zc + 0.88, 'white');
+  addPcWorkstation(gb, {
+    id: `room-${r.id}-office`,
+    label: isDirector ? 'Direktor xonasi kompyuteri' : `${r.id}-xona Ma'muriyat kompyuteri`,
+    deskTopY: y + 0.78,
+    floorY: y,
+    sx: x + s * 0.54,
+    sz: zc,
+    nx: -s,
+    nz: 0,
+    screenW: 0.5,
+    screenH: 0.3,
+    withTower: true,
+  });
+
+  // Grounded executive 5-star swivel chair
+  addSwivelChair(gb, x - s * 0.42, y, zc, s, 0, acc, { executive: isDirector, armrests: true });
+
+  // Bookcase & wall emblem
+  gb.box(outer + s * 0.04, y, r.z0 + 0.15, outer + s * 0.48, y + 2.1, r.z0 + 1.6, { d: 'desk', px: 'bookshelf', nx: 'bookshelf' });
+
+  if (isDirector) {
+    // Visitor conference table extension + grounded visitor chairs + sculpted 3D draped Uzbekistan flag
+    const mx = x + s * 1.45;
+    addGroundedTable(gb, mx - 0.5, y, zc - 0.75, mx + 0.5, zc + 0.75, 0.76, 'desk', 'metal');
+    [zc - 0.45, zc + 0.45].forEach((cz) => {
+      addStudentChair(gb, mx + s * 0.78, y, cz, -s, 0, 'chairNavy');
+    });
+    const fx = outer + s * 0.55;
+    gb.indoorFlags.push({ x: fx, y, z: r.z1 - 0.55, mat: 'flagUz', yaw: s > 0 ? Math.PI * 0.35 : -Math.PI * 0.35 });
+  }
+}
+
+function buildStoreRoom(gb: GeometryBuilder, r: RoomInfo, y: number): void {
+  for (let i = 0; i < 3; i++) {
+    const z = r.z0 + 0.3 + i * 1.35;
+    gb.box(r.x0 + 0.1, y, z, r.x0 + 0.55, y + 2.0, z + 1.1, 'desk');
+    gb.box(r.x1 - 0.55, y, z, r.x1 - 0.1, y + 2.0, z + 1.1, 'desk');
+  }
+  gb.lampAt((r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2, y);
+}
+
+export function populateRoomInterior(gb: GeometryBuilder, r: RoomInfo, y: number): void {
+  switch (r.kind) {
+    case 'informatics':
+      buildInformatics45(gb, r, y);
+      break;
+    case 'chemistry':
+    case 'physics':
+    case 'biology':
+      buildScienceLab(gb, r, y, r.kind);
+      break;
+    case 'robotics':
+      buildRoboticsLab(gb, r, y);
+      break;
+    case 'ielts':
+      buildIeltsRoom(gb, r, y);
+      break;
+    case 'library':
+      buildLibrary(gb, r, y);
+      break;
+    case 'medical':
+      buildMedicalRoom(gb, r, y);
+      break;
+    case 'psychologist':
+      buildPsychologistRoom(gb, r, y);
+      break;
+    case 'teachers':
+      buildTeachersRoom(gb, r, y);
+      break;
+    case 'server':
+      buildServerRoom(gb, r, y);
+      break;
+    case 'toiletBoys':
+      buildRestroom(gb, r, y, true);
+      break;
+    case 'toiletGirls':
+      buildRestroom(gb, r, y, false);
+      break;
+    case 'director':
+      buildOfficeRoom(gb, r, y, true);
+      break;
+    case 'office':
+      buildOfficeRoom(gb, r, y, false);
+      break;
+    case 'store':
+      buildStoreRoom(gb, r, y);
+      break;
+    default:
+      buildModernClassroom(gb, r, y);
+      break;
+  }
+}

@@ -1,0 +1,1445 @@
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { clamp, FH, floorY, L1, NF, SPOTS } from './constants';
+import { createMaterialLibrary, type MaterialLibrary } from './materials';
+import { GeometryBuilder, type CollisionBox, type SurfaceEntry } from './geometryBuilder';
+import { buildMainBuilding, buildRoomPlateAtlas, buildSideBlocks } from './interiorBuilder';
+import { buildExteriorDynamic, buildExteriorStatic, type AnimatedFlag } from './exteriorBuilder';
+import { createDevZoneGroup, formatDevInfo, resolveLocationName } from './devZones';
+import { FootstepSynth, type SurfaceType } from './footsteps';
+import { DRINK_DURATION, InteractableManager, PC_BOOT_DURATION } from './interactables';
+import type { PcStationSpec, WaterCoolerSpec } from './geometryBuilder';
+import type { HudSnapshot, JoystickState, PcSession, QualityPreset, RoomInfo, Spot, UserSettings } from '../types/scene';
+
+export interface EngineCallbacks {
+  onHudUpdate: (snapshot: HudSnapshot) => void;
+  onJoystickUpdate: (joy: JoystickState) => void;
+  onPointerLockChange: (locked: boolean) => void;
+  onSettingsChange: (settings: UserSettings) => void;
+  onPcSessionChange: (session: PcSession | null) => void;
+  onError: (message: string) => void;
+}
+
+interface QualitySettings {
+  pixelRatioMax: number;
+  shadows: boolean;
+  shadowMapSize: number;
+  anisotropy: number;
+  fogFar: number;
+  atriumLight: boolean;
+}
+
+const QUALITY_CONFIG: Record<QualityPreset, QualitySettings> = {
+  low: {
+    pixelRatioMax: 1.0,
+    shadows: false,
+    shadowMapSize: 512,
+    anisotropy: 2,
+    fogFar: 320,
+    atriumLight: false,
+  },
+  medium: {
+    pixelRatioMax: 1.5,
+    shadows: true,
+    shadowMapSize: 1024,
+    anisotropy: 4,
+    fogFar: 440,
+    atriumLight: true,
+  },
+  high: {
+    pixelRatioMax: 2.0,
+    shadows: true,
+    shadowMapSize: 2048,
+    anisotropy: 8,
+    fogFar: 560,
+    atriumLight: true,
+  },
+};
+
+const SETTINGS_KEY = 'kasbi3d_settings_v1';
+
+function detectSoftwareWebGL(): boolean {
+  try {
+    const probe = document.createElement('canvas');
+    const gl = probe.getContext('webgl2') || probe.getContext('webgl');
+    if (!gl) return true;
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const renderer = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '') : '';
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(renderer);
+  } catch {
+    return true;
+  }
+}
+
+function detectInitialQuality(isSoftwareGl: boolean): QualityPreset {
+  if (isSoftwareGl) return 'low';
+  const coarsePointer = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
+  const smallViewport = typeof window !== 'undefined' && window.innerWidth < 820;
+  if (coarsePointer && smallViewport) return 'low';
+  if (coarsePointer || smallViewport) return 'medium';
+  return 'high';
+}
+
+function loadSavedSettings(defaultQuality: QualityPreset): UserSettings {
+  const fallback: UserSettings = {
+    quality: defaultQuality,
+    sensitivity: 1.0,
+    invertY: false,
+    headBob: true,
+    sound: true,
+  };
+  try {
+    const raw = window.localStorage.getItem(SETTINGS_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<UserSettings>;
+    return {
+      quality: parsed.quality === 'low' || parsed.quality === 'medium' || parsed.quality === 'high' ? parsed.quality : fallback.quality,
+      sensitivity: typeof parsed.sensitivity === 'number' ? clamp(parsed.sensitivity, 0.35, 2.5) : fallback.sensitivity,
+      invertY: typeof parsed.invertY === 'boolean' ? parsed.invertY : fallback.invertY,
+      headBob: typeof parsed.headBob === 'boolean' ? parsed.headBob : fallback.headBob,
+      sound: typeof parsed.sound === 'boolean' ? parsed.sound : fallback.sound,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+function saveSettings(settings: UserSettings): void {
+  try {
+    window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
+
+declare global {
+  interface Window {
+    __sayr?: {
+      teleport: (x: number, y: number, z: number, yaw?: number, pitch?: number, fly?: boolean) => void;
+      goSpot: (id: string) => void;
+      setQuality: (q: QualityPreset) => void;
+      toggleDev: () => void;
+      getState: () => { x: number; y: number; z: number; yaw: number; pitch: number; fly: boolean; zone: string };
+    };
+  }
+}
+
+export class SchoolEngine {
+  private container: HTMLElement;
+  private callbacks: EngineCallbacks;
+
+  private isSoftwareGl: boolean;
+  private settings: UserSettings;
+  private rendererLabel: string;
+  private footsteps: FootstepSynth;
+
+  private renderer!: THREE.WebGLRenderer;
+  private scene!: THREE.Scene;
+  private camera!: THREE.PerspectiveCamera;
+  private sunLight!: THREE.DirectionalLight;
+  private interiorLights: THREE.PointLight[] = [];
+  private fog!: THREE.Fog;
+  private skyMesh!: THREE.Mesh;
+  private envRenderTarget: THREE.WebGLRenderTarget | null = null;
+  private matLib!: MaterialLibrary;
+  private devZoneHandle!: { group: THREE.Group; dispose: () => void };
+
+  private staticMeshes: THREE.Mesh[] = [];
+  private extraDisposables: Array<{ dispose: () => void }> = [];
+  private flags: AnimatedFlag[] = [];
+  private interactables!: InteractableManager;
+
+  private col: CollisionBox[] = [];
+  private sur: SurfaceEntry[] = [];
+  private rooms: RoomInfo[] = [];
+
+  // Player kinematic & smooth walking state
+  private pos = new THREE.Vector3(0, 0, 24.5);
+  private velX = 0;
+  private velZ = 0;
+  private velY = 0;
+  private onGround = true;
+  private wasOnGround = true;
+  private smoothEyeY = 0;
+  private landingDip = 0;
+  private landingDipVel = 0;
+  private bobPhase = 0;
+  private bobBlend = 0;
+  private lastStepHalfCycle = 0;
+  private currentFov = 62;
+
+  // Smooth camera orientation (small natural turning inertia)
+  private yaw = 0;
+  private pitch = 0.08;
+  private targetYaw = 0;
+  private targetPitch = 0.08;
+
+  // Elevator ride target
+  private elevatorTargetY: number | null = null;
+
+  // Modes & focused 3D interaction sequences
+  private fly = false;
+  private run = false;
+  private devMode = false;
+  private started = false;
+  private paused = false;
+  private introAngle = 0;
+  private toastText: string | null = null;
+  private toastTimer = 0;
+
+  private drinkFocus: {
+    cooler: WaterCoolerSpec;
+    savedCamPos: THREE.Vector3;
+    savedYaw: number;
+    savedPitch: number;
+    pourCamPos: THREE.Vector3;
+    pourYaw: number;
+    pourPitch: number;
+  } | null = null;
+
+  private pcFocus: {
+    pc: PcStationSpec;
+    phase: 'entering' | 'active' | 'exiting';
+    elapsed: number;
+    alreadyOn: boolean;
+    savedCamPos: THREE.Vector3;
+    savedYaw: number;
+    savedPitch: number;
+    targetPos: THREE.Vector3;
+    targetYaw: number;
+    targetPitch: number;
+  } | null = null;
+
+  // Input state
+  private keys = new Set<string>();
+  private pointerLocked = false;
+  private ignoreNextLockDelta = false;
+  private mouseDragging = false;
+  private lastMouseX = 0;
+  private lastMouseY = 0;
+  private joyTouchId: number | null = null;
+  private lookTouchId: number | null = null;
+  private lastLookTouchX = 0;
+  private lastLookTouchY = 0;
+  private joy: JoystickState = { active: false, ox: 0, oy: 0, dx: 0, dy: 0 };
+
+  // Loop state
+  private disposed = false;
+  private rafId = 0;
+  private fenceTimerId = 0;
+  private lastTime = 0;
+  private elapsed = 0;
+  private hudTimer = 0;
+  private contextLost = false;
+
+  // Constants
+  private readonly PLAYER_R = 0.32;
+  private readonly EYE_H = 1.52;
+  private readonly BASE_FOV = 62;
+  private readonly SPRINT_FOV = 69;
+
+  constructor(container: HTMLElement, callbacks: EngineCallbacks) {
+    this.container = container;
+    this.callbacks = callbacks;
+    this.isSoftwareGl = detectSoftwareWebGL();
+    this.settings = loadSavedSettings(detectInitialQuality(this.isSoftwareGl));
+    this.rendererLabel = 'WebGL2 PBR';
+    this.footsteps = new FootstepSynth();
+    this.footsteps.setEnabled(this.settings.sound);
+
+    try {
+      this.initRenderer();
+      this.initScene();
+      this.bindEvents();
+      this.exposeDebugHandle();
+      this.callbacks.onSettingsChange({ ...this.settings });
+      this.emitHud();
+      this.lastTime = performance.now();
+      this.scheduleNextFrame();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'WebGL ishga tushmadi';
+      this.callbacks.onError(msg);
+    }
+  }
+
+  private initRenderer(): void {
+    const q = QUALITY_CONFIG[this.settings.quality];
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: !this.isSoftwareGl,
+      powerPreference: 'high-performance',
+      alpha: false,
+      stencil: false,
+    });
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.04;
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl && q.shadows;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const width = Math.max(1, this.container.clientWidth || window.innerWidth);
+    const height = Math.max(1, this.container.clientHeight || window.innerHeight);
+    const maxPR = this.isSoftwareGl ? 1 : q.pixelRatioMax;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPR));
+    this.renderer.setSize(width, height);
+
+    this.renderer.domElement.style.display = 'block';
+    this.renderer.domElement.style.width = '100%';
+    this.renderer.domElement.style.height = '100%';
+    this.renderer.domElement.style.touchAction = 'none';
+    this.container.appendChild(this.renderer.domElement);
+
+    // Near plane 0.05 prevents clipping close-up 3D drinking cups & monitor bezels
+    this.camera = new THREE.PerspectiveCamera(this.BASE_FOV, width / height, 0.05, 1400);
+    this.camera.rotation.order = 'YXZ';
+  }
+
+  private initScene(): void {
+    const q = QUALITY_CONFIG[this.settings.quality];
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0xc8dcf0);
+    this.fog = new THREE.Fog(0xd4e3f0, 140, q.fogFar);
+    this.scene.fog = this.fog;
+
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const roomEnv = new RoomEnvironment();
+    this.envRenderTarget = pmrem.fromScene(roomEnv, 0.04);
+    this.scene.environment = this.envRenderTarget.texture;
+    roomEnv.dispose();
+    pmrem.dispose();
+
+    const hemi = new THREE.HemisphereLight(0xcbe2ff, 0x8f8872, 0.88);
+    hemi.position.set(0, 60, 0);
+    this.scene.add(hemi);
+
+    const amb = new THREE.AmbientLight(0xffffff, 0.24);
+    this.scene.add(amb);
+
+    this.sunLight = new THREE.DirectionalLight(0xfff2d6, 2.15);
+    this.sunLight.position.set(62, 92, 84);
+    this.sunLight.castShadow = !this.isSoftwareGl && q.shadows;
+    this.sunLight.shadow.mapSize.set(q.shadowMapSize, q.shadowMapSize);
+    this.sunLight.shadow.camera.near = 10;
+    this.sunLight.shadow.camera.far = 280;
+    this.sunLight.shadow.camera.left = -82;
+    this.sunLight.shadow.camera.right = 82;
+    this.sunLight.shadow.camera.top = 78;
+    this.sunLight.shadow.camera.bottom = -78;
+    this.sunLight.shadow.bias = -0.0004;
+    this.sunLight.shadow.normalBias = 0.03;
+    this.scene.add(this.sunLight);
+
+    const fillLight = new THREE.DirectionalLight(0xd4e6ff, 0.45);
+    fillLight.position.set(-55, 45, -60);
+    this.scene.add(fillLight);
+
+    // Warm atrium & corridor bounce lights (non-shadowing for 60fps performance)
+    const lightSpecs: Array<[number, number, number, number, number]> = [
+      [0, 6.8, 4.5, 5.2, 24],
+      [-18, 3.7, 0, 2.8, 22],
+      [18, 3.7, 0, 2.8, 22],
+      [-18, 7.2, 0, 2.4, 22],
+      [18, 7.2, 0, 2.4, 22],
+    ];
+    this.interiorLights = lightSpecs.map(([lx, ly, lz, intensity, dist]) => {
+      const pl = new THREE.PointLight(0xfff6e8, intensity, dist, 1.5);
+      pl.position.set(lx, ly, lz);
+      pl.visible = q.atriumLight;
+      this.scene.add(pl);
+      return pl;
+    });
+
+    const maxAniso = Math.min(this.renderer.capabilities.getMaxAnisotropy(), q.anisotropy);
+    this.matLib = createMaterialLibrary(maxAniso, this.isSoftwareGl);
+
+    const skyGeo = new THREE.SphereGeometry(900, 32, 16);
+    const skyMat = new THREE.MeshBasicMaterial({
+      map: this.matLib.textures.sets.sky.map,
+      side: THREE.BackSide,
+      fog: false,
+      depthWrite: false,
+    });
+    this.skyMesh = new THREE.Mesh(skyGeo, skyMat);
+    this.skyMesh.renderOrder = -1;
+    this.scene.add(this.skyMesh);
+    this.extraDisposables.push(skyGeo, skyMat);
+
+    const gb = new GeometryBuilder();
+    buildMainBuilding(gb);
+    buildSideBlocks(gb);
+    buildExteriorStatic(gb);
+
+    const plateTex = buildRoomPlateAtlas(gb, this.matLib.mats, maxAniso);
+    this.extraDisposables.push(plateTex);
+
+    this.staticMeshes = gb.buildMeshes(this.scene, this.matLib.mats);
+
+    const extras = buildExteriorDynamic(this.scene, gb, this.matLib.mats, maxAniso);
+    this.flags = extras.flags;
+    this.extraDisposables.push(...extras.disposables);
+
+    this.interactables = new InteractableManager(this.scene, gb, this.matLib.mats);
+
+    this.col = gb.col;
+    this.sur = gb.sur;
+    this.rooms = gb.rooms;
+
+    this.devZoneHandle = createDevZoneGroup();
+    this.scene.add(this.devZoneHandle.group);
+
+    const startSpot = SPOTS.find((s) => s.id === 'facade') ?? SPOTS[0];
+    this.applySpot(startSpot);
+  }
+
+  private bindEvents(): void {
+    const el = this.renderer.domElement;
+
+    window.addEventListener('resize', this.onResize);
+    window.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('mousemove', this.onMouseMove);
+    window.addEventListener('mouseup', this.onMouseUp);
+    document.addEventListener('pointerlockchange', this.onPointerLockChange);
+
+    el.addEventListener('mousedown', this.onMouseDown);
+    el.addEventListener('click', this.onCanvasClick);
+    el.addEventListener('touchstart', this.onTouchStart, { passive: false });
+    el.addEventListener('touchmove', this.onTouchMove, { passive: false });
+    el.addEventListener('touchend', this.onTouchEnd, { passive: false });
+    el.addEventListener('touchcancel', this.onTouchEnd, { passive: false });
+    el.addEventListener('webglcontextlost', this.onContextLost);
+    el.addEventListener('webglcontextrestored', this.onContextRestored);
+  }
+
+  private unbindEvents(): void {
+    const el = this.renderer?.domElement;
+    window.removeEventListener('resize', this.onResize);
+    window.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('mousemove', this.onMouseMove);
+    window.removeEventListener('mouseup', this.onMouseUp);
+    document.removeEventListener('pointerlockchange', this.onPointerLockChange);
+
+    if (el) {
+      el.removeEventListener('mousedown', this.onMouseDown);
+      el.removeEventListener('click', this.onCanvasClick);
+      el.removeEventListener('touchstart', this.onTouchStart);
+      el.removeEventListener('touchmove', this.onTouchMove);
+      el.removeEventListener('touchend', this.onTouchEnd);
+      el.removeEventListener('touchcancel', this.onTouchEnd);
+      el.removeEventListener('webglcontextlost', this.onContextLost);
+      el.removeEventListener('webglcontextrestored', this.onContextRestored);
+    }
+  }
+
+  private exposeDebugHandle(): void {
+    window.__sayr = {
+      teleport: (x, y, z, yaw = 0, pitch = 0, fly = false) => {
+        this.started = true;
+        this.pos.set(x, y, z);
+        this.smoothEyeY = y;
+        this.yaw = yaw;
+        this.targetYaw = yaw;
+        this.pitch = pitch;
+        this.targetPitch = pitch;
+        this.fly = fly;
+        this.velX = 0;
+        this.velZ = 0;
+        this.velY = 0;
+        this.elevatorTargetY = null;
+        this.emitHud();
+      },
+      goSpot: (id) => {
+        const s = SPOTS.find((sp) => sp.id === id);
+        if (s) this.teleportToSpot(s);
+      },
+      setQuality: (q) => this.updateSettings({ quality: q }),
+      toggleDev: () => this.toggleDevMode(),
+      getState: () => ({
+        x: Number(this.pos.x.toFixed(2)),
+        y: Number(this.pos.y.toFixed(2)),
+        z: Number(this.pos.z.toFixed(2)),
+        yaw: Number(this.yaw.toFixed(3)),
+        pitch: Number(this.pitch.toFixed(3)),
+        fly: this.fly,
+        zone: formatDevInfo(this.pos.x, this.pos.y, this.pos.z, this.yaw, this.fly, this.rooms).code,
+      }),
+    };
+  }
+
+  // --- Public API for React UI ---
+
+  public startWalkthrough(): void {
+    this.footsteps.unlock();
+    if (this.started) return;
+    this.started = true;
+    const facade = SPOTS.find((s) => s.id === 'facade') ?? SPOTS[0];
+    this.applySpot(facade);
+    this.emitHud();
+  }
+
+  public teleportToSpot(spot: Spot): void {
+    this.footsteps.unlock();
+    this.started = true;
+    this.applySpot(spot);
+    this.emitHud();
+  }
+
+  private applySpot(spot: Spot): void {
+    if (this.pcFocus) {
+      this.pcFocus = null;
+      this.paused = false;
+      this.interactables?.setPcLightActive(false);
+      this.callbacks.onPcSessionChange(null);
+    }
+    this.drinkFocus = null;
+    this.pos.set(spot.x, spot.y, spot.z);
+    this.yaw = spot.yaw;
+    this.targetYaw = spot.yaw;
+    this.pitch = spot.pitch;
+    this.targetPitch = spot.pitch;
+    this.fly = spot.fly;
+    this.velX = 0;
+    this.velZ = 0;
+    this.velY = 0;
+    this.elevatorTargetY = null;
+    this.onGround = !spot.fly;
+    this.wasOnGround = this.onGround;
+    if (!spot.fly) {
+      const g = this.groundAt(this.pos.x, this.pos.z, this.pos.y + 0.5);
+      if (g > -50) this.pos.y = g;
+    }
+    this.smoothEyeY = this.pos.y;
+  }
+
+  public updateSettings(partial: Partial<UserSettings>): void {
+    const prevQuality = this.settings.quality;
+    this.settings = { ...this.settings, ...partial };
+    saveSettings(this.settings);
+    this.footsteps.setEnabled(this.settings.sound);
+    if (this.settings.sound) this.footsteps.unlock();
+    if (partial.quality && partial.quality !== prevQuality) {
+      this.applyQuality(partial.quality);
+    }
+    this.callbacks.onSettingsChange({ ...this.settings });
+    this.emitHud();
+  }
+
+  private applyQuality(preset: QualityPreset): void {
+    const q = QUALITY_CONFIG[preset];
+    const maxPR = this.isSoftwareGl ? 1 : q.pixelRatioMax;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPR));
+
+    const shadowsOn = !this.isSoftwareGl && q.shadows;
+    this.renderer.shadowMap.enabled = shadowsOn;
+    this.sunLight.castShadow = shadowsOn;
+    if (shadowsOn && this.sunLight.shadow.mapSize.width !== q.shadowMapSize) {
+      this.sunLight.shadow.mapSize.set(q.shadowMapSize, q.shadowMapSize);
+      this.sunLight.shadow.map?.dispose();
+      this.sunLight.shadow.map = null;
+    }
+    this.renderer.shadowMap.needsUpdate = true;
+
+    const maxAniso = Math.min(this.renderer.capabilities.getMaxAnisotropy(), q.anisotropy);
+    this.matLib.setAnisotropy(maxAniso);
+    this.fog.far = q.fogFar;
+    this.interiorLights.forEach((pl) => {
+      pl.visible = q.atriumLight;
+    });
+  }
+
+  public goToElevatorFloor(floorNum: number): void {
+    const targetF = clamp(Math.round(floorNum), 1, NF);
+    if (!this.isInsideElevator()) return;
+    this.footsteps.unlock();
+    this.fly = false;
+    this.velY = 0;
+    this.elevatorTargetY = floorY(targetF);
+    this.emitHud();
+  }
+
+  private isInsideElevator(): boolean {
+    return this.pos.x > -6.4 && this.pos.x < -4.4 && this.pos.z < -1.65 && this.pos.z > -3.9 && !this.fly;
+  }
+
+  public toggleFly(): void {
+    this.fly = !this.fly;
+    this.velY = 0;
+    this.elevatorTargetY = null;
+    this.emitHud();
+  }
+
+  public toggleRun(): void {
+    this.run = !this.run;
+    this.emitHud();
+  }
+
+  public triggerJump(): void {
+    this.footsteps.unlock();
+    if (!this.started) this.started = true;
+    if (this.fly) {
+      this.pos.y = clamp(this.pos.y + 2.2, 0, 88);
+      return;
+    }
+    if (this.onGround && this.elevatorTargetY === null) {
+      this.velY = 7.4;
+      this.onGround = false;
+    }
+  }
+
+  public toggleDevMode(): void {
+    this.devMode = !this.devMode;
+    this.devZoneHandle.group.visible = this.devMode;
+    this.emitHud();
+  }
+
+  public requestPointerLock(): void {
+    if (!this.started) this.started = true;
+    this.footsteps.unlock();
+    try {
+      const el = this.renderer.domElement;
+      if (document.pointerLockElement !== el && el.requestPointerLock) {
+        const res = el.requestPointerLock() as unknown as Promise<void> | undefined;
+        if (res && typeof res.catch === 'function') {
+          res.catch(() => {
+            // Silently ignore if iframe blocks pointer lock
+          });
+        }
+      }
+    } catch {
+      // Fallback to drag-to-look
+    }
+  }
+
+  // --- Surface Detection, Collision & Elevation Physics ---
+
+  private detectSurface(): SurfaceType {
+    const x = this.pos.x;
+    const z = this.pos.z;
+    const y = this.pos.y;
+
+    // Inside main building or side blocks
+    if (y >= 0.5) {
+      // Sports complex: 12m west entry wing tile, main sports hall & workout bay wood/court
+      if (x > 40 && x < 66 && z > -32 && z < 9) {
+        if (x < 52 && z > -10.0) return 'tile';
+        return 'wood';
+      }
+      // Left block (2X:1X north-south): 1F canteen tile, 2F west rooms wood, corridor/IT tile
+      if (x > -66 && x < -40 && z > -35 && z < 9) {
+        if (y > 3.6 && x < -49.0) return 'wood';
+        return 'tile';
+      }
+      // Check if inside a classroom / lab / office vs corridor/restroom
+      const f = clamp(Math.round((y - L1) / FH) + 1, 1, NF);
+      for (let i = 0; i < this.rooms.length; i++) {
+        const r = this.rooms[i];
+        if (r.f === f && x > r.x0 && x < r.x1 && z > r.z0 && z < r.z1) {
+          if (r.kind === 'toiletBoys' || r.kind === 'toiletGirls' || r.kind === 'medical') return 'tile';
+          return 'wood';
+        }
+      }
+      return 'tile';
+    }
+
+    // Outdoors
+    if (x > -22 && x < -2 && z > -57 && z < -47) return 'tile'; // rear restroom building
+    if (x > 69 && x < 103 && z > -59 && z < -19) return 'grass'; // mini artificial turf pitch
+    if (x > 26 && x < 96 && z > -132 && z < -64) return 'grass'; // large north-south natural grass stadium
+    if (z > 50 && z < 60) return 'concrete'; // asphalt road
+    if (z > 7.5 && z < 50 && x > -31 && x < 31) return 'concrete'; // courtyard pavers
+    if (Math.abs(x) < 14 && z > 7.5 && z < 18) return 'concrete'; // entrance porch / ramp
+    return 'grass';
+  }
+
+  private groundAt(x: number, z: number, curY: number): number {
+    let best = 0;
+    for (let i = 0; i < this.sur.length; i++) {
+      const s = this.sur[i];
+      if (s.length === 5) {
+        const [x0, z0, x1, z1, h] = s;
+        if (x >= x0 && x <= x1 && z >= z0 && z <= z1 && h <= curY + 0.72 && h > best) {
+          best = h;
+        }
+      } else {
+        const [x0, z0, x1, z1, h0, h1] = s;
+        const minX = Math.min(x0, x1);
+        const maxX = Math.max(x0, x1);
+        const minZ = Math.min(z0, z1);
+        const maxZ = Math.max(z0, z1);
+        if (x >= minX && x <= maxX && z >= minZ && z <= maxZ) {
+          const dz = z1 - z0;
+          const t = dz === 0 ? 0 : clamp((z - z0) / dz, 0, 1);
+          const h = h0 + (h1 - h0) * t;
+          if (h <= curY + 0.72 && h > best) {
+            best = h;
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  private collide(nx: number, nz: number, py: number): [number, number] {
+    let x = clamp(nx, -155, 155);
+    let z = clamp(nz, -155, 155);
+    const r = this.PLAYER_R;
+    const footY = py + 0.48;
+    const headY = py + this.EYE_H;
+
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i < this.col.length; i++) {
+        const c = this.col[i];
+        if (headY <= c[4] || footY >= c[5]) continue;
+        if (x + r <= c[0] || x - r >= c[2] || z + r <= c[1] || z - r >= c[3]) continue;
+        const dxL = x + r - c[0];
+        const dxR = c[2] - (x - r);
+        const dzN = z + r - c[1];
+        const dzS = c[3] - (z - r);
+        const m = Math.min(dxL, dxR, dzN, dzS);
+        if (m === dxL) x = c[0] - r;
+        else if (m === dxR) x = c[2] + r;
+        else if (m === dzN) z = c[1] - r;
+        else z = c[3] + r;
+      }
+    }
+    // Also resolve closed interactive door collisions
+    if (this.interactables) {
+      [x, z] = this.interactables.resolveDoorCollisions(x, z, py, r, this.EYE_H);
+    }
+    return [x, z];
+  }
+
+  public setPaused(paused: boolean): void {
+    this.paused = paused;
+    if (paused) {
+      this.keys.clear();
+      this.mouseDragging = false;
+      if (document.pointerLockElement === this.renderer?.domElement) {
+        document.exitPointerLock?.();
+      }
+    }
+    this.emitHud();
+  }
+
+  private computePcCameraTarget(pc: PcStationSpec): THREE.Vector3 {
+    const tanHalf = Math.tan(THREE.MathUtils.degToRad(this.BASE_FOV * 0.5));
+    const aspect = Math.max(0.5, this.camera.aspect);
+    const dVert = pc.screenH / (0.76 * 2 * tanHalf);
+    const dHoriz = pc.screenW / (0.86 * 2 * tanHalf * aspect);
+    const dist = Math.max(0.28, dVert, dHoriz);
+    return new THREE.Vector3(pc.screenX + pc.nx * dist, pc.screenY, pc.screenZ + pc.nz * dist);
+  }
+
+  private emitActivePcSession(): void {
+    if (!this.pcFocus || this.pcFocus.phase !== 'active') return;
+    const width = Math.max(1, this.container.clientWidth || window.innerWidth);
+    const height = Math.max(1, this.container.clientHeight || window.innerHeight);
+    this.camera.updateMatrixWorld();
+    const rect = this.interactables.projectMonitorRect(this.pcFocus.pc, this.camera, width, height);
+    this.callbacks.onPcSessionChange({
+      id: this.pcFocus.pc.id,
+      label: this.pcFocus.pc.label,
+      booted: true,
+      rect,
+    });
+  }
+
+  public exitPc(shutdown = false): void {
+    if (!this.pcFocus || this.pcFocus.phase === 'exiting') return;
+    const pcId = this.pcFocus.pc.id;
+    this.callbacks.onPcSessionChange(null);
+    if (shutdown) {
+      this.interactables.powerOffPc(pcId);
+      this.footsteps.playPcShutdown();
+    } else {
+      this.interactables.setPcLightActive(false);
+    }
+    this.pcFocus.phase = 'exiting';
+    this.pcFocus.elapsed = 0;
+    this.emitHud();
+  }
+
+  private showToast(msg: string): void {
+    this.toastText = msg;
+    this.toastTimer = 2.0;
+    this.emitHud();
+  }
+
+  public triggerInteraction(): void {
+    if (!this.started || this.paused || this.fly || !this.interactables || this.drinkFocus || this.pcFocus) return;
+    this.footsteps.unlock();
+    const res = this.interactables.trigger(this.pos.x, this.pos.z);
+    if (!res) return;
+
+    if (res.kind === 'door') {
+      if (res.label === 'Eshikdan biroz chetlaning') {
+        this.showToast(res.label);
+      } else {
+        this.footsteps.playDoor(res.opening);
+      }
+      this.emitHud();
+    } else if (res.kind === 'cooler') {
+      this.keys.clear();
+      this.velX = 0;
+      this.velZ = 0;
+      const c = res.cooler;
+      const pourPos = new THREE.Vector3(c.spoutX + 0.04, c.y + 1.18, c.spoutZ + c.faceDirZ * 0.56);
+      const dx = c.spoutX - pourPos.x;
+      const dy = c.y + 0.72 - pourPos.y;
+      const dz = c.spoutZ - pourPos.z;
+      const horiz = Math.hypot(dx, dz);
+      this.drinkFocus = {
+        cooler: c,
+        savedCamPos: this.camera.position.clone(),
+        savedYaw: this.yaw,
+        savedPitch: this.pitch,
+        pourCamPos: pourPos,
+        pourYaw: Math.atan2(-dx, -dz),
+        pourPitch: Math.atan2(dy, horiz),
+      };
+      this.footsteps.playWaterDrinkSequence();
+      this.emitHud();
+    } else if (res.kind === 'pc') {
+      this.keys.clear();
+      this.velX = 0;
+      this.velZ = 0;
+      this.mouseDragging = false;
+      if (document.pointerLockElement === this.renderer?.domElement) {
+        document.exitPointerLock?.();
+      }
+      const pc = res.pc;
+      const targetPos = this.computePcCameraTarget(pc);
+      const targetYaw = Math.atan2(pc.nx, pc.nz);
+      this.pcFocus = {
+        pc,
+        phase: 'entering',
+        elapsed: 0,
+        alreadyOn: res.alreadyOn,
+        savedCamPos: this.camera.position.clone(),
+        savedYaw: this.yaw,
+        savedPitch: this.pitch,
+        targetPos,
+        targetYaw,
+        targetPitch: 0,
+      };
+      this.paused = true;
+      this.footsteps.playPcPowerOn();
+      this.emitHud();
+    }
+  }
+
+  // --- Event Handlers ---
+
+  private onResize = (): void => {
+    if (this.disposed) return;
+    const width = Math.max(1, this.container.clientWidth || window.innerWidth);
+    const height = Math.max(1, this.container.clientHeight || window.innerHeight);
+    this.camera.aspect = width / height;
+    this.camera.updateProjectionMatrix();
+    const q = QUALITY_CONFIG[this.settings.quality];
+    const maxPR = this.isSoftwareGl ? 1 : q.pixelRatioMax;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPR));
+    this.renderer.setSize(width, height);
+    if (this.pcFocus && this.pcFocus.phase === 'active') {
+      this.pcFocus.targetPos = this.computePcCameraTarget(this.pcFocus.pc);
+      this.camera.position.copy(this.pcFocus.targetPos);
+      this.camera.rotation.y = this.pcFocus.targetYaw;
+      this.camera.rotation.x = 0;
+      this.emitActivePcSession();
+    }
+  };
+
+  private onKeyDown = (e: KeyboardEvent): void => {
+    if (this.pcFocus && e.code === 'Tab') {
+      e.preventDefault();
+      this.exitPc(false);
+      return;
+    }
+    const tag = (e.target as HTMLElement | null)?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || this.paused || this.drinkFocus || this.pcFocus) return;
+
+    this.footsteps.unlock();
+    this.keys.add(e.code);
+
+    if (e.code === 'Space') {
+      if (!this.fly && this.started) {
+        e.preventDefault();
+        this.triggerJump();
+      }
+    } else if (e.code === 'KeyE' && !e.repeat && !this.fly) {
+      this.triggerInteraction();
+    } else if (e.code === 'KeyF' && !e.repeat) {
+      this.toggleFly();
+    } else if (e.code === 'KeyR' && !e.repeat) {
+      this.toggleRun();
+    } else if (e.code === 'KeyB' && !e.repeat) {
+      this.toggleDevMode();
+    } else if (!e.repeat && this.isInsideElevator()) {
+      if (e.code === 'Digit1') this.goToElevatorFloor(1);
+      else if (e.code === 'Digit2') this.goToElevatorFloor(2);
+      else if (e.code === 'Digit3') this.goToElevatorFloor(3);
+    }
+  };
+
+  private onKeyUp = (e: KeyboardEvent): void => {
+    this.keys.delete(e.code);
+  };
+
+  private onCanvasClick = (): void => {
+    if (!this.started) return;
+    // Clicking the live 3D room outside the PC monitor cleanly stands you back up!
+    if (this.pcFocus && this.pcFocus.phase === 'active') {
+      this.exitPc(false);
+      return;
+    }
+    if (this.paused || this.drinkFocus || this.pcFocus) return;
+    const isTouchOnly = window.matchMedia?.('(pointer: coarse)').matches;
+    if (!isTouchOnly && !this.pointerLocked) {
+      this.requestPointerLock();
+    }
+  };
+
+  private onMouseDown = (e: MouseEvent): void => {
+    if (!this.started || this.paused || this.drinkFocus || this.pcFocus || e.button !== 0) return;
+    this.footsteps.unlock();
+    if (!this.pointerLocked) {
+      this.mouseDragging = true;
+      this.lastMouseX = e.clientX;
+      this.lastMouseY = e.clientY;
+    }
+  };
+
+  private onMouseMove = (e: MouseEvent): void => {
+    if (!this.started || this.paused) return;
+    const ySign = this.settings.invertY ? -1 : 1;
+    const sens = this.settings.sensitivity;
+
+    if (this.pointerLocked) {
+      // Avoid sudden camera jump on initial pointer lock frame
+      if (this.ignoreNextLockDelta) {
+        this.ignoreNextLockDelta = false;
+        return;
+      }
+      if (Math.abs(e.movementX) > 260 || Math.abs(e.movementY) > 260) return;
+      this.targetYaw -= e.movementX * 0.0021 * sens;
+      this.targetPitch = clamp(this.targetPitch - e.movementY * 0.0021 * sens * ySign, -1.42, 1.42);
+    } else if (this.mouseDragging) {
+      const dx = e.clientX - this.lastMouseX;
+      const dy = e.clientY - this.lastMouseY;
+      this.lastMouseX = e.clientX;
+      this.lastMouseY = e.clientY;
+      this.targetYaw -= dx * 0.004 * sens;
+      this.targetPitch = clamp(this.targetPitch - dy * 0.004 * sens * ySign, -1.42, 1.42);
+    }
+  };
+
+  private onMouseUp = (): void => {
+    this.mouseDragging = false;
+  };
+
+  private onPointerLockChange = (): void => {
+    const locked = document.pointerLockElement === this.renderer.domElement;
+    if (locked && !this.pointerLocked) {
+      this.ignoreNextLockDelta = true;
+      this.mouseDragging = false;
+    }
+    this.pointerLocked = locked;
+    this.callbacks.onPointerLockChange(this.pointerLocked);
+  };
+
+  private onTouchStart = (e: TouchEvent): void => {
+    if (!this.started) return;
+    this.footsteps.unlock();
+    e.preventDefault();
+    const halfW = window.innerWidth * 0.48;
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      const t = e.changedTouches[i];
+      if (t.clientX < halfW && this.joyTouchId === null) {
+        this.joyTouchId = t.identifier;
+        this.joy = { active: true, ox: t.clientX, oy: t.clientY, dx: 0, dy: 0 };
+        this.callbacks.onJoystickUpdate({ ...this.joy });
+      } else if (this.lookTouchId === null) {
+        this.lookTouchId = t.identifier;
+        this.lastLookTouchX = t.clientX;
+        this.lastLookTouchY = t.clientY;
+      }
+    }
+  };
+
+  private onTouchMove = (e: TouchEvent): void => {
+    if (!this.started) return;
+    e.preventDefault();
+    const maxR = 46;
+    const ySign = this.settings.invertY ? -1 : 1;
+    const sens = this.settings.sensitivity;
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      const t = e.changedTouches[i];
+      if (t.identifier === this.joyTouchId) {
+        let dx = t.clientX - this.joy.ox;
+        let dy = t.clientY - this.joy.oy;
+        const len = Math.hypot(dx, dy);
+        if (len > maxR) {
+          dx = (dx / len) * maxR;
+          dy = (dy / len) * maxR;
+        }
+        this.joy.dx = dx;
+        this.joy.dy = dy;
+        this.callbacks.onJoystickUpdate({ ...this.joy });
+      } else if (t.identifier === this.lookTouchId) {
+        const dx = t.clientX - this.lastLookTouchX;
+        const dy = t.clientY - this.lastLookTouchY;
+        this.lastLookTouchX = t.clientX;
+        this.lastLookTouchY = t.clientY;
+        this.targetYaw -= dx * 0.0044 * sens;
+        this.targetPitch = clamp(this.targetPitch - dy * 0.0044 * sens * ySign, -1.42, 1.42);
+      }
+    }
+  };
+
+  private onTouchEnd = (e: TouchEvent): void => {
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      const t = e.changedTouches[i];
+      if (t.identifier === this.joyTouchId) {
+        this.joyTouchId = null;
+        this.joy = { active: false, ox: 0, oy: 0, dx: 0, dy: 0 };
+        this.callbacks.onJoystickUpdate({ ...this.joy });
+      } else if (t.identifier === this.lookTouchId) {
+        this.lookTouchId = null;
+      }
+    }
+  };
+
+  private onContextLost = (e: Event): void => {
+    e.preventDefault();
+    this.contextLost = true;
+  };
+
+  private onContextRestored = (): void => {
+    this.contextLost = false;
+    this.lastTime = performance.now();
+  };
+
+  // --- Frame Update & Realistic Walking Physics ---
+
+  private updatePlayer(dt: number): void {
+    if (!this.started) {
+      this.introAngle += dt * 0.14;
+      const swayX = Math.sin(this.introAngle) * 7.5;
+      const swayZ = 25.5 + Math.cos(this.introAngle * 0.7) * 2.2;
+      this.camera.position.set(swayX, 3.8, swayZ);
+      this.camera.lookAt(0, 5.2, 7.5);
+      this.skyMesh.position.set(swayX, 0, swayZ);
+      return;
+    }
+
+    if (this.pcFocus) {
+      this.updatePcCamera(dt);
+      return;
+    }
+
+    if (this.drinkFocus) {
+      this.updateDrinkCamera();
+      return;
+    }
+
+    if (this.paused) return;
+
+    // Small, responsive turning inertia
+    const turnAlpha = 1 - Math.exp(-28 * dt);
+    this.yaw += (this.targetYaw - this.yaw) * turnAlpha;
+    this.pitch += (this.targetPitch - this.pitch) * turnAlpha;
+
+    let fwd = 0;
+    let right = 0;
+    if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) fwd += 1;
+    if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) fwd -= 1;
+    if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) right += 1;
+    if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) right -= 1;
+
+    if (this.joy.active) {
+      fwd += -this.joy.dy / 46;
+      right += this.joy.dx / 46;
+    }
+
+    const inputLen = Math.hypot(fwd, right);
+    if (inputLen > 1) {
+      fwd /= inputLen;
+      right /= inputLen;
+    }
+
+    const sprinting = this.run || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    const sinY = Math.sin(this.yaw);
+    const cosY = Math.cos(this.yaw);
+
+    if (this.fly) {
+      const spd = sprinting ? 26 : 12.5;
+      const cosP = Math.cos(this.pitch);
+      const sinP = Math.sin(this.pitch);
+      const targetVx = (-sinY * cosP * fwd + cosY * right) * spd;
+      const targetVz = (-cosY * cosP * fwd - sinY * right) * spd;
+      const blend = 1 - Math.exp(-10 * dt);
+      this.velX += (targetVx - this.velX) * blend;
+      this.velZ += (targetVz - this.velZ) * blend;
+      let vy = sinP * fwd * spd;
+      if (this.keys.has('Space') || this.keys.has('KeyE')) vy += spd * 0.72;
+      if (this.keys.has('ControlLeft') || this.keys.has('KeyC') || this.keys.has('KeyQ')) vy -= spd * 0.72;
+      this.pos.x = clamp(this.pos.x + this.velX * dt, -155, 155);
+      this.pos.z = clamp(this.pos.z + this.velZ * dt, -155, 155);
+      this.pos.y = clamp(this.pos.y + vy * dt, 0.2, 88);
+      this.smoothEyeY = this.pos.y;
+      this.bobBlend *= Math.exp(-12 * dt);
+    } else if (this.elevatorTargetY !== null) {
+      // Smooth elevator travel between floors
+      this.velX = 0;
+      this.velZ = 0;
+      const diff = this.elevatorTargetY - this.pos.y;
+      const step = Math.sign(diff) * Math.min(Math.abs(diff), 2.75 * dt);
+      this.pos.y += step;
+      this.smoothEyeY = this.pos.y;
+      if (Math.abs(diff) < 0.02) {
+        this.pos.y = this.elevatorTargetY;
+        this.smoothEyeY = this.pos.y;
+        this.elevatorTargetY = null;
+        this.onGround = true;
+      }
+    } else {
+      // Smooth ground acceleration & deceleration (walking feel)
+      const maxSpd = sprinting ? 9.8 : 4.8;
+      const wishX = (-sinY * fwd + cosY * right) * maxSpd;
+      const wishZ = (-cosY * fwd - sinY * right) * maxSpd;
+      const hasInput = inputLen > 0.04;
+      const rate = this.onGround ? (hasInput ? 16 : 14) : 4.5;
+      const blend = 1 - Math.exp(-rate * dt);
+      this.velX += (wishX - this.velX) * blend;
+      this.velZ += (wishZ - this.velZ) * blend;
+      if (!hasInput && Math.hypot(this.velX, this.velZ) < 0.04) {
+        this.velX = 0;
+        this.velZ = 0;
+      }
+
+      const prevX = this.pos.x;
+      const prevZ = this.pos.z;
+      const [nx, nz] = this.collide(prevX + this.velX * dt, prevZ + this.velZ * dt, this.pos.y);
+      this.pos.x = nx;
+      this.pos.z = nz;
+
+      // Keep actual wall-sliding velocity aligned with resolved displacement
+      const actualSpeed = Math.hypot(nx - prevX, nz - prevZ) / dt;
+
+      const g = this.groundAt(this.pos.x, this.pos.z, this.pos.y);
+      this.wasOnGround = this.onGround;
+      const prevVelY = this.velY;
+      this.velY -= 21 * dt;
+      this.pos.y += this.velY * dt;
+      if (this.pos.y <= g) {
+        this.pos.y = g;
+        this.velY = 0;
+        this.onGround = true;
+        // Landing camera dip & soft thud after a jump
+        if (!this.wasOnGround && prevVelY < -2.4) {
+          this.landingDipVel = Math.max(-1.6, prevVelY * 0.14);
+          this.footsteps.playStep(this.detectSurface(), sprinting, true);
+        }
+      } else {
+        this.onGround = false;
+      }
+
+      // Smooth stair/ramp vertical interpolation (zero snapping!)
+      const eyeFollow = 1 - Math.exp(-18 * dt);
+      this.smoothEyeY += (this.pos.y - this.smoothEyeY) * eyeFollow;
+
+      // Spring-damped landing dip recovery
+      this.landingDipVel += (-this.landingDip * 85 - this.landingDipVel * 14) * dt;
+      this.landingDip = clamp(this.landingDip + this.landingDipVel * dt, -0.14, 0.04);
+
+      // Subtle head bob & stride-synced footsteps
+      const moving = this.onGround && actualSpeed > 0.45;
+      const targetBobBlend = moving ? clamp(actualSpeed / maxSpd, 0, 1) : 0;
+      this.bobBlend += (targetBobBlend - this.bobBlend) * (1 - Math.exp(-10 * dt));
+
+      if (moving) {
+        const strideFreq = sprinting ? 11.2 : 8.2;
+        this.bobPhase += dt * strideFreq;
+        const halfCycle = Math.floor((this.bobPhase + Math.PI * 0.5) / Math.PI);
+        if (halfCycle !== this.lastStepHalfCycle) {
+          this.lastStepHalfCycle = halfCycle;
+          this.footsteps.playStep(this.detectSurface(), sprinting, false);
+        }
+      }
+    }
+
+    // Smooth FOV change when sprinting
+    const hSpeed = Math.hypot(this.velX, this.velZ);
+    const targetFov = sprinting && hSpeed > 2.2 ? this.SPRINT_FOV : this.BASE_FOV;
+    if (Math.abs(targetFov - this.currentFov) > 0.02) {
+      this.currentFov += (targetFov - this.currentFov) * (1 - Math.exp(-8 * dt));
+      this.camera.fov = this.currentFov;
+      this.camera.updateProjectionMatrix();
+    }
+
+    // Apply gentle vertical head bob + subtle lateral camera sway if enabled
+    let bobY = 0;
+    let bobSide = 0;
+    if (this.settings.headBob && !this.fly && this.bobBlend > 0.01) {
+      const ampY = sprinting ? 0.048 : 0.028;
+      const ampX = sprinting ? 0.022 : 0.013;
+      bobY = Math.sin(this.bobPhase * 2) * ampY * this.bobBlend;
+      bobSide = Math.cos(this.bobPhase) * ampX * this.bobBlend;
+    }
+
+    const camX = this.pos.x + cosY * bobSide;
+    const camZ = this.pos.z - sinY * bobSide;
+    const camY = this.smoothEyeY + this.EYE_H + bobY + this.landingDip;
+
+    this.camera.position.set(camX, camY, camZ);
+    this.camera.rotation.y = this.yaw;
+    this.camera.rotation.x = this.pitch;
+    this.skyMesh.position.set(this.pos.x, 0, this.pos.z);
+  }
+
+  private lerpAngle(a: number, b: number, t: number): number {
+    const diff = Math.atan2(Math.sin(b - a), Math.cos(b - a));
+    return a + diff * t;
+  }
+
+  private smooth01(t: number): number {
+    const c = clamp(t, 0, 1);
+    return c * c * (3 - 2 * c);
+  }
+
+  private updateDrinkCamera(): void {
+    const df = this.drinkFocus;
+    if (!df) return;
+    const st = this.interactables.getDrinkState();
+    if (!st) {
+      // Sequence finished — restore smooth control cleanly
+      this.camera.position.copy(df.savedCamPos);
+      this.yaw = df.savedYaw;
+      this.targetYaw = df.savedYaw;
+      this.pitch = df.savedPitch;
+      this.targetPitch = df.savedPitch;
+      this.camera.rotation.y = this.yaw;
+      this.camera.rotation.x = this.pitch;
+      this.drinkFocus = null;
+      this.emitHud();
+      return;
+    }
+
+    const t = st.elapsed;
+    if (t < 0.42) {
+      const k = this.smooth01(t / 0.42);
+      this.camera.position.lerpVectors(df.savedCamPos, df.pourCamPos, k);
+      this.camera.rotation.y = this.lerpAngle(df.savedYaw, df.pourYaw, k);
+      this.camera.rotation.x = df.savedPitch + (df.pourPitch - df.savedPitch) * k;
+    } else if (t < 1.55) {
+      // Steady close view of cup filling under the blue tap
+      this.camera.position.copy(df.pourCamPos);
+      this.camera.rotation.y = df.pourYaw;
+      this.camera.rotation.x = df.pourPitch;
+    } else if (t < 2.15) {
+      // Rise smoothly back toward standing eye level as cup lifts
+      const k = this.smooth01((t - 1.55) / 0.6);
+      this.camera.position.lerpVectors(df.pourCamPos, df.savedCamPos, k);
+      this.camera.rotation.y = this.lerpAngle(df.pourYaw, df.savedYaw, k * 0.4);
+      this.camera.rotation.x = df.pourPitch + (0.02 - df.pourPitch) * k;
+    } else if (t < 3.05) {
+      // Gentle head-tilt back while sipping
+      const k = this.smooth01((t - 2.15) / 0.9);
+      const tilt = Math.sin(k * Math.PI) * 0.14;
+      this.camera.position.copy(df.savedCamPos);
+      this.camera.rotation.y = this.lerpAngle(df.pourYaw, df.savedYaw, 0.4 + k * 0.4);
+      this.camera.rotation.x = 0.02 + tilt;
+    } else {
+      const k = this.smooth01((t - 3.05) / Math.max(0.05, DRINK_DURATION - 3.05));
+      this.camera.position.copy(df.savedCamPos);
+      this.camera.rotation.y = this.lerpAngle(df.pourYaw, df.savedYaw, 0.8 + k * 0.2);
+      this.camera.rotation.x = 0.02 + (df.savedPitch - 0.02) * k;
+    }
+  }
+
+  private updatePcCamera(dt: number): void {
+    const pf = this.pcFocus;
+    if (!pf) return;
+    pf.elapsed += dt;
+
+    if (this.currentFov !== this.BASE_FOV) {
+      this.currentFov = this.BASE_FOV;
+      this.camera.fov = this.BASE_FOV;
+      this.camera.updateProjectionMatrix();
+    }
+
+    if (pf.phase === 'entering') {
+      const glideDur = 0.52;
+      const k = this.smooth01(pf.elapsed / glideDur);
+      this.camera.position.lerpVectors(pf.savedCamPos, pf.targetPos, k);
+      this.camera.rotation.y = this.lerpAngle(pf.savedYaw, pf.targetYaw, k);
+      this.camera.rotation.x = pf.savedPitch + (pf.targetPitch - pf.savedPitch) * k;
+
+      const readyDur = pf.alreadyOn ? glideDur : PC_BOOT_DURATION;
+      if (pf.elapsed >= readyDur) {
+        pf.phase = 'active';
+        this.camera.position.copy(pf.targetPos);
+        this.camera.rotation.y = pf.targetYaw;
+        this.camera.rotation.x = pf.targetPitch;
+        this.emitActivePcSession();
+      }
+    } else if (pf.phase === 'active') {
+      this.camera.position.copy(pf.targetPos);
+      this.camera.rotation.y = pf.targetYaw;
+      this.camera.rotation.x = pf.targetPitch;
+    } else {
+      const exitDur = 0.42;
+      const k = this.smooth01(pf.elapsed / exitDur);
+      this.camera.position.lerpVectors(pf.targetPos, pf.savedCamPos, k);
+      this.camera.rotation.y = this.lerpAngle(pf.targetYaw, pf.savedYaw, k);
+      this.camera.rotation.x = pf.targetPitch + (pf.savedPitch - pf.targetPitch) * k;
+      if (pf.elapsed >= exitDur) {
+        this.camera.position.copy(pf.savedCamPos);
+        this.yaw = pf.savedYaw;
+        this.targetYaw = pf.savedYaw;
+        this.pitch = pf.savedPitch;
+        this.targetPitch = pf.savedPitch;
+        this.camera.rotation.y = this.yaw;
+        this.camera.rotation.x = this.pitch;
+        this.pcFocus = null;
+        this.paused = false;
+        this.emitHud();
+      }
+    }
+  }
+
+  private updateFlags(t: number): void {
+    for (let f = 0; f < this.flags.length; f++) {
+      const fl = this.flags[f];
+      const posAttr = fl.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const arr = posAttr.array as Float32Array;
+      const base = fl.basePositions;
+      for (let i = 0; i < arr.length; i += 3) {
+        const bx = base[i];
+        const by = base[i + 1];
+        const dist = Math.max(0, bx + 1.05);
+        const wave = Math.sin(dist * 3.1 - t * 4.2 + fl.phase + by * 1.4) * 0.08 * dist;
+        arr[i + 2] = base[i + 2] + wave;
+      }
+      posAttr.needsUpdate = true;
+    }
+  }
+
+  private emitHud(): void {
+    const location = resolveLocationName(this.pos.x, this.pos.y, this.pos.z, this.fly, this.rooms);
+    const dev = formatDevInfo(this.pos.x, this.pos.y, this.pos.z, this.yaw, this.fly, this.rooms);
+    const currentFloor = clamp(Math.round((this.pos.y - L1) / FH) + 1, 1, NF);
+    const busy = Boolean(this.drinkFocus || this.pcFocus);
+    this.callbacks.onHudUpdate({
+      location,
+      dev,
+      fly: this.fly,
+      run: this.run,
+      devMode: this.devMode,
+      quality: this.settings.quality,
+      rendererLabel: this.rendererLabel,
+      inElevator: this.isInsideElevator(),
+      currentFloor,
+      interaction: this.started && !this.paused && !busy && this.interactables ? this.interactables.getPrompt() : null,
+      toast: this.toastText,
+      busy,
+    });
+  }
+
+  private tick = (): void => {
+    if (this.disposed) return;
+
+    const now = performance.now();
+    const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
+    this.lastTime = now;
+    this.elapsed += dt;
+
+    if (this.toastTimer > 0) {
+      this.toastTimer -= dt;
+      if (this.toastTimer <= 0) {
+        this.toastTimer = 0;
+        this.toastText = null;
+      }
+    }
+
+    if (!this.contextLost) {
+      this.updatePlayer(dt);
+      if (this.interactables) {
+        const busy = Boolean(this.drinkFocus || this.pcFocus);
+        this.interactables.update(dt, this.pos.x, this.pos.y, this.pos.z, this.yaw, this.fly, this.camera, busy);
+      }
+      if (!this.isSoftwareGl || Math.floor(this.elapsed * 12) !== Math.floor((this.elapsed - dt) * 12)) {
+        this.updateFlags(this.elapsed);
+      }
+      this.renderer.render(this.scene, this.camera);
+    }
+
+    this.hudTimer += dt;
+    if (this.hudTimer >= 0.14) {
+      this.hudTimer = 0;
+      this.emitHud();
+    }
+
+    this.scheduleNextFrame();
+  };
+
+  private scheduleNextFrame(): void {
+    if (this.disposed) return;
+    if (this.isSoftwareGl) {
+      const gl = this.renderer.getContext() as WebGL2RenderingContext;
+      if (gl && typeof gl.fenceSync === 'function') {
+        const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+        gl.flush();
+        const poll = () => {
+          if (this.disposed) {
+            if (sync) gl.deleteSync(sync);
+            return;
+          }
+          if (!sync || gl.clientWaitSync(sync, 0, 0) !== gl.TIMEOUT_EXPIRED) {
+            if (sync) gl.deleteSync(sync);
+            this.fenceTimerId = window.setTimeout(() => {
+              if (!this.disposed) this.rafId = requestAnimationFrame(this.tick);
+            }, 80);
+          } else {
+            this.fenceTimerId = window.setTimeout(poll, 4);
+          }
+        };
+        this.fenceTimerId = window.setTimeout(poll, 4);
+        return;
+      }
+      this.fenceTimerId = window.setTimeout(() => {
+        if (!this.disposed) this.rafId = requestAnimationFrame(this.tick);
+      }, 80);
+      return;
+    }
+
+    this.rafId = requestAnimationFrame(this.tick);
+  }
+
+  public dispose(): void {
+    this.disposed = true;
+    cancelAnimationFrame(this.rafId);
+    window.clearTimeout(this.fenceTimerId);
+    this.unbindEvents();
+    this.footsteps.dispose();
+
+    if (document.pointerLockElement === this.renderer?.domElement) {
+      document.exitPointerLock?.();
+    }
+
+    this.staticMeshes.forEach((m) => m.geometry.dispose());
+    this.extraDisposables.forEach((d) => d.dispose());
+    this.interactables?.dispose();
+    this.devZoneHandle?.dispose();
+    this.matLib?.dispose();
+    this.envRenderTarget?.dispose();
+
+    if (this.renderer) {
+      this.renderer.dispose();
+      this.renderer.domElement.remove();
+    }
+
+    delete window.__sayr;
+  }
+}
