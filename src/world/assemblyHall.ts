@@ -274,7 +274,7 @@ export function buildAssemblyHall(
   const trussMat = new THREE.MeshStandardMaterial({ color: 0xc2cbd6, roughness: 0.28, metalness: 0.82 });
   const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x1b2028, roughness: 0.38, metalness: 0.62 });
   const speakerGrilleMat = new THREE.MeshStandardMaterial({ color: 0x2a313d, roughness: 0.66, metalness: 0.4 });
-  const seatVelvetMat = new THREE.MeshStandardMaterial({ color: 0x8b1b2e, roughness: 0.86, metalness: 0.02 });
+  const seatVelvetMat = new THREE.MeshStandardMaterial({ color: 0x16806c, roughness: 0.84, metalness: 0.03 });
   const seatWoodMat = new THREE.MeshStandardMaterial({ color: 0x7a4e30, roughness: 0.56, metalness: 0.04 });
   const brassMat = new THREE.MeshStandardMaterial({ color: 0xc89f48, roughness: 0.28, metalness: 0.82 });
   const acWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf1f4f8, roughness: 0.32, metalness: 0.06 });

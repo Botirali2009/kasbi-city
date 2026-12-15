@@ -50,7 +50,7 @@ interface PoweredMonitor {
 
 export type TriggerResult =
   | { kind: 'door'; opening: boolean; label: string }
-  | { kind: 'cooler'; cooler: WaterCoolerSpec }
+  | { kind: 'cooler'; cooler: WaterCoolerSpec; mode: 'cold' | 'hot'; spoutX: number; spoutZ: number }
   | { kind: 'pc'; pc: PcStationSpec; alreadyOn: boolean }
   | { kind: 'smartboard'; isOn: boolean; label: string }
   | { kind: 'stageScreen'; isOn: boolean }
@@ -89,12 +89,22 @@ export class InteractableManager {
   private root = new THREE.Group();
   private disposables: Array<{ dispose: () => void }> = [];
 
-  // 3D Drinking Animation Rig
+  // 3D Drinking Animation Rig (supports BOTH Cold blue tap & Hot red tap with rising 3D steam!)
   private cupGroup!: THREE.Group;
+  private cupStripeMat!: THREE.MeshStandardMaterial;
+  private cupWaterMat!: THREE.MeshPhysicalMaterial;
+  private streamMat!: THREE.MeshPhysicalMaterial;
   private cupWaterMesh!: THREE.Mesh;
   private streamMesh!: THREE.Mesh;
   private jugBubbles: THREE.Mesh[] = [];
-  private activeDrink: { cooler: WaterCoolerSpec; elapsed: number } | null = null;
+  private steamPuffs: Array<{ mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial }> = [];
+  private activeDrink: {
+    cooler: WaterCoolerSpec;
+    mode: 'cold' | 'hot';
+    spoutX: number;
+    spoutZ: number;
+    elapsed: number;
+  } | null = null;
 
   // Physical 3D Powered PC Monitors
   private monitors = new Map<string, PoweredMonitor>();
@@ -107,7 +117,7 @@ export class InteractableManager {
 
   private activeTarget:
     | { kind: 'door'; index: number; prompt: InteractionPrompt }
-    | { kind: 'cooler'; index: number; prompt: InteractionPrompt }
+    | { kind: 'cooler'; index: number; mode: 'cold' | 'hot'; spoutX: number; spoutZ: number; prompt: InteractionPrompt }
     | { kind: 'pc'; index: number; prompt: InteractionPrompt }
     | { kind: 'smartboard'; index: number; prompt: InteractionPrompt }
     | { kind: 'stageScreen'; prompt: InteractionPrompt }
@@ -879,12 +889,12 @@ export class InteractableManager {
       metalness: 0.0,
       side: THREE.DoubleSide,
     });
-    const cupStripeMat = new THREE.MeshStandardMaterial({
+    this.cupStripeMat = new THREE.MeshStandardMaterial({
       color: 0x1d4ed8,
       roughness: 0.55,
       metalness: 0.05,
     });
-    const waterMat = new THREE.MeshPhysicalMaterial({
+    this.cupWaterMat = new THREE.MeshPhysicalMaterial({
       color: 0x7dd3fc,
       roughness: 0.08,
       metalness: 0.0,
@@ -892,7 +902,7 @@ export class InteractableManager {
       opacity: 0.82,
       clearcoat: 1.0,
     });
-    const streamMat = new THREE.MeshPhysicalMaterial({
+    this.streamMat = new THREE.MeshPhysicalMaterial({
       color: 0xbae6fd,
       emissive: 0x38bdf8,
       emissiveIntensity: 0.22,
@@ -912,7 +922,7 @@ export class InteractableManager {
     this.cupGroup.add(wallMesh);
 
     const bandGeo = new THREE.CylinderGeometry(0.0365, 0.0335, 0.018, 22, 1, true);
-    const bandMesh = new THREE.Mesh(bandGeo, cupStripeMat);
+    const bandMesh = new THREE.Mesh(bandGeo, this.cupStripeMat);
     bandMesh.position.y = 0.054;
     this.cupGroup.add(bandMesh);
 
@@ -931,7 +941,7 @@ export class InteractableManager {
     // Rising/draining internal water volume (unit height 0.085, scaled on Y from bottom)
     const waterGeo = new THREE.CylinderGeometry(0.037, 0.027, 0.084, 20);
     waterGeo.translate(0, 0.042, 0); // pivot at cup floor
-    this.cupWaterMesh = new THREE.Mesh(waterGeo, waterMat);
+    this.cupWaterMesh = new THREE.Mesh(waterGeo, this.cupWaterMat);
     this.cupWaterMesh.position.y = 0.004;
     this.cupWaterMesh.scale.set(1, 0.01, 1);
     this.cupWaterMesh.visible = false;
@@ -939,7 +949,7 @@ export class InteractableManager {
 
     // Pouring water stream cylinder (unit height 1, scaled between spout and water surface)
     const streamGeo = new THREE.CylinderGeometry(0.0042, 0.0058, 1, 10);
-    this.streamMesh = new THREE.Mesh(streamGeo, streamMat);
+    this.streamMesh = new THREE.Mesh(streamGeo, this.streamMat);
     this.streamMesh.visible = false;
     this.streamMesh.renderOrder = 6;
 
@@ -953,14 +963,31 @@ export class InteractableManager {
       this.root.add(b);
     }
 
+    // 5 soft translucent rising steam wisps for HOT water mode
+    const steamGeo = new THREE.SphereGeometry(0.014, 8, 8);
+    for (let i = 0; i < 5; i++) {
+      const sMat = new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.42,
+        depthWrite: false,
+      });
+      const sm = new THREE.Mesh(steamGeo, sMat);
+      sm.visible = false;
+      sm.renderOrder = 8;
+      this.steamPuffs.push({ mesh: sm, mat: sMat });
+      this.root.add(sm);
+      this.disposables.push(sMat);
+    }
+
     this.root.add(this.cupGroup);
     this.root.add(this.streamMesh);
 
     this.disposables.push(
       cupPaperMat,
-      cupStripeMat,
-      waterMat,
-      streamMat,
+      this.cupStripeMat,
+      this.cupWaterMat,
+      this.streamMat,
       bubbleMat,
       wallGeo,
       bandGeo,
@@ -969,6 +996,7 @@ export class InteractableManager {
       waterGeo,
       streamGeo,
       bubbleGeo,
+      steamGeo,
     );
   }
 
@@ -1194,8 +1222,22 @@ export class InteractableManager {
     this.pcLight.visible = active;
   }
 
-  public startDrink(cooler: WaterCoolerSpec): void {
-    this.activeDrink = { cooler, elapsed: 0 };
+  public startDrink(cooler: WaterCoolerSpec, mode: 'cold' | 'hot' = 'cold', spoutX = cooler.spoutX, spoutZ = cooler.spoutZ): void {
+    this.activeDrink = { cooler, mode, spoutX, spoutZ, elapsed: 0 };
+    // Keep hot water crystal-clear pure water (NOT coffee/amber!), distinguished by red cup band & rising white steam!
+    if (mode === 'hot') {
+      this.cupStripeMat.color.setHex(0xdc2626);
+      this.cupWaterMat.color.setHex(0xdbeafe);
+      this.streamMat.color.setHex(0xe0f2fe);
+      this.streamMat.emissive.setHex(0xbae6fd);
+      this.streamMat.emissiveIntensity = 0.14;
+    } else {
+      this.cupStripeMat.color.setHex(0x1d4ed8);
+      this.cupWaterMat.color.setHex(0x7dd3fc);
+      this.streamMat.color.setHex(0xbae6fd);
+      this.streamMat.emissive.setHex(0x38bdf8);
+      this.streamMat.emissiveIntensity = 0.2;
+    }
     this.cupGroup.visible = true;
     this.cupWaterMesh.visible = false;
     this.cupWaterMesh.scale.set(1, 0.01, 1);
@@ -1203,13 +1245,16 @@ export class InteractableManager {
     this.jugBubbles.forEach((b) => {
       b.visible = false;
     });
+    this.steamPuffs.forEach((p) => {
+      p.mesh.visible = false;
+    });
   }
 
   public isDrinking(): boolean {
     return this.activeDrink !== null;
   }
 
-  public getDrinkState(): { cooler: WaterCoolerSpec; elapsed: number } | null {
+  public getDrinkState(): { cooler: WaterCoolerSpec; mode: 'cold' | 'hot'; spoutX: number; spoutZ: number; elapsed: number } | null {
     return this.activeDrink;
   }
 
@@ -1306,17 +1351,18 @@ export class InteractableManager {
       }
     });
 
-    // 3. Advance 3D water cooler drinking animation
+    // 3. Advance 3D water cooler drinking animation (Cold blue tap OR Hot red tap with rising steam!)
     if (this.activeDrink) {
       this.activeDrink.elapsed += dt;
       const t = this.activeDrink.elapsed;
       const c = this.activeDrink.cooler;
+      const isHot = this.activeDrink.mode === 'hot';
       const trayY = c.y + 0.625;
-      const cupTrayX = c.spoutX;
-      const cupTrayZ = c.spoutZ + c.faceDirZ * 0.008;
+      const cupTrayX = this.activeDrink.spoutX;
+      const cupTrayZ = this.activeDrink.spoutZ + c.faceDirZ * 0.008;
 
       if (t < 0.35) {
-        // Phase 1: Slide cup smoothly onto drip tray under the cold tap
+        // Phase 1: Slide cup smoothly onto drip tray under the chosen tap (Hot red or Cold blue)
         const k = smoothstep(0, 0.35, t);
         this.cupGroup.visible = true;
         this.cupGroup.position.set(
@@ -1327,8 +1373,11 @@ export class InteractableManager {
         this.cupGroup.rotation.set(0, 0, 0);
         this.cupWaterMesh.visible = false;
         this.streamMesh.visible = false;
+        this.steamPuffs.forEach((p) => {
+          p.mesh.visible = false;
+        });
       } else if (t < 1.55) {
-        // Phase 2: Pour glistening cold water stream & rise water inside cup + jug air bubbles!
+        // Phase 2: Pour water stream & rise water inside cup + jug air bubbles (+ steam if hot!)
         const fill = smoothstep(0.35, 1.52, t) * 0.88;
         this.cupGroup.visible = true;
         this.cupGroup.position.set(cupTrayX, trayY, cupTrayZ);
@@ -1341,7 +1390,7 @@ export class InteractableManager {
         const streamLen = Math.max(0.01, streamTopY - waterTopY);
         const ripple = 1 + Math.sin(t * 42) * 0.14;
         this.streamMesh.visible = true;
-        this.streamMesh.position.set(c.spoutX, waterTopY + streamLen * 0.5, c.spoutZ);
+        this.streamMesh.position.set(this.activeDrink.spoutX, waterTopY + streamLen * 0.5, this.activeDrink.spoutZ);
         this.streamMesh.scale.set(ripple, streamLen, ripple);
 
         // Animate 3 air bubbles rising inside the 19L blue water jug
@@ -1360,6 +1409,25 @@ export class InteractableManager {
             b.scale.setScalar(bs);
           } else {
             b.visible = false;
+          }
+        }
+
+        // Animate soft white rising steam wisps when pouring HOT crystal-clear water
+        for (let i = 0; i < this.steamPuffs.length; i++) {
+          const p = this.steamPuffs[i];
+          if (isHot && fill > 0.06) {
+            const st = ((t - 0.38) * 1.15 + i * 0.2) % 1;
+            p.mesh.visible = true;
+            const ang = t * 2.5 + i * 1.3;
+            p.mesh.position.set(
+              cupTrayX + Math.sin(ang) * (0.011 + st * 0.022),
+              trayY + 0.095 + st * 0.19,
+              cupTrayZ + Math.cos(ang) * (0.011 + st * 0.022),
+            );
+            p.mesh.scale.setScalar(0.55 + st * 1.5);
+            p.mat.opacity = Math.sin(st * Math.PI) * 0.52;
+          } else {
+            p.mesh.visible = false;
           }
         }
       } else if (t < 2.15) {
@@ -1381,11 +1449,33 @@ export class InteractableManager {
         this.cupGroup.rotateX(k * 0.18);
         this.cupWaterMesh.visible = true;
         this.cupWaterMesh.scale.set(1, 0.88, 1);
+
+        // Continue gentle steam wisps rising off hot cup as player lifts it!
+        for (let i = 0; i < this.steamPuffs.length; i++) {
+          const p = this.steamPuffs[i];
+          if (isHot) {
+            const st = ((t - 0.4) * 1.15 + i * 0.2) % 1;
+            p.mesh.visible = true;
+            const ang = t * 2.6 + i * 1.3;
+            p.mesh.position.set(
+              _vC.x + Math.sin(ang) * (0.01 + st * 0.018),
+              _vC.y + 0.09 + st * 0.12,
+              _vC.z + Math.cos(ang) * (0.01 + st * 0.018),
+            );
+            p.mesh.scale.setScalar(0.45 + st * 1.05);
+            p.mat.opacity = Math.sin(st * Math.PI) * 0.34;
+          } else {
+            p.mesh.visible = false;
+          }
+        }
       } else if (t < 3.05) {
         // Phase 4: Tilt cup toward mouth & drink — water visibly drains down!
         const k = smoothstep(2.15, 3.05, t);
         const sipTilt = Math.sin(clamp(k * 1.15, 0, 1) * Math.PI * 0.5) * 0.92;
         const remain = Math.max(0.02, 0.88 * (1 - smoothstep(0.12, 0.92, k)));
+        this.steamPuffs.forEach((p) => {
+          p.mesh.visible = false;
+        });
 
         camera.updateMatrixWorld();
         _vB.set(0.015 * (1 - k * 0.5), -0.068 + Math.sin(k * Math.PI) * 0.022, -0.175).applyMatrix4(camera.matrixWorld);
@@ -1410,6 +1500,9 @@ export class InteractableManager {
         this.jugBubbles.forEach((b) => {
           b.visible = false;
         });
+        this.steamPuffs.forEach((p) => {
+          p.mesh.visible = false;
+        });
       }
     }
 
@@ -1424,7 +1517,7 @@ export class InteractableManager {
     let bestScore = Infinity;
     let nextTarget: typeof this.activeTarget = null;
 
-    // Check water coolers
+    // Check water coolers (detect whether player is aiming at Red HOT tap or Blue COLD tap!)
     for (let i = 0; i < this.coolers.length; i++) {
       const c = this.coolers[i];
       if (Math.abs(c.y - py) > 1.4) continue;
@@ -1437,10 +1530,34 @@ export class InteractableManager {
       const score = dist - dot * 0.65;
       if (score < bestScore) {
         bestScore = score;
+        // Cold (blue) tap is at local +0.055 -> world (jugX + faceDirZ * 0.055)
+        // Hot (red) tap is at local -0.055 -> world (jugX - faceDirZ * 0.055)
+        const coldX = c.jugX + c.faceDirZ * 0.055;
+        const hotX = c.jugX - c.faceDirZ * 0.055;
+        const tapZ = c.spoutZ;
+        // Compare look alignment toward hot vs cold tap
+        const cdx = coldX - px;
+        const cdz = tapZ - pz;
+        const cLen = Math.hypot(cdx, cdz) || 1;
+        const cDot = (cdx * fwdX + cdz * fwdZ) / cLen;
+
+        const hdx = hotX - px;
+        const hdz = tapZ - pz;
+        const hLen = Math.hypot(hdx, hdz) || 1;
+        const hDot = (hdx * fwdX + hdz * fwdZ) / hLen;
+
+        const mode: 'cold' | 'hot' = hDot > cDot ? 'hot' : 'cold';
         nextTarget = {
           kind: 'cooler',
           index: i,
-          prompt: { kind: 'cooler', action: 'Suv quyib ichish', label: 'Suv kuleri' },
+          mode,
+          spoutX: mode === 'hot' ? hotX : coldX,
+          spoutZ: tapZ,
+          prompt: {
+            kind: 'cooler',
+            action: mode === 'hot' ? 'Issiq suv quyib ichish' : 'Sovuq suv quyib ichish',
+            label: mode === 'hot' ? 'Suv kuleri · Issiq (qizil)' : 'Suv kuleri · Sovuq (ko\'k)',
+          },
         };
       }
     }
@@ -1649,8 +1766,9 @@ export class InteractableManager {
 
     if (this.activeTarget.kind === 'cooler') {
       const cooler = this.coolers[this.activeTarget.index];
-      this.startDrink(cooler);
-      return { kind: 'cooler', cooler };
+      const { mode, spoutX, spoutZ } = this.activeTarget;
+      this.startDrink(cooler, mode, spoutX, spoutZ);
+      return { kind: 'cooler', cooler, mode, spoutX, spoutZ };
     }
 
     const pc = this.pcs[this.activeTarget.index];

@@ -9,9 +9,13 @@ export class FootstepSynth {
   private ctx: AudioContext | null = null;
   private noiseBuf: AudioBuffer | null = null;
   private enabled = true;
+  private elevHumOsc: OscillatorNode | null = null;
+  private elevHumOsc2: OscillatorNode | null = null;
+  private elevHumGain: GainNode | null = null;
 
   public setEnabled(on: boolean): void {
     this.enabled = on;
+    if (!on) this.setElevatorHum(false, 0);
   }
 
   public unlock(): void {
@@ -290,7 +294,227 @@ export class FootstepSynth {
     });
   }
 
+  // --- Elevator Mechanical Soundscape (Door Slide, Traction Motor Hum, Arrival Chime) ---
+
+  public playElevatorDoor(opening: boolean): void {
+    if (!this.enabled || !this.ctx || !this.noiseBuf || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    src.loop = true;
+    const filt = this.ctx.createBiquadFilter();
+    filt.type = 'bandpass';
+    filt.frequency.setValueAtTime(opening ? 460 : 540, now);
+    filt.frequency.linearRampToValueAtTime(opening ? 620 : 320, now + 0.45);
+    filt.Q.setValueAtTime(2.8, now);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.055, now + 0.08);
+    gain.gain.setValueAtTime(0.048, now + 0.36);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.52);
+    src.connect(filt);
+    filt.connect(gain);
+    gain.connect(this.ctx.destination);
+    src.start(now);
+    src.stop(now + 0.55);
+  }
+
+  public setElevatorHum(active: boolean, speedRatio: number): void {
+    if (!this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    if (!active || !this.enabled || speedRatio <= 0.02) {
+      if (this.elevHumGain) {
+        try {
+          this.elevHumGain.gain.cancelScheduledValues(now);
+          this.elevHumGain.gain.setTargetAtTime(0.0001, now, 0.08);
+        } catch {
+          // ignore
+        }
+      }
+      return;
+    }
+    if (!this.elevHumOsc || !this.elevHumOsc2 || !this.elevHumGain) {
+      const osc = this.ctx.createOscillator();
+      const osc2 = this.ctx.createOscillator();
+      const filt = this.ctx.createBiquadFilter();
+      const gain = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc2.type = 'sine';
+      osc.frequency.setValueAtTime(62, now);
+      osc2.frequency.setValueAtTime(124, now);
+      filt.type = 'lowpass';
+      filt.frequency.setValueAtTime(210, now);
+      gain.gain.setValueAtTime(0.0001, now);
+      osc.connect(filt);
+      osc2.connect(filt);
+      filt.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc2.start(now);
+      this.elevHumOsc = osc;
+      this.elevHumOsc2 = osc2;
+      this.elevHumGain = gain;
+    }
+    const clamped = Math.max(0, Math.min(1, speedRatio));
+    const baseFreq = 54 + clamped * 26;
+    this.elevHumOsc.frequency.setTargetAtTime(baseFreq, now, 0.06);
+    this.elevHumOsc2.frequency.setTargetAtTime(baseFreq * 2.01, now, 0.06);
+    this.elevHumGain.gain.setTargetAtTime(0.032 + clamped * 0.028, now, 0.08);
+  }
+
+  public playElevatorChime(): void {
+    if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+    // Classic warm two-tone elevator arrival chime (B5 -> G5)
+    [
+      { freq: 987.77, t: 0, dur: 0.42 },
+      { freq: 783.99, t: 0.22, dur: 0.65 },
+    ].forEach(({ freq, t, dur }) => {
+      const osc = this.ctx!.createOscillator();
+      const harmonic = this.ctx!.createOscillator();
+      const gain = this.ctx!.createGain();
+      osc.type = 'sine';
+      harmonic.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + t);
+      harmonic.frequency.setValueAtTime(freq * 2, now + t);
+      gain.gain.setValueAtTime(0.0001, now + t);
+      gain.gain.linearRampToValueAtTime(0.085, now + t + 0.014);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + t + dur);
+      osc.connect(gain);
+      harmonic.connect(gain);
+      gain.connect(this.ctx!.destination);
+      osc.start(now + t);
+      harmonic.start(now + t);
+      osc.stop(now + t + dur + 0.03);
+      harmonic.stop(now + t + dur + 0.03);
+    });
+  }
+
+  // --- Stage 5 Basketball Physics Audio (Floor Bounce, Backboard Thud, Rim Clang, Net Swish) ---
+
+  public playBasketballBounce(intensity: number): void {
+    if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+    const v = Math.max(0.08, Math.min(1, intensity));
+    const now = this.ctx.currentTime;
+
+    // Hollow leather basketball court bounce (resonant low-mid pitch drop + brief slap)
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(165 + v * 55, now);
+    osc.frequency.exponentialRampToValueAtTime(66, now + 0.095);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.24 * v, now + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.16);
+
+    if (this.noiseBuf) {
+      const slap = this.ctx.createBufferSource();
+      slap.buffer = this.noiseBuf;
+      const filt = this.ctx.createBiquadFilter();
+      filt.type = 'bandpass';
+      filt.frequency.setValueAtTime(1150, now);
+      filt.Q.setValueAtTime(2.2, now);
+      const sg = this.ctx.createGain();
+      sg.gain.setValueAtTime(0.09 * v, now);
+      sg.gain.exponentialRampToValueAtTime(0.0001, now + 0.045);
+      slap.connect(filt);
+      filt.connect(sg);
+      sg.connect(this.ctx.destination);
+      slap.start(now);
+      slap.stop(now + 0.06);
+    }
+  }
+
+  public playBasketballHit(intensity: number, isRim: boolean): void {
+    if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
+    const v = Math.max(0.1, Math.min(1, intensity));
+    const now = this.ctx.currentTime;
+
+    if (isRim) {
+      // Metallic orange rim clang (two inharmonic metallic partials)
+      [310, 695].forEach((hz, idx) => {
+        const osc = this.ctx!.createOscillator();
+        const g = this.ctx!.createGain();
+        osc.type = idx === 0 ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(hz * (0.97 + Math.random() * 0.06), now);
+        osc.frequency.exponentialRampToValueAtTime(hz * 0.86, now + 0.16);
+        g.gain.setValueAtTime((idx === 0 ? 0.14 : 0.07) * v, now);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+        osc.connect(g);
+        g.connect(this.ctx!.destination);
+        osc.start(now);
+        osc.stop(now + 0.2);
+      });
+    } else {
+      // Tempered glass/acrylic backboard dull hollow thump
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(235, now);
+      osc.frequency.exponentialRampToValueAtTime(92, now + 0.085);
+      g.gain.setValueAtTime(0.18 * v, now);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.1);
+      osc.connect(g);
+      g.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.12);
+    }
+  }
+
+  public playBasketballSwish(): void {
+    if (!this.enabled || !this.ctx || !this.noiseBuf || this.ctx.state !== 'running') return;
+    const now = this.ctx.currentTime;
+
+    // Crisp woven nylon net swish
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    src.loop = true;
+    const filt = this.ctx.createBiquadFilter();
+    filt.type = 'bandpass';
+    filt.frequency.setValueAtTime(2800, now);
+    filt.frequency.exponentialRampToValueAtTime(1400, now + 0.26);
+    filt.Q.setValueAtTime(1.6, now);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.17, now + 0.04);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+    src.connect(filt);
+    filt.connect(gain);
+    gain.connect(this.ctx.destination);
+    src.start(now);
+    src.stop(now + 0.3);
+
+    // Subtle crisp two-note score confirmation chime
+    [659.25, 880].forEach((freq, idx) => {
+      const t = now + 0.06 + idx * 0.075;
+      const osc = this.ctx!.createOscillator();
+      const g = this.ctx!.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.055, t + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+      osc.connect(g);
+      g.connect(this.ctx!.destination);
+      osc.start(t);
+      osc.stop(t + 0.22);
+    });
+  }
+
   public dispose(): void {
+    try {
+      this.elevHumOsc?.stop();
+      this.elevHumOsc2?.stop();
+    } catch {
+      // ignore
+    }
+    this.elevHumOsc = null;
+    this.elevHumOsc2 = null;
+    this.elevHumGain = null;
     if (this.ctx) {
       void this.ctx.close();
       this.ctx = null;

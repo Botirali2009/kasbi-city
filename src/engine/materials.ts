@@ -77,6 +77,7 @@ export function createMaterialLibrary(
       transparent?: boolean;
       alphaTest?: number;
       polygonOffset?: boolean;
+      polygonOffsetFactor?: number;
     } = {},
   ): THREE.MeshStandardMaterial {
     const set: PbrMapSet | undefined = sets[key];
@@ -93,9 +94,10 @@ export function createMaterialLibrary(
       alphaTest: opts.alphaTest ?? 0,
     });
     if (opts.polygonOffset) {
+      const f = opts.polygonOffsetFactor ?? -1;
       mat.polygonOffset = true;
-      mat.polygonOffsetFactor = -1;
-      mat.polygonOffsetUnits = -1;
+      mat.polygonOffsetFactor = f;
+      mat.polygonOffsetUnits = f;
     }
     return mat;
   }
@@ -114,7 +116,7 @@ export function createMaterialLibrary(
     roof: pbr('roof', { metalness: 0.42, normalScale: 0.85, envMapIntensity: 0.95 }),
     grass: pbr('grass', { normalScale: 0.7, envMapIntensity: 0.32 }),
     asphalt: pbr('asphalt', { normalScale: 0.85, envMapIntensity: 0.35 }),
-    field: pbr('field', { normalScale: 0.55, envMapIntensity: 0.38, polygonOffset: true }),
+    field: pbr('field', { normalScale: 0.55, envMapIntensity: 0.38, polygonOffset: true, polygonOffsetFactor: -2 }),
     pitchMesh: pbr('pitchMesh', {
       roughness: 0.55,
       metalness: 0.4,
@@ -191,8 +193,8 @@ export function createMaterialLibrary(
       metalness: 0.0,
       envMapIntensity: 0.25,
       polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
     }),
     gymWall: new THREE.MeshStandardMaterial({ color: 0xf2f1ea, roughness: 0.82, metalness: 0.0, envMapIntensity: 0.4 }),
     metal: new THREE.MeshStandardMaterial({ color: 0x262c32, roughness: 0.38, metalness: 0.82, envMapIntensity: 1.0 }),
@@ -342,8 +344,8 @@ export function createMaterialLibrary(
     }),
 
     chessBoard: pbr('chessBoard', { normalScale: 0.25, envMapIntensity: 0.6 }),
-    naturalField: pbr('naturalField', { normalScale: 0.65, envMapIntensity: 0.35, polygonOffset: true }),
-    trackRed: pbr('trackRed', { normalScale: 0.75, envMapIntensity: 0.32, polygonOffset: true }),
+    naturalField: pbr('naturalField', { normalScale: 0.65, envMapIntensity: 0.35, polygonOffset: true, polygonOffsetFactor: -3 }),
+    trackRed: pbr('trackRed', { normalScale: 0.75, envMapIntensity: 0.32, polygonOffset: true, polygonOffsetFactor: -1 }),
     receptionWall: pbr('receptionWall', { roughness: 0.28, metalness: 0.08, envMapIntensity: 0.85 }),
     ringCanvas: new THREE.MeshStandardMaterial({ color: 0xebeef2, roughness: 0.82, metalness: 0.02, envMapIntensity: 0.4 }),
     rubberMat: new THREE.MeshStandardMaterial({ color: 0x1e2329, roughness: 0.86, metalness: 0.04, envMapIntensity: 0.3 }),

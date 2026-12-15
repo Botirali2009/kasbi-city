@@ -148,7 +148,7 @@ function createTeacherBodyGeo(): THREE.BufferGeometry {
   return safeMerge(parts);
 }
 
-/** Drawer metallic handles + open laptop + pen cup + speaker/camera accents for teacher desk. */
+/** Drawer metallic handles + laptop keyboard/bezel accents + mouse + pen cup for teacher desk. */
 function createTeacherHardwareGeo(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   // 3 brushed drawer handles on tumba
@@ -157,18 +157,36 @@ function createTeacherHardwareGeo(): THREE.BufferGeometry {
     h.translate(-0.33, 0.17 + d * 0.22, 0.49);
     parts.push(h);
   }
-  // Open laptop base + angled lid facing teacher (-X)
-  const lapBase = new THREE.BoxGeometry(0.24, 0.014, 0.35);
-  lapBase.translate(-0.04, 0.764, -0.1);
-  parts.push(lapBase);
+  // Recessed dark chiclet keyboard block & trackpad on laptop deck
+  const kbDeck = new THREE.BoxGeometry(0.115, 0.004, 0.285);
+  kbDeck.translate(-0.008, 0.771, -0.1);
+  parts.push(kbDeck);
 
-  const lapLid = new THREE.BoxGeometry(0.012, 0.225, 0.35);
-  lapLid.translate(0, 0.1125, 0);
-  lapLid.rotateZ(-0.18);
-  lapLid.translate(0.08, 0.768, -0.1);
-  parts.push(lapLid);
+  // Subtle individual key rows for crisp close-up detail
+  for (let r = 0; r < 5; r++) {
+    const row = new THREE.BoxGeometry(0.014, 0.003, 0.265);
+    row.translate(-0.05 + r * 0.021, 0.774, -0.1);
+    parts.push(row);
+  }
 
-  // Mousepad + sculpted mouse
+  const trackpad = new THREE.BoxGeometry(0.068, 0.003, 0.105);
+  trackpad.translate(-0.108, 0.771, -0.1);
+  parts.push(trackpad);
+
+  // Cylindrical hinge bar connecting aluminum deck and slim display lid
+  const hinge = new THREE.CylinderGeometry(0.0065, 0.0065, 0.24, 10);
+  hinge.rotateX(Math.PI * 0.5);
+  hinge.translate(0.068, 0.772, -0.1);
+  parts.push(hinge);
+
+  // Slim matte-black display bezel frame (facing teacher -X)
+  const bezel = new THREE.BoxGeometry(0.004, 0.214, 0.342);
+  bezel.translate(-0.004, 0.114, 0);
+  bezel.rotateZ(-0.22);
+  bezel.translate(0.072, 0.772, -0.1);
+  parts.push(bezel);
+
+  // Mousepad + sculpted ergonomic wireless mouse
   const pad = new THREE.BoxGeometry(0.2, 0.004, 0.22);
   pad.translate(-0.04, 0.759, 0.22);
   parts.push(pad);
@@ -191,6 +209,89 @@ function createTeacherHardwareGeo(): THREE.BufferGeometry {
   }
 
   return safeMerge(parts);
+}
+
+/** Sleek brushed-aluminum ultrabook unibody chassis & slim lid resting on teacher desk. */
+function createTeacherLaptopBodyGeo(): THREE.BufferGeometry {
+  const parts: THREE.BufferGeometry[] = [];
+  // Tapered aluminum lower deck
+  const base = new THREE.BoxGeometry(0.235, 0.012, 0.348);
+  base.translate(-0.045, 0.764, -0.1);
+  parts.push(base);
+
+  // Slim aluminum display back-cover angled comfortably toward seated teacher (-X)
+  const lid = new THREE.BoxGeometry(0.007, 0.222, 0.348);
+  lid.translate(0.002, 0.114, 0);
+  lid.rotateZ(-0.22);
+  lid.translate(0.072, 0.772, -0.1);
+  parts.push(lid);
+
+  return safeMerge(parts);
+}
+
+/** Illuminated laptop LCD panel inset cleanly inside the angled display bezel facing teacher (-X). */
+function createTeacherLaptopScreenGeo(): THREE.BufferGeometry {
+  const plane = new THREE.PlaneGeometry(0.32, 0.194);
+  // Default PlaneGeometry faces +Z; rotate so it faces -X (toward teacher chair)
+  plane.rotateY(-Math.PI * 0.5);
+  plane.translate(-0.0072, 0.116, 0);
+  plane.rotateZ(-0.22);
+  plane.translate(0.072, 0.772, -0.1);
+  return plane;
+}
+
+/** Crisp procedural lesson-planner UI texture for teacher ultrabook screens. */
+function createTeacherLaptopScreenTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 160;
+  const g = c.getContext('2d')!;
+  const grad = g.createLinearGradient(0, 0, 256, 160);
+  grad.addColorStop(0, '#0f2342');
+  grad.addColorStop(1, '#1b3b6f');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 256, 160);
+
+  // Clean classroom dashboard window
+  g.fillStyle = 'rgba(248,250,252,0.95)';
+  g.fillRect(14, 14, 228, 122);
+  g.fillStyle = '#1e3a8a';
+  g.fillRect(14, 14, 228, 22);
+  g.fillStyle = '#ffffff';
+  g.font = 'bold 10px sans-serif';
+  g.fillText('E-JURNAL · DARS REJASI', 22, 28);
+
+  // Sidebar + structured schedule cards
+  g.fillStyle = '#e2e8f0';
+  g.fillRect(14, 36, 54, 100);
+  g.fillStyle = '#3b82f6';
+  g.fillRect(20, 44, 42, 10);
+  g.fillStyle = '#94a3b8';
+  g.fillRect(20, 60, 38, 7);
+  g.fillRect(20, 73, 40, 7);
+  g.fillRect(20, 86, 34, 7);
+
+  // Attendance & chart bars
+  const barCols = ['#2563eb', '#10b981', '#f59e0b', '#38bdf8', '#6366f1'];
+  for (let i = 0; i < 5; i++) {
+    const bh = 22 + ((i * 17) % 34);
+    g.fillStyle = barCols[i];
+    g.fillRect(82 + i * 28, 122 - bh, 18, bh);
+  }
+  g.fillStyle = '#334155';
+  g.fillRect(80, 46, 148, 8);
+  g.fillStyle = '#cbd5e1';
+  g.fillRect(80, 60, 118, 6);
+
+  // Bottom taskbar
+  g.fillStyle = 'rgba(15,23,42,0.92)';
+  g.fillRect(0, 142, 256, 18);
+  g.fillStyle = '#38bdf8';
+  g.fillRect(8, 146, 12, 10);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
 
 /** Stacked paper sheets & open gradebook resting on teacher desk. */
@@ -302,7 +403,22 @@ export function buildTeacherAndBoards(
   const bezelMat = new THREE.MeshStandardMaterial({ color: 0x161b22, roughness: 0.28, metalness: 0.72 });
   const speakerMat = new THREE.MeshStandardMaterial({ color: 0x242b35, roughness: 0.52, metalness: 0.45 });
   const markerMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.38, metalness: 0.08 });
-  disposables.push(bodyMat, darkMetalMat, cushionMat, paperMat, bezelMat, speakerMat, markerMat);
+  const laptopBodyMat = new THREE.MeshStandardMaterial({
+    color: 0xd4dce6,
+    roughness: 0.24,
+    metalness: 0.78,
+    envMapIntensity: 1.1,
+  });
+  const laptopScreenTex = createTeacherLaptopScreenTexture();
+  const laptopScreenMat = new THREE.MeshStandardMaterial({
+    map: laptopScreenTex,
+    emissiveMap: laptopScreenTex,
+    emissive: new THREE.Color(0xffffff),
+    emissiveIntensity: 0.58,
+    roughness: 0.18,
+    metalness: 0.06,
+  });
+  disposables.push(bodyMat, darkMetalMat, cushionMat, paperMat, bezelMat, speakerMat, markerMat, laptopBodyMat, laptopScreenTex, laptopScreenMat);
 
   const dummy = new THREE.Object3D();
   const color = new THREE.Color();
@@ -313,14 +429,18 @@ export function buildTeacherAndBoards(
     const topGeo = createTeacherTopGeo();
     const bodyGeo = createTeacherBodyGeo();
     const hwGeo = createTeacherHardwareGeo();
+    const laptopBodyGeo = createTeacherLaptopBodyGeo();
+    const laptopScreenGeo = createTeacherLaptopScreenGeo();
     const paperGeo = createTeacherPapersGeo();
     const chairFrameGeo = createTeacherSwivelFrameGeo();
     const chairCushGeo = createTeacherSwivelCushionGeo();
-    disposables.push(topGeo, bodyGeo, hwGeo, paperGeo, chairFrameGeo, chairCushGeo);
+    disposables.push(topGeo, bodyGeo, hwGeo, laptopBodyGeo, laptopScreenGeo, paperGeo, chairFrameGeo, chairCushGeo);
 
     const topInst = new THREE.InstancedMesh(topGeo, mats.desk, teachers.length);
     const bodyInst = new THREE.InstancedMesh(bodyGeo, bodyMat, teachers.length);
     const hwInst = new THREE.InstancedMesh(hwGeo, darkMetalMat, teachers.length);
+    const lapBodyInst = new THREE.InstancedMesh(laptopBodyGeo, laptopBodyMat, teachers.length);
+    const lapScrInst = new THREE.InstancedMesh(laptopScreenGeo, laptopScreenMat, teachers.length);
     const paperInst = new THREE.InstancedMesh(paperGeo, paperMat, teachers.length);
     const cfInst = new THREE.InstancedMesh(chairFrameGeo, darkMetalMat, teachers.length);
     const ccInst = new THREE.InstancedMesh(chairCushGeo, cushionMat, teachers.length);
@@ -329,6 +449,7 @@ export function buildTeacherAndBoards(
     topInst.receiveShadow = true;
     bodyInst.castShadow = true;
     bodyInst.receiveShadow = true;
+    lapBodyInst.castShadow = true;
     ccInst.castShadow = true;
 
     for (let i = 0; i < teachers.length; i++) {
@@ -340,6 +461,8 @@ export function buildTeacherAndBoards(
       topInst.setMatrixAt(i, dummy.matrix);
       bodyInst.setMatrixAt(i, dummy.matrix);
       hwInst.setMatrixAt(i, dummy.matrix);
+      lapBodyInst.setMatrixAt(i, dummy.matrix);
+      lapScrInst.setMatrixAt(i, dummy.matrix);
       paperInst.setMatrixAt(i, dummy.matrix);
 
       // Position executive swivel chair neatly behind the teacher desk (-X in local coords)
@@ -354,12 +477,12 @@ export function buildTeacherAndBoards(
       ccInst.setMatrixAt(i, dummy.matrix);
     }
 
-    [topInst, bodyInst, hwInst, paperInst, cfInst, ccInst].forEach((m) => {
+    [topInst, bodyInst, hwInst, lapBodyInst, lapScrInst, paperInst, cfInst, ccInst].forEach((m) => {
       m.instanceMatrix.needsUpdate = true;
       m.frustumCulled = false;
     });
     detailMeshes.push(paperInst);
-    group.add(topInst, bodyInst, hwInst, paperInst, cfInst, ccInst);
+    group.add(topInst, bodyInst, hwInst, lapBodyInst, lapScrInst, paperInst, cfInst, ccInst);
   }
 
   // --- 2. Interactive Smartboard Wall Hardware (Frame, Top Camera, Flanking Speakers, Marker Tray + Markers) ---

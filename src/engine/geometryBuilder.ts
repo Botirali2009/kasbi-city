@@ -264,7 +264,10 @@ export interface AssemblyHallZoneSpec {
 }
 
 export type CollisionBox = [number, number, number, number, number, number]; // x0,z0,x1,z1,y0,y1
-export type SurfaceEntry = [number, number, number, number, number] | [number, number, number, number, number, number];
+export type SurfaceEntry =
+  | [number, number, number, number, number]
+  | [number, number, number, number, number, number]
+  | [number, number, number, number, number, number, 'x'];
 
 const NON_SHADOW_CASTERS = new Set([
   'glass',
@@ -382,6 +385,10 @@ export class GeometryBuilder {
 
   public addRamp(x0: number, z0: number, x1: number, z1: number, h0: number, h1: number): void {
     this.sur.push([x0, z0, x1, z1, h0, h1]);
+  }
+
+  public addRampX(x0: number, z0: number, x1: number, z1: number, h0: number, h1: number): void {
+    this.sur.push([x0, z0, x1, z1, h0, h1, 'x']);
   }
 
   public addRoom(f: number, n: number, ix0: number, iz0: number, ix1: number, iz1: number, kind: RoomKind): number {
@@ -645,12 +652,16 @@ export class GeometryBuilder {
       g.setAttribute('uv', uvAttr);
       g.setAttribute('uv2', uvAttr);
       g.setIndex(new THREE.BufferAttribute(new Uint32Array(b.i), 1));
+      g.computeBoundingBox();
+      g.computeBoundingSphere();
       const mesh = new THREE.Mesh(g, mat);
-      mesh.frustumCulled = false;
+      mesh.frustumCulled = true;
       mesh.castShadow = !NON_SHADOW_CASTERS.has(k);
       mesh.receiveShadow = k !== 'lamp' && k !== 'lampWarm' && k !== 'exitSign' && k !== 'glass' && k !== 'blueGlass' && k !== 'glassBalustrade';
       if (k === 'glass' || k === 'blueGlass' || k === 'glassBalustrade' || k === 'waterBlue') mesh.renderOrder = 5;
-      if (k === 'pavingRed' || k === 'whiteLine' || k === 'field') mesh.renderOrder = 1;
+      if (k === 'pavingRed' || k === 'trackRed' || k === 'field') mesh.renderOrder = 1;
+      if (k === 'naturalField') mesh.renderOrder = 2;
+      if (k === 'whiteLine') mesh.renderOrder = 3;
       scene.add(mesh);
       created.push(mesh);
     });

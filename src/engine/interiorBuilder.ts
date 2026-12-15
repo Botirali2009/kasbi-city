@@ -21,6 +21,12 @@ function beam(gb: GeometryBuilder, x: number, ya: number, za: number, yb: number
   gb.quad('rail', [x - t, ya + t, za], [x + t, ya + t, za], [x + t, yb + t, zb], [x - t, yb + t, zb], 0, 1, 0, UV0, UV0, UV0, UV0);
 }
 
+function beamX(gb: GeometryBuilder, z: number, xa: number, ya: number, xb: number, yb: number, t: number): void {
+  gb.quad('rail', [xa, ya - t, z + t], [xb, yb - t, z + t], [xb, yb + t, z + t], [xa, ya + t, z + t], 0, 0, 1, UV0, UV0, UV0, UV0);
+  gb.quad('rail', [xb, yb - t, z - t], [xa, ya - t, z - t], [xa, ya + t, z - t], [xb, yb + t, z - t], 0, 0, -1, UV0, UV0, UV0, UV0);
+  gb.quad('rail', [xa, ya + t, z + t], [xb, yb + t, z + t], [xb, yb + t, z - t], [xa, ya + t, z - t], 0, 1, 0, UV0, UV0, UV0, UV0);
+}
+
 function railSlope(gb: GeometryBuilder, x: number, ya: number, za: number, yb: number, zb: number): void {
   beam(gb, x, ya + 0.95, za, yb + 0.95, zb, 0.028);
   beam(gb, x, ya + 0.6, za, yb + 0.6, zb, 0.014);
@@ -30,6 +36,18 @@ function railSlope(gb: GeometryBuilder, x: number, ya: number, za: number, yb: n
     const z = za + (zb - za) * t;
     const yy = ya + (yb - ya) * t;
     gb.box(x - 0.02, yy - 0.1, z - 0.02, x + 0.02, yy + 0.95, z + 0.02, 'rail');
+  }
+}
+
+function railSlopeX(gb: GeometryBuilder, z: number, xa: number, ya: number, xb: number, yb: number): void {
+  beamX(gb, z, xa, ya + 0.92, xb, yb + 0.92, 0.026);
+  beamX(gb, z, xa, ya + 0.62, xb, yb + 0.62, 0.015);
+  beamX(gb, z, xa, ya + 0.32, xb, yb + 0.32, 0.014);
+  for (let k = 0; k <= 5; k++) {
+    const t = k / 5;
+    const xx = xa + (xb - xa) * t;
+    const yy = ya + (yb - ya) * t;
+    gb.box(xx - 0.02, Math.max(0, yy - 0.06), z - 0.02, xx + 0.02, yy + 0.94, z + 0.02, 'rail');
   }
 }
 
@@ -122,9 +140,16 @@ export function buildMainBuilding(gb: GeometryBuilder): void {
     slab(-32.7, 1.7, -6, 7.2, 'floorRoom');
     if (f !== 2) slab(-6, 1.7, 6, 7.2, 'corTile');
     slab(6, 1.7, 32.7, 7.2, 'floorRoom');
-    slab(-27, -7.2, -4.4, -1.7, 'floorRoom');
-    if (f === 1) slab(-4.4, -7.5, -1.6, -1.7, 'corTile');
-    else slab(-4.4, -7.2, -1.6, -1.7, 'floorRoom');
+    // Cut clean vertical elevator shaft opening (-6.42 .. -4.4, z = -3.86 .. -1.7) on all floors so upper floor slabs never clip into the lift shaft!
+    slab(-27, -7.2, -6.42, -1.7, 'floorRoom');
+    slab(-6.42, -7.2, -4.4, -3.86, 'floorRoom');
+    if (f === 1) {
+      // Recessed concrete shaft pit below 1F elevator cabin
+      gb.box(-6.42, 0, -3.86, -4.38, L1 - 0.14, -1.68, 'concrete');
+      slab(-4.4, -7.5, -1.6, -1.7, 'corTile');
+    } else {
+      slab(-4.4, -7.2, -1.6, -1.7, 'floorRoom');
+    }
     slab(6.5, -7.2, 27, -1.7, 'floorRoom');
     if (f === 1) slab(-1.6, -7.5, 1.6, -1.7, 'corTile');
     else slab(-1.6, -7.2, 1.6, -1.7, 'floorRoom');
@@ -154,16 +179,14 @@ export function buildMainBuilding(gb: GeometryBuilder): void {
     for (let i = 0; i < 4; i++) ops = ops.concat(win2(6 + SW * i, SW));
     gb.wall({ ax: 'x', c: 7.35, t: 0.3, a0: 6, a1: 33, y0, y1, yb: y, mn: 'intWall', mp: 'plaster', ops });
 
-    // Authentic facade color scheme from real photos (offset cleanly proud of wall to avoid Z-fighting!):
-    // ONLY the 2 inner bays flanking the round canopy (x = -12.75..-6 and x = 6..12.75) are terracotta-orange;
-    // ALL outer wing bays use cool architectural grey (facadeGrey) against warm-ivory plaster!
+    // Authentic facade color scheme: ONLY horizontal spandrel bands above/below windows are terracotta/grey;
+    // vertical piers between paired windows stay clean light plaster wall!
     for (let i = 0; i < 4; i++) {
       const pair: Array<[number, string]> = [
         [-33 + SW * i, i === 3 ? 'terracotta' : 'facadeGrey'],
         [6 + SW * i, i === 0 ? 'terracotta' : 'facadeGrey'],
       ];
       pair.forEach(([xr, panelMat]) => {
-        gb.box(xr + SW * 0.27 + 1.1, y + 0.9, 7.508, xr + SW * 0.73 - 1.1, y + 2.7, 7.542, panelMat);
         const wa0 = xr + SW * 0.27 - 1.1;
         const wa1 = xr + SW * 0.27 + 1.1;
         const wb0 = xr + SW * 0.73 - 1.1;
@@ -214,7 +237,12 @@ export function buildMainBuilding(gb: GeometryBuilder): void {
     gb.wall({ ax: 'x', c: -7.35, t: 0.3, a0: 27, a1: 33, y0, y1, yb: y, mn: 'plaster', mp: 'corWall', ops: [{ a: 28.8, b: 31.2, y0: 2.25, y1: 3.1, k: 'w' }] });
     for (let i = 0; i < 3; i++) {
       [-27 + NW * i, 6.5 + NW * i].forEach((xr) => {
-        gb.box(xr + NW * 0.27 + 1.1, y + 0.9, -7.542, xr + NW * 0.73 - 1.1, y + 2.7, -7.508, 'facadeGrey');
+        const wa0 = xr + NW * 0.27 - 1.1;
+        const wa1 = xr + NW * 0.27 + 1.1;
+        const wb0 = xr + NW * 0.73 - 1.1;
+        const wb1 = xr + NW * 0.73 + 1.1;
+        gb.box(wa0, y + 2.725, -7.542, wa1, y + 3.24, -7.508, 'facadeGrey');
+        gb.box(wb0, y + 2.725, -7.542, wb1, y + 3.24, -7.508, 'facadeGrey');
       });
     }
     if (f > 1) {
@@ -234,7 +262,6 @@ export function buildMainBuilding(gb: GeometryBuilder): void {
           { a: -1.7, b: 0.5, y0: 0.9, y1: 2.7, k: 'w' },
         ],
       });
-      gb.box(-3.2, y + 0.9, -7.542, -1.7, y + 2.7, -7.508, 'facadeGrey');
       gb.wall({ ax: 'x', c: -7.35, t: 0.3, a0: 1.6, a1: 6.5, y0, y1, yb: y, mn: 'plaster', mp: 'corWall', ops: [{ a: 2.9, b: 5.3, y0: 2.25, y1: 3.1, k: 'w' }] });
     }
 
@@ -338,16 +365,16 @@ export function buildMainBuilding(gb: GeometryBuilder): void {
       gb.plateX(idBig, -18.85, -1.6, -1, y);
     }
 
-    // Elevator shaft (-6.4 .. -4.4, z = -3.8 .. -1.7) opening directly to main corridor on every floor
+    // Continuous hollow Elevator Shaft (-6.42 .. -4.38, z = -3.86 .. -1.7) opening to main corridor on every floor.
+    // Real animated 3D elevator cabin & sliding landing doors are built in src/world/elevator.ts (ZERO Z-fighting!).
     ops.push({ a: -6.05, b: -4.75, y0: 0, y1: 2.2, k: 'd' });
     gb.plateX('LIFT', -5.4, -1.6, -1, y);
-    gb.box(-6.4, y, -3.85, -4.4, y + 3.25, -3.76, 'elevatorSteel');
-    gb.box(-4.46, y, -3.8, -4.4, y + 3.25, -1.7, 'elevatorSteel');
-    gb.box(-6.42, y, -3.8, -6.34, y + 3.25, -1.7, 'elevatorSteel');
-    gb.box(-6.05, y + 2.22, -1.72, -4.75, y + 2.48, -1.5, 'elevatorSteel');
-    gb.addCol(-6.45, -3.9, -4.35, -3.72, y, y + 3.2);
-    gb.addCol(-4.48, -3.85, -4.35, -1.7, y, y + 3.2);
-    gb.lampAt(-5.4, -2.75, y);
+    gb.box(-6.44, y0, -3.9, -4.36, y1, -3.82, 'concrete');
+    gb.box(-4.42, y0, -3.84, -4.36, y1, -1.7, 'concrete');
+    gb.box(-6.44, y0, -3.84, -6.38, y1, -1.7, 'concrete');
+    gb.addCol(-6.45, -3.92, -4.35, -3.76, y0, y1);
+    gb.addCol(-4.46, -3.86, -4.35, -1.7, y0, y1);
+    gb.addCol(-6.45, -3.86, -6.34, -1.7, y0, y1);
 
     // Room *10 beside elevator:
     // Floor 1: Open alcove (-4.4 .. -1.6) with clean white wall enclosing lift side & rear cavity!
@@ -628,30 +655,103 @@ export function buildMainBuilding(gb: GeometryBuilder): void {
   gb.addPlat(-7, 10.6, 7, 13.0, L1);
   gb.addCol(-7, 10.6, 7, 13.0, 0, 0.5);
 
-  // Stainless steel railings along porch terrace wings (leaving open landing for East Accessibility Ramp)
+  // Stainless steel railings along porch terrace wings (open cleanly on the EAST end at x = 13.5 for smooth straight ramp!)
   gb.hrailX(-13.4, -6.4, 10.52, L1);
-  gb.hrailX(6.4, 11.4, 10.52, L1);
+  gb.hrailX(6.4, 13.45, 10.52, L1);
   gb.hrailZ(7.6, 10.52, -13.42, L1);
-  gb.hrailZ(7.6, 10.52, 13.42, L1);
 
-  // Accessibility wheelchair ramp on East Porch Wing (SHNQ 1:12 gentle slope from courtyard z=16.2 to porch z=10.52)
+  // Smooth straight EAST-facing accessibility ramp (NO steps, NO turn! Exits straight +X from porch x=13.5 down to x=21.0)
   {
-    const rx0 = 11.45;
-    const rx1 = 13.25;
-    const rzTop = 10.55;
-    const rzBot = 17.55;
-    const steps = 14;
-    const dz = (rzBot - rzTop) / steps;
-    for (let k = 0; k < steps; k++) {
-      const h = L1 * (1 - (k + 0.5) / steps);
-      gb.box(rx0, 0, rzTop + k * dz, rx1, Math.max(0.05, h), rzTop + (k + 1) * dz, { d: 'concrete', py: 'marbleSteps' });
-    }
-    gb.addRamp(rx0, rzTop, rx1, rzBot, L1, 0);
-    // Double brushed stainless steel accessibility handrails flanking the ramp
-    railSlope(gb, rx0 + 0.05, L1, rzTop, 0, rzBot);
-    railSlope(gb, rx1 - 0.05, L1, rzTop, 0, rzBot);
-    gb.addCol(rx0 - 0.05, rzTop, rx0 + 0.08, rzBot, 0, 1.1);
-    gb.addCol(rx1 - 0.08, rzTop, rx1 + 0.05, rzBot, 0, 1.1);
+    const rxTop = 13.5;
+    const rxBot = 21.0;
+    const rz0 = 7.72;
+    const rz1 = 10.42;
+    const dx = rxBot - rxTop;
+    const len = Math.hypot(dx, L1);
+    const nx = L1 / len;
+    const ny = dx / len;
+    const baseY = 0.06;
+
+    // Continuous smooth marble sloped riding surface (wheelchair & stroller friendly)
+    gb.quad(
+      'marbleSteps',
+      [rxTop, L1, rz1],
+      [rxBot, baseY, rz1],
+      [rxBot, baseY, rz0],
+      [rxTop, L1, rz0],
+      nx,
+      ny,
+      0,
+      [0, 0],
+      [len, 0],
+      [len, rz1 - rz0],
+      [0, rz1 - rz0],
+    );
+    // Solid sloped side cheek faces (south & north) closing the wedge cleanly down to courtyard paving
+    gb.quad(
+      'plinth',
+      [rxTop, 0, rz1],
+      [rxBot, 0, rz1],
+      [rxBot, baseY, rz1],
+      [rxTop, L1, rz1],
+      0,
+      0,
+      1,
+      [rxTop, 0],
+      [rxBot, 0],
+      [rxBot, baseY],
+      [rxTop, L1],
+    );
+    gb.quad(
+      'plinth',
+      [rxBot, 0, rz0],
+      [rxTop, 0, rz0],
+      [rxTop, L1, rz0],
+      [rxBot, baseY, rz0],
+      0,
+      0,
+      -1,
+      [rxBot, 0],
+      [rxTop, 0],
+      [rxTop, L1],
+      [rxBot, baseY],
+    );
+    // Smooth low edge safety curbs along north & south ramp borders
+    gb.quad(
+      'concrete',
+      [rxTop, L1 + 0.06, rz1],
+      [rxBot, baseY + 0.06, rz1],
+      [rxBot, baseY + 0.06, rz1 - 0.1],
+      [rxTop, L1 + 0.06, rz1 - 0.1],
+      nx,
+      ny,
+      0,
+      [0, 0],
+      [len, 0],
+      [len, 0.1],
+      [0, 0.1],
+    );
+    gb.quad(
+      'concrete',
+      [rxTop, L1 + 0.06, rz0 + 0.1],
+      [rxBot, baseY + 0.06, rz0 + 0.1],
+      [rxBot, baseY + 0.06, rz0],
+      [rxTop, L1 + 0.06, rz0],
+      nx,
+      ny,
+      0,
+      [0, 0],
+      [len, 0],
+      [len, 0.1],
+      [0, 0.1],
+    );
+    // Smooth continuous X-axis ramp surface for walking/rolling
+    gb.addRampX(rxTop - 0.05, rz0, rxBot + 0.05, rz1, L1, baseY);
+    // Brushed stainless steel accessibility handrails flanking north & south sides
+    railSlopeX(gb, rz0 + 0.05, rxTop, L1, rxBot, baseY);
+    railSlopeX(gb, rz1 - 0.05, rxTop, L1, rxBot, baseY);
+    gb.addCol(rxTop, rz0 - 0.05, rxBot, rz0 + 0.12, 0, 1.3);
+    gb.addCol(rxTop, rz1 - 0.12, rxBot, rz1 + 0.05, 0, 1.3);
   }
 
   // Cheek walls flanking front marble stairs
@@ -2032,7 +2132,20 @@ export function buildRoomPlateAtlas(
     ctx.lineJoin = 'round';
     const upper = (rawLabel ?? '').toUpperCase();
 
-    if (kind === 'informatics' || kind === 'server' || upper.includes('INFORMATIKA')) {
+    if (upper === 'LIFT') {
+      // Crisp elevator cabin + up/down arrows icon
+      ctx.strokeRect(cx - 14, cy - 16, 28, 32);
+      ctx.beginPath();
+      // Up arrow
+      ctx.moveTo(cx - 5, cy - 2);
+      ctx.lineTo(cx, cy - 10);
+      ctx.lineTo(cx + 5, cy - 2);
+      // Down arrow
+      ctx.moveTo(cx - 5, cy + 4);
+      ctx.lineTo(cx, cy + 12);
+      ctx.lineTo(cx + 5, cy + 4);
+      ctx.stroke();
+    } else if (kind === 'informatics' || kind === 'server' || upper.includes('INFORMATIKA')) {
       // Minimal monitor icon
       ctx.strokeRect(cx - 18, cy - 14, 36, 23);
       ctx.beginPath();

@@ -22,6 +22,16 @@ const INITIAL_HUD: HudSnapshot = {
   interaction: null,
   toast: null,
   busy: false,
+  basketball: {
+    nearCourt: false,
+    canPickup: false,
+    holding: false,
+    charge: 0,
+    score: 0,
+    lastPoints: 0,
+  },
+  perfOverlay: false,
+  perfStats: null,
 };
 
 const INITIAL_SETTINGS: UserSettings = {
@@ -187,6 +197,50 @@ export default function SchoolWalkthrough() {
               )}
             </button>
           )}
+
+          {/* Hidden F3 Performance Profiler Overlay (only visible when toggled via F3 key) */}
+          {hud.perfOverlay && hud.perfStats && (
+            <div className="pointer-events-none mt-1 rounded-lg bg-[#0a1019]/92 border border-emerald-400/35 px-3 py-2 text-[11px] font-mono-data text-slate-200 shadow-2xl space-y-0.5 min-w-[215px]">
+              <div className="flex items-center justify-between border-b border-white/10 pb-1 mb-1">
+                <span className="font-bold text-emerald-400">F3 · PROFILER</span>
+                <span className="text-sky-300 uppercase">{hud.quality}</span>
+              </div>
+              <div className="flex justify-between gap-4">
+                <span className="text-slate-400">FPS</span>
+                <span className={hud.perfStats.fps >= 45 ? 'text-emerald-400 font-bold' : hud.perfStats.fps >= 28 ? 'text-amber-300 font-bold' : 'text-rose-400 font-bold'}>
+                  {hud.perfStats.fps} ({hud.perfStats.frameMs} ms)
+                </span>
+              </div>
+              <div className="flex justify-between gap-4">
+                <span className="text-slate-400">Draw calls</span>
+                <span>{hud.perfStats.drawCalls}</span>
+              </div>
+              <div className="flex justify-between gap-4">
+                <span className="text-slate-400">Triangles</span>
+                <span>{hud.perfStats.triangles.toLocaleString()}</span>
+              </div>
+              <div className="flex justify-between gap-4">
+                <span className="text-slate-400">Textures / Geo</span>
+                <span>
+                  {hud.perfStats.textures} / {hud.perfStats.geometries}
+                </span>
+              </div>
+              <div className="flex justify-between gap-4">
+                <span className="text-slate-400">GPU VRAM ~</span>
+                <span>{hud.perfStats.gpuMemMb} MB</span>
+              </div>
+              <div className="flex justify-between gap-4">
+                <span className="text-slate-400">Render scale</span>
+                <span>{hud.perfStats.renderScalePct}%</span>
+              </div>
+              <div className="flex justify-between gap-4">
+                <span className="text-slate-400">Zona / Culling</span>
+                <span className="text-sky-200">
+                  {hud.perfStats.activeZone} (-{hud.perfStats.culledGroups})
+                </span>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -210,10 +264,124 @@ export default function SchoolWalkthrough() {
         </div>
       )}
 
-      {/* Pointer-lock subtle center reticle */}
-      {started && pointerLocked && !pcSession && !hud.busy && (
-        <div className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-10 pointer-events-none">
-          <div className="w-1.5 h-1.5 rounded-full bg-white/80 ring-1 ring-black/50" />
+      {/* Stage 5 Basketball Score Badge (Icon-only + numeric score, top-right when near court or scored) */}
+      {started && !errorMsg && !pcSession && (hud.basketball.nearCourt || hud.basketball.score > 0) && (
+        <div className="fixed top-4 right-4 z-20 pointer-events-none flex items-center gap-2 rounded-xl bg-[#101822]/88 border border-orange-400/35 px-3 py-1.5 shadow-xl">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-orange-400 shrink-0" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
+          </svg>
+          <span className="font-mono-data text-base font-bold text-white tabular-nums">
+            {hud.basketball.score}
+          </span>
+          {hud.basketball.lastPoints > 0 && (
+            <span className="font-mono-data text-xs font-bold text-emerald-400">
+              +{hud.basketball.lastPoints}
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Stage 5 Icon-Only Basketball Controls (Touch & Non-Pointer-Lock friendly: Pickup / Hold-Shoot / Dribble / Drop) */}
+      {started && !errorMsg && !pcSession && !hud.busy && !hud.inElevator && (hud.basketball.holding || hud.basketball.canPickup) && (
+        <div className="fixed right-5 top-1/2 -translate-y-1/2 z-30 flex flex-col items-center gap-2">
+          {hud.basketball.holding ? (
+            <>
+              {/* Hold & Release Shoot Button */}
+              <button
+                type="button"
+                aria-label="Otish"
+                title="Otish (bosib turing va qo'yib yuboring)"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  engineRef.current?.startBasketballCharge();
+                }}
+                onPointerUp={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  engineRef.current?.releaseBasketballShot();
+                }}
+                onPointerCancel={() => engineRef.current?.releaseBasketballShot()}
+                onPointerLeave={() => {
+                  if (hud.basketball.charge > 0) engineRef.current?.releaseBasketballShot();
+                }}
+                className="w-13 h-13 flex items-center justify-center rounded-full bg-orange-600/95 hover:bg-orange-500 active:scale-95 border-2 border-orange-300/70 text-white shadow-2xl transition-transform cursor-pointer touch-none"
+              >
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 19V5" />
+                  <path d="m6 11 6-6 6 6" />
+                  <circle cx="12" cy="18" r="2.2" />
+                </svg>
+              </button>
+
+              {/* Dribble Button (Q) */}
+              <button
+                type="button"
+                aria-label="Dribling"
+                title="Dribling (Q)"
+                onClick={() => engineRef.current?.dribbleBasketball()}
+                className="w-11 h-11 flex items-center justify-center rounded-full bg-[#101822]/90 hover:bg-white/15 border border-white/20 text-orange-300 shadow-xl transition-colors cursor-pointer"
+              >
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="12" cy="9" r="5" />
+                  <path d="M8 19c2-2 6-2 8 0" />
+                  <path d="M12 14v4" />
+                </svg>
+              </button>
+
+              {/* Drop Ball Button (E) */}
+              <button
+                type="button"
+                aria-label="Tashlash"
+                title="Tashlash (E)"
+                onClick={() => engineRef.current?.toggleBasketballPickup()}
+                className="w-10 h-10 flex items-center justify-center rounded-full bg-[#101822]/85 hover:bg-white/15 border border-white/15 text-slate-300 shadow-lg transition-colors cursor-pointer"
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M12 5v14" />
+                  <path d="m18 13-6 6-6-6" />
+                </svg>
+              </button>
+            </>
+          ) : (
+            /* Pickup Basketball Icon Button (Touch/Click) */
+            <button
+              type="button"
+              aria-label="To'pni olish"
+              title="To'pni olish (E)"
+              onClick={() => engineRef.current?.toggleBasketballPickup()}
+              className="w-12 h-12 flex items-center justify-center rounded-full bg-orange-600/90 hover:bg-orange-500 border border-orange-300/60 text-white shadow-2xl transition-colors cursor-pointer"
+            >
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
+              </svg>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Pointer-lock subtle center reticle + Stage 5 Circular Shot-Power Gauge (icon-only, zero text!) */}
+      {started && !pcSession && !hud.busy && (pointerLocked || hud.basketball.charge > 0) && (
+        <div className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-10 pointer-events-none flex items-center justify-center">
+          {hud.basketball.charge > 0 && (
+            <svg width="52" height="52" viewBox="0 0 52 52" className="absolute -rotate-90" aria-hidden="true">
+              <circle cx="26" cy="26" r="20" fill="none" stroke="rgba(255,255,255,0.22)" strokeWidth="4" />
+              <circle
+                cx="26"
+                cy="26"
+                r="20"
+                fill="none"
+                stroke={hud.basketball.charge > 0.8 ? '#f97316' : hud.basketball.charge > 0.45 ? '#facc15' : '#4ade80'}
+                strokeWidth="4"
+                strokeLinecap="round"
+                strokeDasharray={2 * Math.PI * 20}
+                strokeDashoffset={2 * Math.PI * 20 * (1 - hud.basketball.charge)}
+              />
+            </svg>
+          )}
+          {pointerLocked && <div className="w-1.5 h-1.5 rounded-full bg-white/80 ring-1 ring-black/50" />}
         </div>
       )}
 

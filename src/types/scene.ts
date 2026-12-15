@@ -58,9 +58,18 @@ export interface UserSettings {
 }
 
 export interface InteractionPrompt {
-  kind: 'door' | 'cooler' | 'pc' | 'smartboard' | 'stageScreen' | 'stageLights';
+  kind: 'door' | 'cooler' | 'pc' | 'smartboard' | 'stageScreen' | 'stageLights' | 'basketball';
   action: string;
   label: string;
+}
+
+export interface BasketballHudSnapshot {
+  nearCourt: boolean;
+  canPickup: boolean;
+  holding: boolean;
+  charge: number;
+  score: number;
+  lastPoints: number;
 }
 
 export interface MonitorScreenRect {
@@ -77,6 +86,19 @@ export interface PcSession {
   rect: MonitorScreenRect;
 }
 
+export interface PerfStats {
+  fps: number;
+  frameMs: number;
+  drawCalls: number;
+  triangles: number;
+  textures: number;
+  geometries: number;
+  gpuMemMb: number;
+  renderScalePct: number;
+  culledGroups: number;
+  activeZone: string;
+}
+
 export interface HudSnapshot {
   location: string;
   dev: DevInfo;
@@ -90,6 +112,9 @@ export interface HudSnapshot {
   interaction: InteractionPrompt | null;
   toast: string | null;
   busy: boolean;
+  basketball: BasketballHudSnapshot;
+  perfOverlay: boolean;
+  perfStats: PerfStats | null;
 }
 
 export interface JoystickState {

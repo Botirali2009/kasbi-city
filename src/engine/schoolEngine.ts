@@ -18,8 +18,12 @@ import { buildCorridorFurniture } from '../world/corridorFurniture';
 import { buildRestroomFixtures } from '../world/restrooms';
 import { buildLibraryInterior } from '../world/library';
 import { buildAssemblyHall, type AssemblyHallHandle } from '../world/assemblyHall';
+import { buildElevatorSystem, type ElevatorHandle } from '../world/elevator';
+import { buildStreetAndYard, type StreetYardHandle } from '../world/streetAndYard';
+import { buildBasketballPhysics, type BasketballCourtHandle } from '../world/basketballPhysics';
+import { SceneOptimizer, type ZoneCullingTargets } from './optimizer';
 import type { PcStationSpec, WaterCoolerSpec } from './geometryBuilder';
-import type { HudSnapshot, JoystickState, PcSession, QualityPreset, RoomInfo, Spot, UserSettings } from '../types/scene';
+import type { HudSnapshot, JoystickState, PcSession, PerfStats, QualityPreset, RoomInfo, Spot, UserSettings } from '../types/scene';
 
 export interface EngineCallbacks {
   onHudUpdate: (snapshot: HudSnapshot) => void;
@@ -177,6 +181,14 @@ export class SchoolEngine {
   private stage2Modules: Stage2ModuleHandle[] = [];
   private teacherBoards: TeacherBoardsHandle | null = null;
   private assemblyHall: AssemblyHallHandle | null = null;
+  private elevator: ElevatorHandle | null = null;
+  private streetYard: StreetYardHandle | null = null;
+  private basketball: BasketballCourtHandle | null = null;
+  private zoneTargets: ZoneCullingTargets = {};
+  private optimizer = new SceneOptimizer();
+  private perfOverlay = false;
+  private latestPerfStats: PerfStats | null = null;
+  private updateTreeWind: ((elapsed: number, quality: QualityPreset) => void) | null = null;
   private devZoneHandle!: { group: THREE.Group; dispose: () => void };
 
   private staticMeshes: THREE.Mesh[] = [];
@@ -208,9 +220,6 @@ export class SchoolEngine {
   private pitch = 0.08;
   private targetYaw = 0;
   private targetPitch = 0.08;
-
-  // Elevator ride target
-  private elevatorTargetY: number | null = null;
 
   // Modes & focused 3D interaction sequences
   private fly = false;
@@ -429,7 +438,27 @@ export class SchoolEngine {
 
     const extras = buildExteriorDynamic(this.scene, gb, this.matLib.mats, maxAniso);
     this.flags = extras.flags;
+    this.updateTreeWind = extras.updateWind;
     this.extraDisposables.push(...extras.disposables);
+
+    this.streetYard = buildStreetAndYard(gb, this.matLib.mats, this.settings.quality);
+    this.scene.add(this.streetYard.group);
+
+    this.elevator = buildElevatorSystem(this.scene, this.matLib.mats, {
+      onDoorSlide: (opening) => this.footsteps.playElevatorDoor(opening),
+      onMotorHum: (active, speedRatio) => this.footsteps.setElevatorHum(active, speedRatio),
+      onArrivalChime: () => this.footsteps.playElevatorChime(),
+    });
+
+    this.basketball = buildBasketballPhysics(this.settings.quality, {
+      onBounce: (intensity) => this.footsteps.playBasketballBounce(intensity),
+      onHit: (intensity, isRim) => this.footsteps.playBasketballHit(intensity, isRim),
+      onSwish: (pts) => {
+        this.footsteps.playBasketballSwish();
+        this.showToast(`+${pts}`);
+      },
+    });
+    this.scene.add(this.basketball.group);
 
     this.interactables = new InteractableManager(this.scene, gb, this.matLib.mats);
     this.interactables.attachAssemblyHall(this.assemblyHall);
@@ -437,6 +466,23 @@ export class SchoolEngine {
     this.col = gb.col;
     this.sur = gb.sur;
     this.rooms = gb.rooms;
+
+    this.zoneTargets = {
+      archDetails: this.archDetails.group,
+      classroomFurn: classroomFurn.group,
+      teacherBoards: this.teacherBoards.group,
+      computerLabs: computerLabs.group,
+      corridorFurn: corridorFurn.group,
+      restrooms: restrooms.group,
+      library: library.group,
+      assemblyHall: this.assemblyHall.group,
+      elevator: this.elevator.group,
+      basketball: this.basketball.group,
+    };
+
+    // Stage 6: Precompute exact frustum bounds & apply quality-aware shadow policy
+    this.optimizer.optimizeSceneBounds(this.scene, this.skyMesh);
+    this.optimizer.applyShadowPolicy(this.scene, this.settings.quality);
 
     this.devZoneHandle = createDevZoneGroup();
     this.scene.add(this.devZoneHandle.group);
@@ -630,7 +676,7 @@ export class SchoolEngine {
         this.velX = 0;
         this.velZ = 0;
         this.velY = 0;
-        this.elevatorTargetY = null;
+        this.elevator?.syncToPlayerFloor(y);
         this.emitHud();
       },
       goSpot: (id) => {
@@ -690,13 +736,13 @@ export class SchoolEngine {
     this.velX = 0;
     this.velZ = 0;
     this.velY = 0;
-    this.elevatorTargetY = null;
     this.onGround = !spot.fly;
     this.wasOnGround = this.onGround;
     if (!spot.fly) {
       const g = this.groundAt(this.pos.x, this.pos.z, this.pos.y + 0.5);
       if (g > -50) this.pos.y = g;
     }
+    this.elevator?.syncToPlayerFloor(this.pos.y);
     this.smoothEyeY = this.pos.y;
   }
 
@@ -713,8 +759,21 @@ export class SchoolEngine {
     this.emitHud();
   }
 
+  private applyRendererResolution(): void {
+    const q = QUALITY_CONFIG[this.settings.quality];
+    const width = Math.max(1, this.container.clientWidth || window.innerWidth);
+    const height = Math.max(1, this.container.clientHeight || window.innerHeight);
+    const maxPR = this.isSoftwareGl ? 1 : q.pixelRatioMax;
+    const effectivePR = Math.max(0.55, Math.min(window.devicePixelRatio || 1, maxPR) * this.optimizer.getRenderScale());
+    this.renderer.setPixelRatio(effectivePR);
+    this.renderer.setSize(width, height);
+    this.postFx?.setSize(width, height);
+    this.applyMediumHalfResGtao(q.postFx, width, height);
+  }
+
   private applyQuality(preset: QualityPreset): void {
     const q = QUALITY_CONFIG[preset];
+    this.optimizer.resetRenderScale();
     const maxPR = this.isSoftwareGl ? 1 : q.pixelRatioMax;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPR));
 
@@ -736,7 +795,10 @@ export class SchoolEngine {
     this.archDetails?.setQuality(preset);
     this.teacherBoards?.setQuality(preset);
     this.assemblyHall?.setQuality(preset);
+    this.streetYard?.setQuality(preset);
+    this.basketball?.setQuality(preset);
     this.stage2Modules.forEach((m) => m.setQuality(preset));
+    this.optimizer.applyShadowPolicy(this.scene, preset);
     this.loadSkyHdri(preset);
     this.fog.far = q.fogFar;
     this.interiorLights.forEach((pl, idx) => {
@@ -752,18 +814,20 @@ export class SchoolEngine {
     this.footsteps.unlock();
     this.fly = false;
     this.velY = 0;
-    this.elevatorTargetY = floorY(targetF);
+    this.elevator?.goToFloor(targetF);
     this.emitHud();
   }
 
   private isInsideElevator(): boolean {
+    if (this.elevator) {
+      return this.elevator.isPlayerInside(this.pos.x, this.pos.y, this.pos.z, this.fly);
+    }
     return this.pos.x > -6.4 && this.pos.x < -4.4 && this.pos.z < -1.65 && this.pos.z > -3.9 && !this.fly;
   }
 
   public toggleFly(): void {
     this.fly = !this.fly;
     this.velY = 0;
-    this.elevatorTargetY = null;
     this.emitHud();
   }
 
@@ -779,7 +843,7 @@ export class SchoolEngine {
       this.pos.y = clamp(this.pos.y + 2.2, 0, 88);
       return;
     }
-    if (this.onGround && this.elevatorTargetY === null) {
+    if (this.onGround && !this.elevator?.isRiding()) {
       this.velY = 7.4;
       this.onGround = false;
     }
@@ -788,6 +852,14 @@ export class SchoolEngine {
   public toggleDevMode(): void {
     this.devMode = !this.devMode;
     this.devZoneHandle.group.visible = this.devMode;
+    this.emitHud();
+  }
+
+  public togglePerfOverlay(): void {
+    this.perfOverlay = !this.perfOverlay;
+    if (this.perfOverlay && this.renderer && this.scene) {
+      this.latestPerfStats = this.optimizer.readPerfStats(this.renderer, this.scene, 10);
+    }
     this.emitHud();
   }
 
@@ -844,20 +916,38 @@ export class SchoolEngine {
     if (x > -22 && x < -2 && z > -57 && z < -47) return 'tile'; // rear restroom building
     if (x > 69 && x < 103 && z > -59 && z < -19) return 'grass'; // mini artificial turf pitch
     if (x > 26 && x < 96 && z > -132 && z < -64) return 'grass'; // large north-south natural grass stadium
-    if (z > 50 && z < 60) return 'concrete'; // asphalt road
+    if (z > 49.5 && z < 61) return 'concrete'; // asphalt road & sidewalks
     if (z > 7.5 && z < 50 && x > -31 && x < 31) return 'concrete'; // courtyard pavers
-    if (Math.abs(x) < 14 && z > 7.5 && z < 18) return 'concrete'; // entrance porch / ramp
+    if (x > -14 && x < 22 && z > 7.5 && z < 18) return 'concrete'; // entrance porch / east ramp
     return 'grass';
   }
 
   private groundAt(x: number, z: number, curY: number): number {
     let best = 0;
+    const elevY = this.elevator?.getFloorHeightAt(x, z);
+    if (elevY !== null && elevY !== undefined && elevY <= curY + 0.72 && elevY > best) {
+      best = elevY;
+    }
     for (let i = 0; i < this.sur.length; i++) {
       const s = this.sur[i];
       if (s.length === 5) {
         const [x0, z0, x1, z1, h] = s;
         if (x >= x0 && x <= x1 && z >= z0 && z <= z1 && h <= curY + 0.72 && h > best) {
           best = h;
+        }
+      } else if (s.length === 7) {
+        const [x0, z0, x1, z1, h0, h1] = s;
+        const minX = Math.min(x0, x1);
+        const maxX = Math.max(x0, x1);
+        const minZ = Math.min(z0, z1);
+        const maxZ = Math.max(z0, z1);
+        if (x >= minX && x <= maxX && z >= minZ && z <= maxZ) {
+          const dx = x1 - x0;
+          const t = dx === 0 ? 0 : clamp((x - x0) / dx, 0, 1);
+          const h = h0 + (h1 - h0) * t;
+          if (h <= curY + 0.72 && h > best) {
+            best = h;
+          }
         }
       } else {
         const [x0, z0, x1, z1, h0, h1] = s;
@@ -901,9 +991,12 @@ export class SchoolEngine {
         else z = c[3] + r;
       }
     }
-    // Also resolve closed interactive door collisions
+    // Also resolve closed interactive door collisions & elevator shaft/door safety collisions
     if (this.interactables) {
       [x, z] = this.interactables.resolveDoorCollisions(x, z, py, r, this.EYE_H);
+    }
+    if (this.elevator) {
+      [x, z] = this.elevator.resolveCollisions(x, z, py, r, this.EYE_H);
     }
     return [x, z];
   }
@@ -964,11 +1057,46 @@ export class SchoolEngine {
     this.emitHud();
   }
 
+  public toggleBasketballPickup(): void {
+    if (!this.started || this.paused || this.fly || !this.basketball || this.drinkFocus || this.pcFocus) return;
+    this.footsteps.unlock();
+    if (this.basketball.togglePickup(this.pos.x, this.pos.y, this.pos.z)) {
+      this.emitHud();
+    }
+  }
+
+  public startBasketballCharge(): void {
+    if (!this.started || this.paused || this.fly || !this.basketball || this.drinkFocus || this.pcFocus) return;
+    this.footsteps.unlock();
+    if (this.basketball.startCharge()) {
+      this.emitHud();
+    }
+  }
+
+  public releaseBasketballShot(): void {
+    if (!this.basketball) return;
+    if (this.basketball.releaseShot(this.pos.x, this.pos.z, this.camera)) {
+      this.emitHud();
+    }
+  }
+
+  public dribbleBasketball(): void {
+    if (!this.started || this.paused || this.fly || !this.basketball || this.drinkFocus || this.pcFocus) return;
+    this.footsteps.unlock();
+    this.basketball.dribble();
+  }
+
   public triggerInteraction(): void {
     if (!this.started || this.paused || this.fly || !this.interactables || this.drinkFocus || this.pcFocus) return;
     this.footsteps.unlock();
     const res = this.interactables.trigger(this.pos.x, this.pos.z);
-    if (!res) return;
+    if (!res) {
+      // Fallback to picking up or dropping the playable basketball when near/holding it
+      if (this.basketball && this.basketball.togglePickup(this.pos.x, this.pos.y, this.pos.z)) {
+        this.emitHud();
+      }
+      return;
+    }
 
     if (res.kind === 'door') {
       if (res.label === 'Eshikdan biroz chetlaning') {
@@ -982,10 +1110,12 @@ export class SchoolEngine {
       this.velX = 0;
       this.velZ = 0;
       const c = res.cooler;
-      const pourPos = new THREE.Vector3(c.spoutX + 0.04, c.y + 1.18, c.spoutZ + c.faceDirZ * 0.56);
-      const dx = c.spoutX - pourPos.x;
+      const sx = res.spoutX;
+      const sz = res.spoutZ;
+      const pourPos = new THREE.Vector3(sx + 0.04, c.y + 1.18, sz + c.faceDirZ * 0.56);
+      const dx = sx - pourPos.x;
       const dy = c.y + 0.72 - pourPos.y;
-      const dz = c.spoutZ - pourPos.z;
+      const dz = sz - pourPos.z;
       const horiz = Math.hypot(dx, dz);
       this.drinkFocus = {
         cooler: c,
@@ -1039,12 +1169,7 @@ export class SchoolEngine {
     const height = Math.max(1, this.container.clientHeight || window.innerHeight);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
-    const q = QUALITY_CONFIG[this.settings.quality];
-    const maxPR = this.isSoftwareGl ? 1 : q.pixelRatioMax;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPR));
-    this.renderer.setSize(width, height);
-    this.postFx?.setSize(width, height);
-    this.applyMediumHalfResGtao(q.postFx, width, height);
+    this.applyRendererResolution();
     if (this.pcFocus && this.pcFocus.phase === 'active') {
       this.pcFocus.targetPos = this.computePcCameraTarget(this.pcFocus.pc);
       this.camera.position.copy(this.pcFocus.targetPos);
@@ -1055,6 +1180,11 @@ export class SchoolEngine {
   };
 
   private onKeyDown = (e: KeyboardEvent): void => {
+    if (e.code === 'F3' && !e.repeat) {
+      e.preventDefault();
+      this.togglePerfOverlay();
+      return;
+    }
     if (this.pcFocus && e.code === 'Tab') {
       e.preventDefault();
       this.exitPc(false);
@@ -1073,6 +1203,8 @@ export class SchoolEngine {
       }
     } else if (e.code === 'KeyE' && !e.repeat && !this.fly) {
       this.triggerInteraction();
+    } else if (e.code === 'KeyQ' && !e.repeat && !this.fly && this.basketball?.isHolding()) {
+      this.dribbleBasketball();
     } else if (e.code === 'KeyF' && !e.repeat) {
       this.toggleFly();
     } else if (e.code === 'KeyR' && !e.repeat) {
@@ -1107,6 +1239,11 @@ export class SchoolEngine {
   private onMouseDown = (e: MouseEvent): void => {
     if (!this.started || this.paused || this.drinkFocus || this.pcFocus || e.button !== 0) return;
     this.footsteps.unlock();
+    if (this.pointerLocked && this.basketball?.isHolding()) {
+      this.basketball.startCharge();
+      this.emitHud();
+      return;
+    }
     if (!this.pointerLocked) {
       this.mouseDragging = true;
       this.lastMouseX = e.clientX;
@@ -1140,6 +1277,11 @@ export class SchoolEngine {
 
   private onMouseUp = (): void => {
     this.mouseDragging = false;
+    if (this.pointerLocked && this.basketball?.isHolding()) {
+      if (this.basketball.releaseShot(this.pos.x, this.pos.z, this.camera)) {
+        this.emitHud();
+      }
+    }
   };
 
   private onPointerLockChange = (): void => {
@@ -1278,6 +1420,11 @@ export class SchoolEngine {
     const sinY = Math.sin(this.yaw);
     const cosY = Math.cos(this.yaw);
 
+    // Advance animated 3D elevator doors & cabin movement (auto-opens on approach, carries player smoothly)
+    const liftY = this.elevator
+      ? this.elevator.update(dt, this.pos.x, this.pos.y, this.pos.z, this.fly, false)
+      : null;
+
     if (this.fly) {
       const spd = sprinting ? 26 : 12.5;
       const cosP = Math.cos(this.pitch);
@@ -1295,20 +1442,15 @@ export class SchoolEngine {
       this.pos.y = clamp(this.pos.y + vy * dt, 0.2, 88);
       this.smoothEyeY = this.pos.y;
       this.bobBlend *= Math.exp(-12 * dt);
-    } else if (this.elevatorTargetY !== null) {
-      // Smooth elevator travel between floors
+    } else if (liftY !== null) {
+      // Smooth real elevator cabin travel between floors (player can still freely look around)
       this.velX = 0;
       this.velZ = 0;
-      const diff = this.elevatorTargetY - this.pos.y;
-      const step = Math.sign(diff) * Math.min(Math.abs(diff), 2.75 * dt);
-      this.pos.y += step;
-      this.smoothEyeY = this.pos.y;
-      if (Math.abs(diff) < 0.02) {
-        this.pos.y = this.elevatorTargetY;
-        this.smoothEyeY = this.pos.y;
-        this.elevatorTargetY = null;
-        this.onGround = true;
-      }
+      this.velY = 0;
+      this.pos.y = liftY;
+      this.smoothEyeY = liftY;
+      this.onGround = true;
+      this.bobBlend *= Math.exp(-12 * dt);
     } else {
       // Smooth ground acceleration & deceleration (walking feel)
       const maxSpd = sprinting ? 9.8 : 4.8;
@@ -1394,9 +1536,10 @@ export class SchoolEngine {
       bobSide = Math.cos(this.bobPhase) * ampX * this.bobBlend;
     }
 
+    const elevCamOffset = this.elevator ? this.elevator.getCameraOffsetY() : 0;
     const camX = this.pos.x + cosY * bobSide;
     const camZ = this.pos.z - sinY * bobSide;
-    const camY = this.smoothEyeY + this.EYE_H + bobY + this.landingDip;
+    const camY = this.smoothEyeY + this.EYE_H + bobY + this.landingDip + elevCamOffset;
 
     this.camera.position.set(camX, camY, camZ);
     this.camera.rotation.y = this.yaw;
@@ -1537,6 +1680,14 @@ export class SchoolEngine {
     const dev = formatDevInfo(this.pos.x, this.pos.y, this.pos.z, this.yaw, this.fly, this.rooms);
     const currentFloor = clamp(Math.round((this.pos.y - L1) / FH) + 1, 1, NF);
     const busy = Boolean(this.drinkFocus || this.pcFocus);
+    const bball = this.basketball
+      ? this.basketball.getHudState()
+      : { nearCourt: false, canPickup: false, holding: false, charge: 0, score: 0, lastPoints: 0 };
+    let interaction =
+      this.started && !this.paused && !busy && this.interactables ? this.interactables.getPrompt() : null;
+    if (!interaction && this.started && !this.paused && !busy && !this.fly && bball.canPickup && !bball.holding) {
+      interaction = { kind: 'basketball', action: "To'pni olish", label: 'Basketbol' };
+    }
     this.callbacks.onHudUpdate({
       location,
       dev,
@@ -1547,9 +1698,12 @@ export class SchoolEngine {
       rendererLabel: this.rendererLabel,
       inElevator: this.isInsideElevator(),
       currentFloor,
-      interaction: this.started && !this.paused && !busy && this.interactables ? this.interactables.getPrompt() : null,
+      interaction,
       toast: this.toastText,
       busy,
+      basketball: bball,
+      perfOverlay: this.perfOverlay,
+      perfStats: this.perfOverlay ? this.latestPerfStats : null,
     });
   }
 
@@ -1575,16 +1729,42 @@ export class SchoolEngine {
       this.matLib.tickTextureUploads(this.renderer, 2);
 
       this.updatePlayer(dt);
+      const busy = Boolean(this.drinkFocus || this.pcFocus);
       if (this.interactables) {
-        const busy = Boolean(this.drinkFocus || this.pcFocus);
         this.interactables.update(dt, this.pos.x, this.pos.y, this.pos.z, this.yaw, this.fly, this.camera, busy);
       }
+      this.basketball?.update(dt, this.pos.x, this.pos.y, this.pos.z, this.camera, this.fly, busy);
       this.teacherBoards?.update();
-      if (!this.isSoftwareGl || Math.floor(this.elapsed * 12) !== Math.floor((this.elapsed - dt) * 12)) {
+      this.streetYard?.update(dt, this.elapsed);
+      this.updateTreeWind?.(this.elapsed, this.settings.quality);
+      if (
+        this.settings.quality !== 'low' &&
+        (!this.isSoftwareGl || Math.floor(this.elapsed * 12) !== Math.floor((this.elapsed - dt) * 12))
+      ) {
         this.updateFlags(this.elapsed);
       }
+
+      // Stage 6: Spatial Zone Visibility Culling before draw pass
+      this.optimizer.updateZoneCulling(
+        this.pos.x,
+        this.pos.y,
+        this.pos.z,
+        this.fly,
+        this.settings.quality,
+        this.zoneTargets,
+      );
+
       if (this.postFx) this.postFx.render(dt);
       else this.renderer.render(this.scene, this.camera);
+
+      // Stage 6: Dynamic resolution scaling (drops 10% if 3s avg < 28 FPS, restores > 55 FPS)
+      const nextScale = this.optimizer.sampleFrame(rawDt, this.paused, this.isSoftwareGl);
+      if (nextScale !== null) {
+        this.applyRendererResolution();
+      }
+      if (this.perfOverlay) {
+        this.latestPerfStats = this.optimizer.readPerfStats(this.renderer, this.scene, dt);
+      }
 
       // 5-second FPS guard: auto-drop quality by 1 tier if average FPS stays below 25
       if (this.fpsGuardActive && !document.hidden && rawDt < 0.5) {
@@ -1604,7 +1784,8 @@ export class SchoolEngine {
     }
 
     this.hudTimer += dt;
-    if (this.hudTimer >= 0.14) {
+    const hudInterval = this.basketball && this.basketball.getHudState().charge > 0 ? 0.032 : 0.14;
+    if (this.hudTimer >= hudInterval) {
       this.hudTimer = 0;
       this.matLib.setLocationHint(this.isPlayerIndoors());
       this.emitHud();
@@ -1664,6 +1845,12 @@ export class SchoolEngine {
     this.teacherBoards = null;
     this.assemblyHall?.dispose();
     this.assemblyHall = null;
+    this.elevator?.dispose();
+    this.elevator = null;
+    this.streetYard?.dispose();
+    this.streetYard = null;
+    this.basketball?.dispose();
+    this.basketball = null;
     this.stage2Modules.forEach((m) => m.dispose());
     this.stage2Modules = [];
     this.interactables?.dispose();
