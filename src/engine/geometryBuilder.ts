@@ -100,6 +100,19 @@ export interface IndoorFlagSpec {
   yaw: number;
 }
 
+export interface WindowOpeningSpec {
+  ax: 'x' | 'z';
+  c: number;
+  h: number;
+  a: number;
+  b: number;
+  y0: number;
+  y1: number;
+  floorY: number;
+  /** Direction (+1 or -1) along the wall normal pointing toward the interior side */
+  inwardDir: number;
+}
+
 export type CollisionBox = [number, number, number, number, number, number]; // x0,z0,x1,z1,y0,y1
 export type SurfaceEntry = [number, number, number, number, number] | [number, number, number, number, number, number];
 
@@ -135,6 +148,8 @@ export class GeometryBuilder {
   public coolers: WaterCoolerSpec[] = [];
   public pcs: PcStationSpec[] = [];
   public indoorFlags: IndoorFlagSpec[] = [];
+  public windows: WindowOpeningSpec[] = [];
+  public lamps: Array<[number, number, number]> = [];
 
   private getBuf(m: string): GeomBuf {
     let b = this.bufs[m];
@@ -310,7 +325,17 @@ export class GeometryBuilder {
           const yy = y0 + (y1 - y0) * 0.7;
           bx(op.a, op.b, yy - 0.032, yy + 0.032, 'white', 0.04);
         }
-        bx(op.a - 0.04, op.b + 0.04, y0, y0 + 0.055, 'white', h + 0.06);
+        if (op.k === 'w') {
+          // Exterior drip sill stays tight on frame; interior 5cm PVC sill (podokonnik) is instanced in archDetails.ts
+          bx(op.a - 0.03, op.b + 0.03, y0, y0 + 0.045, 'white', h + 0.015);
+          // Determine interior side by checking which face uses interior wall material
+          const interiorNeg = o.mn === 'intWall' || o.mn === 'corWall' || o.mn === 'gymWall';
+          const interiorPos = o.mp === 'intWall' || o.mp === 'corWall' || o.mp === 'gymWall';
+          const inwardDir = interiorNeg && !interiorPos ? -1 : interiorPos && !interiorNeg ? 1 : c > 0 ? -1 : 1;
+          this.windows.push({ ax, c, h, a: op.a, b: op.b, y0, y1, floorY: yb, inwardDir });
+        } else {
+          bx(op.a - 0.04, op.b + 0.04, y0, y0 + 0.055, 'white', h + 0.06);
+        }
         bx(op.a, op.b, y1 - 0.055, y1, 'white', 0.05);
         cl(op.a, op.b);
       } else if (op.k === 'd') {
@@ -398,9 +423,8 @@ export class GeometryBuilder {
   }
 
   public lampAt(x: number, z: number, y: number): void {
-    // Modern 60x60cm recessed LED panel with white aluminum trim bezel
-    this.box(x - 0.36, y + 3.21, z - 0.36, x + 0.36, y + 3.25, z + 0.36, 'white');
-    this.box(x - 0.3, y + 3.195, z - 0.3, x + 0.3, y + 3.215, z + 0.3, { d: 'white', ny: 'lamp' });
+    // Recorded for batched 60x60cm InstancedMesh LED ceiling panels in src/world/archDetails.ts
+    this.lamps.push([x, y, z]);
   }
 
   public hrailX(x0: number, x1: number, z: number, y: number, addCollision = true): void {

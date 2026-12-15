@@ -1,16 +1,68 @@
 import * as THREE from 'three';
 import { createTextureBundle, type PbrMapSet, type TextureBundle } from './pbrTextures';
+import { PbrTextureManager } from './textures';
+import type { QualityPreset } from '../types/scene';
 
 export interface MaterialLibrary {
   mats: Record<string, THREE.Material>;
   textures: TextureBundle;
   setAnisotropy: (level: number) => void;
+  setQuality: (quality: QualityPreset, anisotropy: number) => void;
   dispose: () => void;
 }
 
-export function createMaterialLibrary(anisotropy: number, isSoftwareGl: boolean): MaterialLibrary {
+/**
+ * Adds a subtle, realistic 1.20m washable lower dado panel + chair-rail trim
+ * aligned to every school floor (L1 = 0.75m, FH = 3.50m) without extra geometry.
+ */
+function applyWashableDado(
+  mat: THREE.MeshStandardMaterial,
+  panelTintHex: number,
+  trimHex: number,
+  cacheKey: string,
+): void {
+  const dadoTint = new THREE.Color(panelTintHex);
+  const dadoTrim = new THREE.Color(trimHex);
+  mat.customProgramCacheKey = () => cacheKey;
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uDadoTint = { value: dadoTint };
+    shader.uniforms.uDadoTrim = { value: dadoTrim };
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying float vDadoWorldY;')
+      .replace(
+        '#include <project_vertex>',
+        '#include <project_vertex>\nvDadoWorldY = (modelMatrix * vec4(transformed, 1.0)).y;',
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nvarying float vDadoWorldY;\nuniform vec3 uDadoTint;\nuniform vec3 uDadoTrim;',
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        float dadoH = mod(max(0.0, vDadoWorldY - 0.75), 3.5);
+        float inDado = 1.0 - smoothstep(1.185, 1.198, dadoH);
+        float inTrim = smoothstep(1.182, 1.190, dadoH) * (1.0 - smoothstep(1.212, 1.222, dadoH));
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * uDadoTint, inDado);
+        diffuseColor.rgb = mix(diffuseColor.rgb, uDadoTrim, inTrim * 0.8);`,
+      )
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+        roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.76, inDado);`,
+      );
+  };
+}
+
+export function createMaterialLibrary(
+  anisotropy: number,
+  isSoftwareGl: boolean,
+  quality: QualityPreset = 'high',
+): MaterialLibrary {
   const textures = createTextureBundle(anisotropy);
   const { sets } = textures;
+  const externalPbr = new PbrTextureManager(quality, anisotropy);
 
   function pbr(
     key: string,
@@ -455,17 +507,200 @@ export function createMaterialLibrary(anisotropy: number, isSoftwareGl: boolean)
     bannerImg.src = '/assets/aistudio/image_21f5601b.png';
   }
 
+  // --- Stage 1: Bind real CC0 Poly Haven PBR texture sets (with procedural canvas fallbacks) ---
+  // Interior painted plaster walls with 1.20m washable lower panel
+  const corWallMat = mats.corWall as THREE.MeshStandardMaterial;
+  const intWallMat = mats.intWall as THREE.MeshStandardMaterial;
+  applyWashableDado(corWallMat, 0xd8e0e8, 0xb8c2cc, 'kasbi-dado-corridor');
+  applyWashableDado(intWallMat, 0xe4e2d8, 0xc7c3b6, 'kasbi-dado-classroom');
+  externalPbr.bindMaterial('plaster', corWallMat, {
+    tileMeters: 1.8,
+    tintHex: 0xf6f4ee,
+    roughness: 0.9,
+    normalScale: 0.32,
+    aoMapIntensity: 0.5,
+    envMapIntensity: 0.28,
+  });
+  externalPbr.bindMaterial('plaster', intWallMat, {
+    tileMeters: 1.8,
+    tintHex: 0xf8f6f0,
+    roughness: 0.9,
+    normalScale: 0.3,
+    aoMapIntensity: 0.48,
+    envMapIntensity: 0.26,
+  });
+
+  // Corridor, atrium & canteen polished terrazzo floor (60x60cm tiles, subtle sheen roughness ~0.35)
+  externalPbr.bindMaterial('terrazzo', mats.corTile as THREE.MeshStandardMaterial, {
+    tileMeters: 1.8,
+    tintHex: 0xebeae4,
+    roughness: 0.42,
+    normalScale: 0.32,
+    aoMapIntensity: 0.6,
+    envMapIntensity: 0.78,
+  });
+  externalPbr.bindMaterial('terrazzo', mats.atriumFloor as THREE.MeshStandardMaterial, {
+    tileMeters: 1.8,
+    tintHex: 0xf0eee8,
+    roughness: 0.38,
+    normalScale: 0.28,
+    aoMapIntensity: 0.55,
+    envMapIntensity: 0.85,
+  });
+  externalPbr.bindMaterial('terrazzo', mats.canteenFloor as THREE.MeshStandardMaterial, {
+    tileMeters: 1.8,
+    tintHex: 0xeae8e0,
+    roughness: 0.44,
+    normalScale: 0.32,
+    aoMapIntensity: 0.6,
+    envMapIntensity: 0.72,
+  });
+
+  // Classroom wood laminate flooring
+  externalPbr.bindMaterial('laminate', mats.floorRoom as THREE.MeshStandardMaterial, {
+    tileMeters: 1.6,
+    tintHex: 0xf4ede0,
+    roughness: 0.68,
+    normalScale: 0.42,
+    aoMapIntensity: 0.6,
+    envMapIntensity: 0.42,
+  });
+
+  // Restroom 20x20cm ceramic wall & floor tiles
+  externalPbr.bindMaterial('restroom', mats.restroomTile as THREE.MeshStandardMaterial, {
+    tileMeters: 1.0,
+    tintHex: 0xf2f5f7,
+    roughness: 0.48,
+    normalScale: 0.52,
+    aoMapIntensity: 0.72,
+    envMapIntensity: 0.68,
+  });
+
+  // Armstrong 60x60cm acoustic ceiling panels
+  externalPbr.bindMaterial('ceiling', mats.ceiling as THREE.MeshStandardMaterial, {
+    tileMeters: 1.8,
+    tintHex: 0xf8f8f5,
+    roughness: 0.9,
+    normalScale: 0.5,
+    aoMapIntensity: 0.65,
+    envMapIntensity: 0.22,
+  });
+
+  // Exterior facade architectural plaster (warm ivory, terracotta inner bays, cool grey outer bays)
+  externalPbr.bindMaterial('facade', mats.plaster as THREE.MeshStandardMaterial, {
+    tileMeters: 2.0,
+    tintHex: 0xf2ebdc,
+    roughness: 0.92,
+    normalScale: 0.52,
+    aoMapIntensity: 0.58,
+    envMapIntensity: 0.28,
+  });
+  externalPbr.bindMaterial('facade', mats.terracotta as THREE.MeshStandardMaterial, {
+    tileMeters: 2.0,
+    tintHex: 0xc97445,
+    roughness: 0.9,
+    normalScale: 0.55,
+    aoMapIntensity: 0.6,
+    envMapIntensity: 0.3,
+  });
+  externalPbr.bindMaterial('facade', mats.facadeGrey as THREE.MeshStandardMaterial, {
+    tileMeters: 2.0,
+    tintHex: 0xa6adb5,
+    roughness: 0.9,
+    normalScale: 0.55,
+    aoMapIntensity: 0.6,
+    envMapIntensity: 0.3,
+  });
+
+  // Staircases, plinths, concrete & granite treads (preserving non-slip edge stripe albedo on stairTread)
+  externalPbr.bindMaterial('concrete', mats.concrete as THREE.MeshStandardMaterial, {
+    tileMeters: 2.0,
+    tintHex: 0xc9cdd1,
+    roughness: 0.86,
+    normalScale: 0.58,
+    aoMapIntensity: 0.62,
+    envMapIntensity: 0.3,
+  });
+  externalPbr.bindMaterial('concrete', mats.plinth as THREE.MeshStandardMaterial, {
+    tileMeters: 2.0,
+    tintHex: 0x62676d,
+    roughness: 0.88,
+    normalScale: 0.62,
+    aoMapIntensity: 0.68,
+    envMapIntensity: 0.32,
+  });
+  externalPbr.bindMaterial('concrete', mats.stairTread as THREE.MeshStandardMaterial, {
+    tileMeters: 1.5,
+    keepProceduralAlbedo: true,
+    roughness: 0.72,
+    normalScale: 0.45,
+    aoMapIntensity: 0.55,
+    envMapIntensity: 0.45,
+  });
+  externalPbr.bindMaterial('terrazzo', mats.marbleSteps as THREE.MeshStandardMaterial, {
+    tileMeters: 1.6,
+    tintHex: 0xe8e4dc,
+    roughness: 0.48,
+    normalScale: 0.36,
+    aoMapIntensity: 0.58,
+    envMapIntensity: 0.68,
+  });
+
+  // Courtyard ground surfaces: asphalt, interlocking bruschatka pavers & leafy lawn grass
+  externalPbr.bindMaterial('asphalt', mats.asphalt as THREE.MeshStandardMaterial, {
+    tileMeters: 2.6,
+    tintHex: 0xb6bbc2,
+    roughness: 0.94,
+    normalScale: 0.72,
+    aoMapIntensity: 0.65,
+    envMapIntensity: 0.2,
+  });
+  externalPbr.bindMaterial('paving', mats.paving as THREE.MeshStandardMaterial, {
+    tileMeters: 1.6,
+    tintHex: 0xd8dad6,
+    roughness: 0.88,
+    normalScale: 0.75,
+    aoMapIntensity: 0.75,
+    envMapIntensity: 0.25,
+  });
+  externalPbr.bindMaterial('paving', mats.pavingRed as THREE.MeshStandardMaterial, {
+    tileMeters: 1.6,
+    tintHex: 0xc27a63,
+    roughness: 0.88,
+    normalScale: 0.75,
+    aoMapIntensity: 0.75,
+    envMapIntensity: 0.25,
+  });
+  externalPbr.bindMaterial('grass', mats.grass as THREE.MeshStandardMaterial, {
+    tileMeters: 2.4,
+    tintHex: 0xc8dc9a,
+    roughness: 0.95,
+    normalScale: 0.65,
+    aoMapIntensity: 0.65,
+    envMapIntensity: 0.18,
+  });
+
   return {
     mats,
     textures,
     setAnisotropy(level: number) {
       textures.setAnisotropy(level);
+      externalPbr.setAnisotropy(level);
+      dynamicTextures.forEach((t) => {
+        t.anisotropy = level;
+        t.needsUpdate = true;
+      });
+    },
+    setQuality(nextQuality: QualityPreset, level: number) {
+      textures.setAnisotropy(level);
+      externalPbr.setQuality(nextQuality, level);
       dynamicTextures.forEach((t) => {
         t.anisotropy = level;
         t.needsUpdate = true;
       });
     },
     dispose() {
+      externalPbr.dispose();
       Object.values(mats).forEach((m) => m.dispose());
       dynamicTextures.forEach((t) => t.dispose());
       textures.dispose();
