@@ -32,6 +32,7 @@ interface DynamicDoor {
 interface InteractiveSmartBoard {
   spec: SmartBoardSpec;
   screenMesh: THREE.Mesh;
+  ledMesh: THREE.Mesh;
   ledMat: THREE.MeshBasicMaterial;
   onMat: THREE.MeshStandardMaterial;
   isOn: boolean;
@@ -573,7 +574,7 @@ export class InteractableManager {
         const cz1 = cSide > 0 ? halfD + 0.044 : -halfD;
         push('closer', 0.08, H - 0.115, cz0, 0.3, H - 0.06, cz1);
         push(
-          'metal',
+          'closer',
           0.18,
           H - 0.062,
           cSide > 0 ? halfD + 0.015 : -halfD - 0.032,
@@ -941,6 +942,7 @@ export class InteractableManager {
       this.smartBoards.push({
         spec,
         screenMesh,
+        ledMesh,
         ledMat,
         onMat,
         isOn: false,
@@ -1860,7 +1862,7 @@ export class InteractableManager {
     let culled = 0;
     const indoors = py >= 0.5 && Math.abs(px) < 68 && pz > -38 && pz < 10;
     const farOutdoors = !fly && (pz > 22 || pz < -40 || Math.abs(px) > 68);
-    const maxDoorDistSq = fly ? 120 * 120 : 44 * 44;
+    const maxDoorDistSq = fly ? 120 * 120 : indoors ? 14 * 14 : 34 * 34;
 
     this.coolersGroup.visible = fly || !farOutdoors;
     if (!this.coolersGroup.visible) culled++;
@@ -1875,7 +1877,7 @@ export class InteractableManager {
         if (
           (!isEntrance && farOutdoors) ||
           dx * dx + dz * dz > maxDoorDistSq ||
-          (indoors && !isEntrance && dy > 4.2 && Math.abs(d.centerX) > 10.5)
+          (indoors && !isEntrance && dy > 2.2 && Math.abs(d.centerX) > 10.5)
         ) {
           d.pivot.visible = false;
           culled++;
@@ -1887,20 +1889,21 @@ export class InteractableManager {
       if (!vis) culled++;
     }
 
-    const maxBoardDistSq = fly ? 100 * 100 : 38 * 38;
+    const maxBoardDistSq = fly ? 100 * 100 : indoors ? 16 * 16 : 26 * 26;
     for (let i = 0; i < this.smartBoards.length; i++) {
       const sb = this.smartBoards[i];
       const dx = sb.spec.x - px;
       const dz = sb.spec.z - pz;
       const dy = Math.abs(sb.spec.y - (py + 1.4));
       let vis = true;
-      if (!fly && (farOutdoors || dx * dx + dz * dz > maxBoardDistSq || (indoors && dy > 3.8))) {
+      if (!fly && (farOutdoors || dx * dx + dz * dz > maxBoardDistSq || (indoors && dy > 2.2))) {
         vis = false;
       } else {
         _vA.set(sb.spec.x, sb.spec.y, sb.spec.z);
-        vis = frustum.containsPoint(_vA) || dx * dx + dz * dz < 64;
+        vis = frustum.containsPoint(_vA) || dx * dx + dz * dz < 49;
       }
       sb.screenMesh.visible = vis;
+      sb.ledMesh.visible = vis;
       if (!vis) culled++;
     }
 

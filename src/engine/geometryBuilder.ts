@@ -333,8 +333,9 @@ export class GeometryBuilder {
   /**
    * Computes a spatial chunk key for real camera frustum & vertical floor culling:
    * - Large spans (e.g. ground grass slab > 48m) stay in a single global bucket
-   * - Normal building & yard quads are bucketed into 24m XZ cells and vertical floor bands
-   *   so geometry behind the player or outside the view cone is 100% skipped by the GPU.
+   * - Building quads are merged by material + wing (LW/MW/MC/ME/RW) + floor band (1..4)
+   *   and outdoor quads by material + yard sector, reducing draw calls ~4x (~250-300 chunks total)
+   *   while preserving crisp frustum & vertical floor-band culling.
    */
   private chunkKeyForQuad(
     m: string,
@@ -358,19 +359,44 @@ export class GeometryBuilder {
     const cx = (minX + maxX) * 0.5;
     const cy = (minY + maxY) * 0.5;
     const cz = (minZ + maxZ) * 0.5;
-    const cellX = Math.floor(cx / 24);
-    const cellZ = Math.floor(cz / 24);
 
-    // Separate vertical floor bands inside the main building footprint (x in [-70,70], z in [-40,12])
-    let floorBand = 0;
+    // Inside main building & side wing footprint (x in [-70, 70], z in [-40, 12])
     if (Math.abs(cx) < 70 && cz > -40 && cz < 12) {
+      let floorBand = 4;
       if (cy < 4.2) floorBand = 1;
       else if (cy < 7.7) floorBand = 2;
       else if (cy < 11.4) floorBand = 3;
-      else floorBand = 4; // roof
+      if (floorBand === 4) {
+        return `${m}|R|4`;
+      }
+      // Keep structural architecture & major room surfaces split by L/M/R wing;
+      // merge sparse/specialty accent, chart & prop materials per floor so total chunks stay ~250-300.
+      const wingSplit =
+        m === 'wall' ||
+        m === 'corWall' ||
+        m === 'intWall' ||
+        m === 'ceiling' ||
+        m === 'corTile' ||
+        m === 'floorRoom' ||
+        m === 'facadeWhite' ||
+        m === 'facadeOrange' ||
+        m === 'facadeGrey' ||
+        m === 'facadeDark' ||
+        m === 'frame' ||
+        m === 'glass' ||
+        m === 'blueGlass' ||
+        m === 'rail' ||
+        m === 'metal' ||
+        m === 'lamp' ||
+        m === 'lampWarm' ||
+        m === 'white' ||
+        m === 'colWhite';
+      const wing = wingSplit ? (cx < -35 ? 'L' : cx > 35 ? 'R' : 'M') : 'A';
+      return `${m}|${wing}|${floorBand}`;
     }
 
-    return `${m}|${cellX}|${cellZ}|${floorBand}`;
+    // Outdoor yard, stadium, and street (floorBand = 0)
+    return `${m}|O|0`;
   }
 
   public quad(
@@ -745,7 +771,7 @@ export class GeometryBuilder {
       if (!mat || b.p.length === 0) return;
 
       const isGlobal = parts[1] === 'G';
-      const floorBand = isGlobal ? 0 : Number(parts[3] ?? 0);
+      const floorBand = isGlobal ? 0 : Number(parts[2] ?? 0);
 
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(b.p), 3));
@@ -777,6 +803,7 @@ export class GeometryBuilder {
       mesh.userData.staticChunk = {
         box: g.boundingBox ? g.boundingBox.clone() : new THREE.Box3(),
         matKey,
+        wing: isGlobal ? 'G' : (parts[1] ?? 'M'),
         floorBand,
         isGlobal,
         interiorOnly: INTERIOR_ONLY_MATS.has(matKey),

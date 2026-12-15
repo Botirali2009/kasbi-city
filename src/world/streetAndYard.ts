@@ -372,6 +372,19 @@ export function buildStreetAndYard(
     polygonOffsetUnits: -3,
   });
 
+  const carPaintMat = new THREE.MeshPhysicalMaterial({
+    color: 0xffffff,
+    roughness: 0.22,
+    metalness: 0.4,
+    clearcoat: 0.85,
+    clearcoatRoughness: 0.14,
+  });
+  const bikeFrameMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.3,
+    metalness: 0.65,
+  });
+
   disposables.push(
     unitBox,
     darkSteelMat,
@@ -391,32 +404,85 @@ export function buildStreetAndYard(
     tailLightMat,
     stormTex,
     stormMat,
+    carPaintMat,
+    bikeFrameMat,
   );
 
-  const addBox = (
-    parent: THREE.Object3D,
-    x: number,
-    y: number,
-    z: number,
+  // Per-(material, castShadow) InstancedMesh box batcher: collapses ~280 individual boxes into ~18 draw calls!
+  interface BoxEntry {
+    mat: THREE.Material;
+    cast: boolean;
+    colored: boolean;
+    matrices: THREE.Matrix4[];
+    colors: number[];
+  }
+  const boxBuckets = new Map<string, BoxEntry>();
+  const batchObj = new THREE.Object3D();
+  const batchMat4 = new THREE.Matrix4();
+  const batchColor = new THREE.Color();
+
+  const pushBox = (
+    worldX: number,
+    worldY: number,
+    worldZ: number,
     w: number,
     h: number,
     d: number,
     mat: THREE.Material,
     cast = true,
-  ): THREE.Mesh => {
-    const m = new THREE.Mesh(unitBox, mat);
-    m.position.set(x, y, z);
-    m.scale.set(w, h, d);
+    rotY = 0,
+    colorHex?: number,
+  ) => {
+    const colored = colorHex !== undefined;
+    const key = `${mat.uuid}|${cast ? 1 : 0}|${colored ? 1 : 0}`;
+    let entry = boxBuckets.get(key);
+    if (!entry) {
+      entry = { mat, cast, colored, matrices: [], colors: [] };
+      boxBuckets.set(key, entry);
+    }
+    batchObj.position.set(worldX, worldY, worldZ);
+    batchObj.rotation.set(0, rotY, 0);
+    batchObj.scale.set(w, h, d);
+    batchObj.updateMatrix();
+    entry.matrices.push(batchObj.matrix.clone());
+    if (colored) entry.colors.push(colorHex);
+  };
+
+  // Helper to place a local-space box transformed by a parent world (ox, oy, oz, yaw)
+  const pushLocalBox = (
+    ox: number,
+    oy: number,
+    oz: number,
+    yaw: number,
+    lx: number,
+    ly: number,
+    lz: number,
+    w: number,
+    h: number,
+    d: number,
+    mat: THREE.Material,
+    cast = true,
+    colorHex?: number,
+  ) => {
+    const cos = Math.cos(yaw);
+    const sin = Math.sin(yaw);
+    const wx = ox + lx * cos + lz * sin;
+    const wz = oz - lx * sin + lz * cos;
+    pushBox(wx, oy + ly, wz, w, h, d, mat, cast, yaw, colorHex);
+  };
+
+  const finalizeInst = (m: THREE.InstancedMesh, cast = false, receive = true) => {
     m.castShadow = cast;
-    m.receiveShadow = true;
-    parent.add(m);
-    return m;
+    m.receiveShadow = receive;
+    m.instanceMatrix.needsUpdate = true;
+    if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    m.computeBoundingBox();
+    m.computeBoundingSphere();
+    m.frustumCulled = true;
   };
 
   // --- 1. SIDEWALKS (TROTUAR), 15CM CURBS (BORDYUR), ROAD MARKINGS, ZEBRA CROSSWALK, SPEED BUMPS & STORM GRATES ---
   {
-    const roadGrp = new THREE.Group();
-    // North sidewalk (between school fence z=50.15 and north road curb z=52.88) & South sidewalk (z=61.12..63.85)
     const swSegments: Array<[number, number, number, number]> = [
       [-125, -5.65, 50.15, 52.88],
       [5.65, 125, 50.15, 52.88],
@@ -424,41 +490,32 @@ export function buildStreetAndYard(
       [5.7, 125, 61.12, 63.85],
     ];
     swSegments.forEach(([x0, x1, z0, z1]) => {
-      const cx = (x0 + x1) * 0.5;
-      const cz = (z0 + z1) * 0.5;
-      addBox(roadGrp, cx, 0.075, cz, x1 - x0, 0.15, z1 - z0, mats.paving, false);
+      pushBox((x0 + x1) * 0.5, 0.075, (z0 + z1) * 0.5, x1 - x0, 0.15, z1 - z0, mats.paving, false);
     });
 
-    // 15cm Raised Concrete Curbs along both road edges (leaving clean driveway opening at x = -5.65..5.65)
     [
       [-125, -5.65, 52.94],
       [5.65, 125, 52.94],
       [-125, -5.7, 61.06],
       [5.7, 125, 61.06],
     ].forEach(([x0, x1, cz]) => {
-      addBox(roadGrp, (x0 + x1) * 0.5, 0.095, cz, x1 - x0, 0.19, 0.18, curbConcreteMat, false);
+      pushBox((x0 + x1) * 0.5, 0.095, cz, x1 - x0, 0.19, 0.18, curbConcreteMat, false);
     });
 
-    // Crisp weathered road markings at y = 0.072 (above asphalt top 0.06 + polygonOffset -4 -> ZERO Z-fighting!)
     const lineGeo = new THREE.PlaneGeometry(1, 1);
     lineGeo.rotateX(-Math.PI * 0.5);
     disposables.push(lineGeo);
 
     const markings: Array<[number, number, number, number]> = [];
-    // Dashed centerline (z = 57.0)
     for (let x = -126; x <= 122; x += 6.5) {
-      if (x > -7.2 && x < 4.5) continue; // skip crosswalk
+      if (x > -7.2 && x < 4.5) continue;
       markings.push([x + 1.6, 57.0, 3.2, 0.16]);
     }
-    // Solid outer shoulder lines (z = 53.35 and z = 60.65)
     markings.push([-67, 53.35, 122, 0.14], [67, 53.35, 122, 0.14]);
     markings.push([-67, 60.65, 122, 0.14], [67, 60.65, 122, 0.14]);
-
-    // Zebra Crosswalk in front of school gate (x = -4.0..4.0, z = 53.6..60.4, 9 bold bars)
     for (let i = -4; i <= 4; i++) {
       markings.push([i * 0.92, 57.0, 0.48, 6.4]);
     }
-    // Stop lines flanking crosswalk
     markings.push([-6.5, 55.1, 0.36, 3.3], [6.5, 58.9, 0.36, 3.3]);
 
     const markInst = new THREE.InstancedMesh(lineGeo, roadLineMat, markings.length);
@@ -470,23 +527,21 @@ export function buildStreetAndYard(
       dummy.updateMatrix();
       markInst.setMatrixAt(idx, dummy.matrix);
     });
-    markInst.instanceMatrix.needsUpdate = true;
-    markInst.frustumCulled = false;
+    finalizeInst(markInst, false, true);
     markInst.renderOrder = 3;
-    roadGrp.add(markInst);
+    group.add(markInst);
 
-    // 2 Yellow-Black Striped Speed Bumps (Lejachiy politseyskiy) flanking the crosswalk at x = -14.5 and x = +14.5
+    // 2 Yellow-Black Striped Speed Bumps (batched via pushBox!)
     [-14.5, 14.5].forEach((bx) => {
       const stripes = 14;
       const zStart = 53.3;
       const segD = 7.4 / stripes;
       for (let s = 0; s < stripes; s++) {
         const sz = zStart + (s + 0.5) * segD;
-        addBox(roadGrp, bx, 0.088, sz, 0.58, 0.06, segD - 0.005, s % 2 === 0 ? bumpYellowMat : bumpBlackMat, false);
+        pushBox(bx, 0.088, sz, 0.58, 0.06, segD - 0.005, s % 2 === 0 ? bumpYellowMat : bumpBlackMat, false);
       }
     });
 
-    // Cast-iron storm drain grates (lyuk / panjara) every 25m along gutters
     const grateGeo = new THREE.PlaneGeometry(0.62, 0.42);
     grateGeo.rotateX(-Math.PI * 0.5);
     disposables.push(grateGeo);
@@ -502,49 +557,35 @@ export function buildStreetAndYard(
         grateInst.setMatrixAt(gi++, dummy.matrix);
       });
     });
-    grateInst.instanceMatrix.needsUpdate = true;
-    grateInst.frustumCulled = false;
-    roadGrp.add(grateInst);
-
-    group.add(roadGrp);
+    finalizeInst(grateInst, false, true);
+    group.add(grateInst);
   }
 
   // --- 2. SECURITY GUARDHOUSE (QOROVUL BUDKASI) BESIDE MAIN GATE ---
   {
-    const guard = new THREE.Group();
     const gx = 7.9;
     const gz = 48.2;
-    guard.position.set(gx, 0, gz);
-
-    // Concrete foundation plinth
-    addBox(guard, 0, 0.1, 0, 2.7, 0.2, 2.4, mats.plinth);
-    // Lower insulated wall dado (y = 0.2..1.15)
-    addBox(guard, 0, 0.675, 0, 2.55, 0.95, 2.25, mats.white);
-    // Corner aluminum window mullions
+    pushLocalBox(gx, 0, gz, 0, 0, 0.1, 0, 2.7, 0.2, 2.4, mats.plinth);
+    pushLocalBox(gx, 0, gz, 0, 0, 0.675, 0, 2.55, 0.95, 2.25, mats.white);
     [
       [-1.22, -1.07],
       [1.22, -1.07],
       [-1.22, 1.07],
       [1.22, 1.07],
     ].forEach(([cx, cz]) => {
-      addBox(guard, cx, 1.72, cz, 0.1, 1.15, 0.1, darkSteelMat);
+      pushLocalBox(gx, 0, gz, 0, cx, 1.72, cz, 0.1, 1.15, 0.1, darkSteelMat);
     });
-    // Back solid wall (east side) & panoramic surveillance glass on South (gate), West (driveway), North (yard)
-    addBox(guard, 1.22, 1.72, 0, 0.1, 1.15, 2.15, mats.white);
-    addBox(guard, 0, 1.72, 1.07, 2.34, 1.08, 0.04, busGlassMat, false);
-    addBox(guard, -1.22, 1.72, 0, 0.04, 1.08, 2.04, busGlassMat, false);
-    addBox(guard, 0, 1.72, -1.07, 2.34, 1.08, 0.04, busGlassMat, false);
-    // Interior desk + monitor silhouette so looking through the glass feels alive
-    addBox(guard, -0.55, 0.95, 0.45, 0.95, 0.05, 0.55, mats.desk, false);
-    addBox(guard, -0.65, 1.14, 0.55, 0.42, 0.26, 0.04, darkSteelMat, false);
-    // Fascia frieze & cantilevered overhanging dark roof canopy
-    addBox(guard, 0, 2.42, 0, 2.68, 0.26, 2.38, darkSteelMat);
-    addBox(guard, 0, 2.62, 0.12, 3.15, 0.14, 2.85, mats.roof);
-    // Small exterior security spotlight under eaves
-    addBox(guard, -1.25, 2.32, 1.0, 0.16, 0.08, 0.16, mats.lampWarm, false);
+    pushLocalBox(gx, 0, gz, 0, 1.22, 1.72, 0, 0.1, 1.15, 2.15, mats.white);
+    pushLocalBox(gx, 0, gz, 0, 0, 1.72, 1.07, 2.34, 1.08, 0.04, busGlassMat, false);
+    pushLocalBox(gx, 0, gz, 0, -1.22, 1.72, 0, 0.04, 1.08, 2.04, busGlassMat, false);
+    pushLocalBox(gx, 0, gz, 0, 0, 1.72, -1.07, 2.34, 1.08, 0.04, busGlassMat, false);
+    pushLocalBox(gx, 0, gz, 0, -0.55, 0.95, 0.45, 0.95, 0.05, 0.55, mats.desk, false);
+    pushLocalBox(gx, 0, gz, 0, -0.65, 1.14, 0.55, 0.42, 0.26, 0.04, darkSteelMat, false);
+    pushLocalBox(gx, 0, gz, 0, 0, 2.42, 0, 2.68, 0.26, 2.38, darkSteelMat);
+    pushLocalBox(gx, 0, gz, 0, 0, 2.62, 0.12, 3.15, 0.14, 2.85, mats.roof);
+    pushLocalBox(gx, 0, gz, 0, -1.25, 2.32, 1.0, 0.16, 0.08, 0.16, mats.lampWarm, false);
 
     gb.addCol(gx - 1.4, gz - 1.25, gx + 1.4, gz + 1.25, 0, 2.8);
-    group.add(guard);
   }
 
   // --- 3. UPGRADED REALISTIC SLATTED PARK BENCHES (COURTYARD + WALKWAY + BUS STOP) ---
@@ -553,19 +594,14 @@ export function buildStreetAndYard(
     const benchIronGeo = createBenchIronGeo();
     disposables.push(benchWoodGeo, benchIronGeo);
 
-    // [x, z, rotY] — local +Z is direction seated person faces!
     const benchSpecs: Array<[number, number, number, boolean]> = [
-      // Courtyard facing inward toward central parade square (replacing old boxy benches)
       [-11.4, 17.2, Math.PI * 0.5, true],
       [-11.4, 21.3, Math.PI * 0.5, true],
       [11.4, 17.2, -Math.PI * 0.5, true],
       [11.4, 21.3, -Math.PI * 0.5, true],
-      // Flanking main central walkway
       [-7.2, 33.5, Math.PI * 0.5, true],
       [7.2, 33.5, -Math.PI * 0.5, true],
-      // Sidewalk rest bench near east shade area
       [19.5, 51.2, 0, true],
-      // Inside modern glass bus stop pavilion (facing road -Z -> rotY = Math.PI)
       [-20.5, 62.65, Math.PI, false],
     ];
 
@@ -590,86 +626,92 @@ export function buildStreetAndYard(
       }
     });
 
-    [woodInst, ironInst].forEach((m) => {
-      m.castShadow = true;
-      m.receiveShadow = true;
-      m.instanceMatrix.needsUpdate = true;
-      m.frustumCulled = false;
-      group.add(m);
-    });
+    finalizeInst(woodInst, true, true);
+    finalizeInst(ironInst, true, true);
+    group.add(woodInst, ironInst);
   }
 
-  // --- 4. METALLIC BICYCLE PARKING RACK (VELOSIPED TURARGOHI) + 2 PARKED BICYCLES ---
+  // --- 4. METALLIC BICYCLE PARKING RACK (VELOSIPED TURARGOHI) + 2 PARKED BICYCLES (INSTANCED) ---
   {
-    const rackGrp = new THREE.Group();
     const rx = 20.2;
+    const ry = 0.06;
     const rz = 25.1;
-    rackGrp.position.set(rx, 0.06, rz);
 
-    // Dual steel ground mounting rails
-    addBox(rackGrp, 0, 0.025, -0.32, 4.2, 0.04, 0.06, chromeMat);
-    addBox(rackGrp, 0, 0.025, 0.32, 4.2, 0.04, 0.06, chromeMat);
+    pushBox(rx, ry + 0.025, rz - 0.32, 4.2, 0.04, 0.06, chromeMat);
+    pushBox(rx, ry + 0.025, rz + 0.32, 4.2, 0.04, 0.06, chromeMat);
 
-    // 6 U-shaped brushed stainless bike hoops
     const hoopGeo = new THREE.TorusGeometry(0.32, 0.022, 8, 18, Math.PI);
     const postGeo = new THREE.CylinderGeometry(0.022, 0.022, 0.44, 8);
-    disposables.push(hoopGeo, postGeo);
-
-    for (let i = 0; i < 6; i++) {
-      const hx = -1.75 + i * 0.7;
-      const arch = new THREE.Mesh(hoopGeo, chromeMat);
-      arch.rotation.y = Math.PI * 0.5;
-      arch.position.set(hx, 0.44, 0);
-      arch.castShadow = true;
-      rackGrp.add(arch);
-
-      for (const sz of [-0.32, 0.32]) {
-        const post = new THREE.Mesh(postGeo, chromeMat);
-        post.position.set(hx, 0.22, sz);
-        post.castShadow = true;
-        rackGrp.add(post);
-      }
-    }
-
-    // 2 sculpted parked bicycles resting neatly inside slots #1 and #4
     const wheelGeo = new THREE.TorusGeometry(0.31, 0.032, 8, 20);
     const frameTubeGeo = new THREE.CylinderGeometry(0.016, 0.016, 0.62, 6);
-    const bikeRedMat = new THREE.MeshStandardMaterial({ color: 0xc82828, roughness: 0.3, metalness: 0.65 });
-    const bikeBlueMat = new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.3, metalness: 0.65 });
-    disposables.push(wheelGeo, frameTubeGeo, bikeRedMat, bikeBlueMat);
+    disposables.push(hoopGeo, postGeo, wheelGeo, frameTubeGeo);
 
-    [
-      { bx: -1.4, mat: bikeRedMat },
-      { bx: 0.7, mat: bikeBlueMat },
-    ].forEach(({ bx, mat }) => {
-      const bike = new THREE.Group();
-      bike.position.set(bx, 0.02, 0.25);
-      // Front & rear wheels
-      [-0.48, 0.48].forEach((wz) => {
-        const w = new THREE.Mesh(wheelGeo, tireMat);
-        w.rotation.y = Math.PI * 0.5;
-        w.position.set(0, 0.31, wz);
-        w.castShadow = true;
-        bike.add(w);
-      });
-      // Main diamond frame bar, seat post, handlebar
-      const topBar = new THREE.Mesh(frameTubeGeo, mat);
-      topBar.rotation.x = Math.PI * 0.5;
-      topBar.position.set(0, 0.62, 0);
-      bike.add(topBar);
+    const hoopInst = new THREE.InstancedMesh(hoopGeo, chromeMat, 6);
+    const postInst = new THREE.InstancedMesh(postGeo, chromeMat, 12);
+    const dummy = new THREE.Object3D();
 
-      const seatPost = new THREE.Mesh(frameTubeGeo, mat);
-      seatPost.position.set(0, 0.55, 0.22);
-      seatPost.rotation.x = 0.25;
-      bike.add(seatPost);
+    for (let i = 0; i < 6; i++) {
+      const hx = rx - 1.75 + i * 0.7;
+      dummy.position.set(hx, ry + 0.44, rz);
+      dummy.rotation.set(0, Math.PI * 0.5, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      hoopInst.setMatrixAt(i, dummy.matrix);
 
-      addBox(bike, 0, 0.86, 0.26, 0.14, 0.05, 0.24, tireMat); // saddle
-      addBox(bike, 0, 0.88, -0.38, 0.54, 0.032, 0.032, chromeMat); // handlebar
-      rackGrp.add(bike);
+      dummy.rotation.set(0, 0, 0);
+      dummy.position.set(hx, ry + 0.22, rz - 0.32);
+      dummy.updateMatrix();
+      postInst.setMatrixAt(i * 2, dummy.matrix);
+
+      dummy.position.set(hx, ry + 0.22, rz + 0.32);
+      dummy.updateMatrix();
+      postInst.setMatrixAt(i * 2 + 1, dummy.matrix);
+    }
+    finalizeInst(hoopInst, true, true);
+    finalizeInst(postInst, true, true);
+    group.add(hoopInst, postInst);
+
+    const bikes = [
+      { bx: -1.4, hex: 0xc82828 },
+      { bx: 0.7, hex: 0x1d4ed8 },
+    ];
+    const bikeWheelInst = new THREE.InstancedMesh(wheelGeo, tireMat, bikes.length * 2);
+    const bikeTubeInst = new THREE.InstancedMesh(frameTubeGeo, bikeFrameMat, bikes.length * 2);
+    let wi = 0;
+    let ti = 0;
+    bikes.forEach(({ bx, hex }) => {
+      const wx = rx + bx;
+      const wy = ry + 0.02;
+      const wz = rz + 0.25;
+      for (const dwz of [-0.48, 0.48]) {
+        dummy.position.set(wx, wy + 0.31, wz + dwz);
+        dummy.rotation.set(0, Math.PI * 0.5, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        bikeWheelInst.setMatrixAt(wi++, dummy.matrix);
+      }
+
+      batchColor.setHex(hex);
+      dummy.position.set(wx, wy + 0.62, wz);
+      dummy.rotation.set(Math.PI * 0.5, 0, 0);
+      dummy.updateMatrix();
+      bikeTubeInst.setMatrixAt(ti, dummy.matrix);
+      bikeTubeInst.setColorAt(ti++, batchColor);
+
+      dummy.position.set(wx, wy + 0.55, wz + 0.22);
+      dummy.rotation.set(0.25, 0, 0);
+      dummy.updateMatrix();
+      bikeTubeInst.setMatrixAt(ti, dummy.matrix);
+      bikeTubeInst.setColorAt(ti++, batchColor);
+
+      pushBox(wx, wy + 0.86, wz + 0.26, 0.14, 0.05, 0.24, tireMat);
+      pushBox(wx, wy + 0.88, wz - 0.38, 0.54, 0.032, 0.032, chromeMat);
     });
+    finalizeInst(bikeWheelInst, true, true);
+    finalizeInst(bikeTubeInst, true, true);
+    group.add(bikeWheelInst, bikeTubeInst);
 
     gb.addCol(rx - 2.15, rz - 0.5, rx + 2.15, rz + 0.65, 0, 1.0);
-    group.add(rackGrp);
   }
 
   // --- 5. STREETLIGHTS (LED COBRA-HEAD EVERY 24M) ---
@@ -694,8 +736,8 @@ export function buildStreetAndYard(
     let idx = 0;
     lampXs.forEach((lx) => {
       [
-        { z: 52.35, dir: 1 },  // North sidewalk pointing south over road
-        { z: 61.65, dir: -1 }, // South sidewalk pointing north over road
+        { z: 52.35, dir: 1 },
+        { z: 61.65, dir: -1 },
       ].forEach(({ z, dir }) => {
         dummy.position.set(lx, 0.14, z);
         dummy.rotation.set(0, 0, 0);
@@ -722,13 +764,11 @@ export function buildStreetAndYard(
       });
     });
 
-    [poleInst, armInst, headInst, lensInst].forEach((m) => {
-      m.castShadow = m === poleInst;
-      m.receiveShadow = true;
-      m.instanceMatrix.needsUpdate = true;
-      m.frustumCulled = false;
-      group.add(m);
-    });
+    finalizeInst(poleInst, true, true);
+    finalizeInst(armInst, false, true);
+    finalizeInst(headInst, false, true);
+    finalizeInst(lensInst, false, true);
+    group.add(poleInst, armInst, headInst, lensInst);
   }
 
   // --- 6. WORKING ANIMATED TRAFFIC LIGHTS (SVETOFOR) AT CROSSWALK ---
@@ -747,20 +787,30 @@ export function buildStreetAndYard(
     poleGeo.translate(0, 2.15, 0);
     disposables.push(lensGeo, poleGeo);
 
-    [
-      { x: -6.8, z: 52.35, faceYaw: -Math.PI * 0.5 }, // facing approaching eastbound cars (-X)
-      { x: 6.8, z: 61.65, faceYaw: Math.PI * 0.5 },   // facing approaching westbound cars (+X)
-    ].forEach(({ x, z, faceYaw }) => {
+    const tlSpecs = [
+      { x: -6.8, z: 52.35, faceYaw: -Math.PI * 0.5 },
+      { x: 6.8, z: 61.65, faceYaw: Math.PI * 0.5 },
+    ];
+    const tlPoleInst = new THREE.InstancedMesh(poleGeo, poleGreyMat, tlSpecs.length);
+    const dummy = new THREE.Object3D();
+
+    tlSpecs.forEach(({ x, z, faceYaw }, idx) => {
+      dummy.position.set(x, 0.14, z);
+      dummy.rotation.set(0, faceYaw, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      tlPoleInst.setMatrixAt(idx, dummy.matrix);
+
+      // Signal housing + visors batched via pushLocalBox
+      pushLocalBox(x, 0.14, z, faceYaw, 0, 3.85, 0.06, 0.34, 0.96, 0.24, darkSteelMat);
+      [4.24, 3.96, 3.68].forEach((vy) => {
+        pushLocalBox(x, 0.14, z, faceYaw, 0, vy, 0.24, 0.26, 0.025, 0.14, darkSteelMat, false);
+      });
+
       const tlGrp = new THREE.Group();
       tlGrp.position.set(x, 0.14, z);
       tlGrp.rotation.y = faceYaw;
 
-      const pole = new THREE.Mesh(poleGeo, poleGreyMat);
-      pole.castShadow = true;
-      tlGrp.add(pole);
-
-      // Signal housing box + top/lens visors
-      addBox(tlGrp, 0, 3.85, 0.06, 0.34, 0.96, 0.24, darkSteelMat);
       const red = new THREE.Mesh(lensGeo, tlRedOff);
       red.position.set(0, 4.13, 0.185);
       const yellow = new THREE.Mesh(lensGeo, tlYelOff);
@@ -768,19 +818,17 @@ export function buildStreetAndYard(
       const green = new THREE.Mesh(lensGeo, tlGrnOn);
       green.position.set(0, 3.57, 0.185);
       tlGrp.add(red, yellow, green);
-
-      // Sun visors over each lens
-      [4.24, 3.96, 3.68].forEach((vy) => {
-        addBox(tlGrp, 0, vy, 0.24, 0.26, 0.025, 0.14, darkSteelMat, false);
-      });
+      group.add(tlGrp);
 
       trafficLenses.push({ red, yellow, green });
       gb.addCol(x - 0.16, z - 0.16, x + 0.16, z + 0.16, 0, 3.2);
-      group.add(tlGrp);
     });
+
+    finalizeInst(tlPoleInst, true, true);
+    group.add(tlPoleInst);
   }
 
-  // --- 7. ICON-ONLY ROAD SIGNS (ZERO COMMERCIAL LOGOS OR TEXT) ---
+  // --- 7. ICON-ONLY ROAD SIGNS (INSTANCED BY SIGN TYPE) ---
   {
     const signPoleGeo = new THREE.CylinderGeometry(0.032, 0.036, 2.75, 8);
     signPoleGeo.translate(0, 1.375, 0);
@@ -803,7 +851,8 @@ export function buildStreetAndYard(
     Object.values(signTextures).forEach((t) => disposables.push(t));
     Object.values(signMats).forEach((m) => disposables.push(m));
 
-    const signSpecs: Array<{ x: number; z: number; yaw: number; kind: keyof typeof signMats }> = [
+    type SignKind = keyof typeof signMats;
+    const signSpecs: Array<{ x: number; z: number; yaw: number; kind: SignKind }> = [
       { x: -19.5, z: 61.55, yaw: -Math.PI * 0.5, kind: 'children' },
       { x: 19.5, z: 52.45, yaw: Math.PI * 0.5, kind: 'children' },
       { x: -5.9, z: 52.45, yaw: Math.PI * 0.5, kind: 'crosswalk' },
@@ -812,66 +861,86 @@ export function buildStreetAndYard(
       { x: -17.2, z: 61.55, yaw: -Math.PI * 0.5, kind: 'busStop' },
     ];
 
-    signSpecs.forEach(({ x, z, yaw, kind }) => {
-      const sGrp = new THREE.Group();
-      sGrp.position.set(x, 0.14, z);
-      sGrp.rotation.y = yaw;
+    const poleInst = new THREE.InstancedMesh(signPoleGeo, poleGreyMat, signSpecs.length);
+    const backInst = new THREE.InstancedMesh(signPlaneGeo, signBackMat, signSpecs.length);
+    const byKind: Record<SignKind, Array<{ x: number; z: number; yaw: number }>> = {
+      children: [],
+      crosswalk: [],
+      noParking: [],
+      busStop: [],
+    };
+    const dummy = new THREE.Object3D();
 
-      const pole = new THREE.Mesh(signPoleGeo, poleGreyMat);
-      pole.castShadow = true;
-      sGrp.add(pole);
+    signSpecs.forEach(({ x, z, yaw, kind }, idx) => {
+      dummy.position.set(x, 0.14, z);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      poleInst.setMatrixAt(idx, dummy.matrix);
 
-      const face = new THREE.Mesh(signPlaneGeo, signMats[kind]);
-      face.position.set(0, 2.55, 0.042);
-      sGrp.add(face);
+      const sin = Math.sin(yaw);
+      const cos = Math.cos(yaw);
+      dummy.position.set(x + sin * 0.034, 0.14 + 2.55, z + cos * 0.034);
+      dummy.rotation.set(0, yaw + Math.PI, 0);
+      dummy.updateMatrix();
+      backInst.setMatrixAt(idx, dummy.matrix);
 
-      const back = new THREE.Mesh(signPlaneGeo, signBackMat);
-      back.position.set(0, 2.55, 0.034);
-      back.rotation.y = Math.PI;
-      sGrp.add(back);
-
+      byKind[kind].push({ x, z, yaw });
       gb.addCol(x - 0.1, z - 0.1, x + 0.1, z + 0.1, 0, 2.6);
-      group.add(sGrp);
+    });
+
+    finalizeInst(poleInst, true, true);
+    finalizeInst(backInst, false, true);
+    group.add(poleInst, backInst);
+
+    (Object.keys(byKind) as SignKind[]).forEach((kind) => {
+      const list = byKind[kind];
+      if (list.length === 0) return;
+      const faceInst = new THREE.InstancedMesh(signPlaneGeo, signMats[kind], list.length);
+      list.forEach(({ x, z, yaw }, idx) => {
+        const sin = Math.sin(yaw);
+        const cos = Math.cos(yaw);
+        dummy.position.set(x + sin * 0.042, 0.14 + 2.55, z + cos * 0.042);
+        dummy.rotation.set(0, yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        faceInst.setMatrixAt(idx, dummy.matrix);
+      });
+      finalizeInst(faceInst, false, true);
+      group.add(faceInst);
     });
   }
 
   // --- 8. MODERN GLASS BUS STOP PAVILION (AVTOBUS BEKATI) ON SOUTH SIDEWALK ---
   {
-    const bus = new THREE.Group();
     const bx = -20.5;
+    const by = 0.14;
     const bz = 62.45;
-    bus.position.set(bx, 0.14, bz);
 
-    // 4 dark steel structural posts
     [
       [-2.1, 0.72],
       [2.1, 0.72],
       [-2.1, -0.68],
       [2.1, -0.68],
     ].forEach(([px, pz]) => {
-      addBox(bus, px, 1.32, pz, 0.09, 2.64, 0.09, darkSteelMat);
+      pushLocalBox(bx, by, bz, 0, px, 1.32, pz, 0.09, 2.64, 0.09, darkSteelMat);
     });
-    // Horizontal top framing beams & overhanging modern sloped roof canopy
-    addBox(bus, 0, 2.6, 0.72, 4.4, 0.1, 0.1, darkSteelMat);
-    addBox(bus, 0, 2.6, -0.68, 4.4, 0.1, 0.1, darkSteelMat);
-    addBox(bus, 0, 2.7, -0.1, 4.95, 0.1, 2.15, darkSteelMat);
-    // Blue architectural accent stripe on fascia
-    addBox(bus, 0, 2.69, -1.18, 4.95, 0.09, 0.02, mats.binBlue, false);
-    // Tempered rear & side glass windscreens
-    addBox(bus, 0, 1.38, 0.72, 4.08, 2.24, 0.03, busGlassMat, false);
-    addBox(bus, -2.1, 1.38, 0.02, 0.03, 2.24, 1.32, busGlassMat, false);
-    addBox(bus, 2.1, 1.38, 0.02, 0.03, 2.24, 1.32, busGlassMat, false);
-    // Small dark timetable / route light-box panel on east inner wall
-    addBox(bus, 1.98, 1.48, 0.02, 0.06, 0.95, 0.72, darkSteelMat, false);
-    addBox(bus, 1.94, 1.48, 0.02, 0.02, 0.85, 0.62, mats.infoScreen, false);
+    pushLocalBox(bx, by, bz, 0, 0, 2.6, 0.72, 4.4, 0.1, 0.1, darkSteelMat);
+    pushLocalBox(bx, by, bz, 0, 0, 2.6, -0.68, 4.4, 0.1, 0.1, darkSteelMat);
+    pushLocalBox(bx, by, bz, 0, 0, 2.7, -0.1, 4.95, 0.1, 2.15, darkSteelMat);
+    pushLocalBox(bx, by, bz, 0, 0, 2.69, -1.18, 4.95, 0.09, 0.02, mats.binBlue, false);
+    pushLocalBox(bx, by, bz, 0, 0, 1.38, 0.72, 4.08, 2.24, 0.03, busGlassMat, false);
+    pushLocalBox(bx, by, bz, 0, -2.1, 1.38, 0.02, 0.03, 2.24, 1.32, busGlassMat, false);
+    pushLocalBox(bx, by, bz, 0, 2.1, 1.38, 0.02, 0.03, 2.24, 1.32, busGlassMat, false);
+    pushLocalBox(bx, by, bz, 0, 1.98, 1.48, 0.02, 0.06, 0.95, 0.72, darkSteelMat, false);
+    pushLocalBox(bx, by, bz, 0, 1.94, 1.48, 0.02, 0.02, 0.85, 0.62, mats.infoScreen, false);
 
     gb.addCol(bx - 2.2, bz + 0.6, bx + 2.2, bz + 0.85, 0, 2.8);
     gb.addCol(bx - 2.2, bz - 0.75, bx - 1.98, bz + 0.75, 0, 2.8);
     gb.addCol(bx + 1.98, bz - 0.75, bx + 2.2, bz + 0.75, 0, 2.8);
-    group.add(bus);
   }
 
-  // --- 9. UTILITY POLES & OVERHEAD WIRES (HIGH QUALITY ONLY) ---
+  // --- 9. UTILITY POLES & MERGED OVERHEAD WIRES (HIGH QUALITY ONLY -> 3 DRAW CALLS TOTAL) ---
   {
     const wireGrp = new THREE.Group();
     const poleXs = [-96, -64, -32, 0, 32, 64, 96];
@@ -881,36 +950,60 @@ export function buildStreetAndYard(
     const wireMat = new THREE.LineBasicMaterial({ color: 0x262c34 });
     disposables.push(poleGeo, wireMat);
 
-    poleXs.forEach((px) => {
-      const p = new THREE.Mesh(poleGeo, curbConcreteMat);
-      p.position.set(px, 0, poleZ);
-      wireGrp.add(p);
-      // Crossbar + ceramic insulators
-      addBox(wireGrp, px, 8.65, poleZ, 0.12, 0.12, 1.4, darkSteelMat, false);
+    const poleInst = new THREE.InstancedMesh(poleGeo, curbConcreteMat, poleXs.length);
+    const crossInst = new THREE.InstancedMesh(unitBox, darkSteelMat, poleXs.length);
+    const dummy = new THREE.Object3D();
+
+    poleXs.forEach((px, idx) => {
+      dummy.position.set(px, 0, poleZ);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      poleInst.setMatrixAt(idx, dummy.matrix);
+
+      dummy.position.set(px, 8.65, poleZ);
+      dummy.scale.set(0.12, 0.12, 1.4);
+      dummy.updateMatrix();
+      crossInst.setMatrixAt(idx, dummy.matrix);
+
       gb.addCol(px - 0.18, poleZ - 0.18, px + 0.18, poleZ + 0.18, 0, 4.0);
     });
+    finalizeInst(poleInst, false, true);
+    finalizeInst(crossInst, false, true);
+    wireGrp.add(poleInst, crossInst);
 
-    // Sagging catenary power cables between consecutive poles
+    // Single merged LineSegments buffer for all sagging catenary power cables
+    const wireVerts: number[] = [];
     for (let i = 0; i < poleXs.length - 1; i++) {
       const x0 = poleXs[i];
       const x1 = poleXs[i + 1];
       for (const zOff of [-0.55, 0, 0.55]) {
-        const pts: THREE.Vector3[] = [];
-        for (let k = 0; k <= 10; k++) {
-          const t = k / 10;
-          const sag = Math.sin(t * Math.PI) * 0.55;
-          pts.push(new THREE.Vector3(x0 + (x1 - x0) * t, 8.72 - sag, poleZ + zOff));
+        for (let k = 0; k < 10; k++) {
+          const t0 = k / 10;
+          const t1 = (k + 1) / 10;
+          wireVerts.push(
+            x0 + (x1 - x0) * t0,
+            8.72 - Math.sin(t0 * Math.PI) * 0.55,
+            poleZ + zOff,
+            x0 + (x1 - x0) * t1,
+            8.72 - Math.sin(t1 * Math.PI) * 0.55,
+            poleZ + zOff,
+          );
         }
-        const g = new THREE.BufferGeometry().setFromPoints(pts);
-        disposables.push(g);
-        wireGrp.add(new THREE.Line(g, wireMat));
       }
     }
+    const wireGeo = new THREE.BufferGeometry();
+    wireGeo.setAttribute('position', new THREE.Float32BufferAttribute(wireVerts, 3));
+    wireGeo.computeBoundingBox();
+    wireGeo.computeBoundingSphere();
+    disposables.push(wireGeo);
+    wireGrp.add(new THREE.LineSegments(wireGeo, wireMat));
+
     highOnlyObjects.push(wireGrp);
     group.add(wireGrp);
   }
 
-  // --- 10. 8 PARKED BRAND-FREE VEHICLES (SEDAN, HATCHBACK, COMPACT MINIVAN, SCHOOL MINIBUS) ---
+  // --- 10. 8 PARKED BRAND-FREE VEHICLES (BATCHED VIA INSTANCED PAINT + TIRES + RIMS) ---
   {
     const wheelGeo = new THREE.CylinderGeometry(0.31, 0.31, 0.22, 14);
     wheelGeo.rotateX(Math.PI * 0.5);
@@ -920,92 +1013,75 @@ export function buildStreetAndYard(
 
     type VehicleKind = 'sedan' | 'hatchback' | 'minivan' | 'minibus';
     const vehicles: Array<{ x: number; z: number; yaw: number; kind: VehicleKind; color: number }> = [
-      // North curb (facing west -> yaw = Math.PI)
-      { x: -32.5, z: 54.05, yaw: Math.PI, kind: 'sedan', color: 0xeef2f6 },      // Pearl white sedan
-      { x: -21.0, z: 54.05, yaw: Math.PI, kind: 'hatchback', color: 0xa6b0bc },  // Metallic silver hatchback
-      { x: 22.5, z: 54.05, yaw: Math.PI, kind: 'minivan', color: 0xf1f5f9 },     // Compact white minivan (Damas-style)
-      { x: 34.5, z: 54.05, yaw: Math.PI, kind: 'sedan', color: 0x1e2530 },       // Obsidian black sedan
-      // South curb (facing east -> yaw = 0)
-      { x: -37.0, z: 59.95, yaw: 0, kind: 'sedan', color: 0x274060 },            // Deep navy sedan
-      { x: -10.2, z: 59.95, yaw: 0, kind: 'hatchback', color: 0x646e7a },        // Graphite grey hatchback
-      { x: 21.8, z: 59.95, yaw: 0, kind: 'minibus', color: 0xf4c430 },           // School minibus (yellow-cream, logo-free!)
-      { x: 35.5, z: 59.95, yaw: 0, kind: 'sedan', color: 0xd8dee6 },             // Cool silver sedan
+      { x: -32.5, z: 54.05, yaw: Math.PI, kind: 'sedan', color: 0xeef2f6 },
+      { x: -21.0, z: 54.05, yaw: Math.PI, kind: 'hatchback', color: 0xa6b0bc },
+      { x: 22.5, z: 54.05, yaw: Math.PI, kind: 'minivan', color: 0xf1f5f9 },
+      { x: 34.5, z: 54.05, yaw: Math.PI, kind: 'sedan', color: 0x1e2530 },
+      { x: -37.0, z: 59.95, yaw: 0, kind: 'sedan', color: 0x274060 },
+      { x: -10.2, z: 59.95, yaw: 0, kind: 'hatchback', color: 0x646e7a },
+      { x: 21.8, z: 59.95, yaw: 0, kind: 'minibus', color: 0xf4c430 },
+      { x: 35.5, z: 59.95, yaw: 0, kind: 'sedan', color: 0xd8dee6 },
     ];
 
+    const tireInst = new THREE.InstancedMesh(wheelGeo, tireMat, vehicles.length * 4);
+    const rimInst = new THREE.InstancedMesh(rimGeo, rimMat, vehicles.length * 4);
+    const dummy = new THREE.Object3D();
+    let wi = 0;
+
     vehicles.forEach(({ x, z, yaw, kind, color }) => {
-      const car = new THREE.Group();
-      car.position.set(x, 0.06, z);
-      car.rotation.y = yaw;
-
-      const paintMat = new THREE.MeshPhysicalMaterial({
-        color,
-        roughness: 0.22,
-        metalness: kind === 'minibus' ? 0.25 : 0.45,
-        clearcoat: 0.85,
-        clearcoatRoughness: 0.14,
-      });
-      disposables.push(paintMat);
-
+      const cy = 0.06;
       let L = 4.35;
       let W = 1.78;
 
       if (kind === 'sedan') {
         L = 4.45;
         W = 1.78;
-        // Lower sculpted body + bumpers
-        addBox(car, 0, 0.56, 0, L, 0.58, W, paintMat);
-        addBox(car, 0, 0.34, 0, L + 0.08, 0.18, W + 0.03, darkSteelMat);
-        // Cabin greenhouse (set back slightly for classic 3-box sedan profile)
-        addBox(car, -0.16, 1.08, 0, 2.18, 0.52, W - 0.16, paintMat);
-        // Dark reflective windshield, rear glass, and side windows
-        addBox(car, 0.96, 1.05, 0, 0.16, 0.44, W - 0.24, glassTintMat, false);
-        addBox(car, -1.26, 1.05, 0, 0.14, 0.42, W - 0.26, glassTintMat, false);
-        addBox(car, -0.16, 1.07, 0, 1.88, 0.38, W - 0.13, glassTintMat, false);
+        pushLocalBox(x, cy, z, yaw, 0, 0.56, 0, L, 0.58, W, carPaintMat, true, color);
+        pushLocalBox(x, cy, z, yaw, 0, 0.34, 0, L + 0.08, 0.18, W + 0.03, darkSteelMat);
+        pushLocalBox(x, cy, z, yaw, -0.16, 1.08, 0, 2.18, 0.52, W - 0.16, carPaintMat, true, color);
+        pushLocalBox(x, cy, z, yaw, 0.96, 1.05, 0, 0.16, 0.44, W - 0.24, glassTintMat, false);
+        pushLocalBox(x, cy, z, yaw, -1.26, 1.05, 0, 0.14, 0.42, W - 0.26, glassTintMat, false);
+        pushLocalBox(x, cy, z, yaw, -0.16, 1.07, 0, 1.88, 0.38, W - 0.13, glassTintMat, false);
       } else if (kind === 'hatchback') {
         L = 3.92;
         W = 1.72;
-        addBox(car, 0, 0.56, 0, L, 0.58, W, paintMat);
-        addBox(car, 0, 0.34, 0, L + 0.08, 0.18, W + 0.03, darkSteelMat);
-        addBox(car, -0.35, 1.09, 0, 2.45, 0.54, W - 0.15, paintMat);
-        addBox(car, 0.9, 1.06, 0, 0.14, 0.44, W - 0.22, glassTintMat, false);
-        addBox(car, -1.59, 1.06, 0, 0.08, 0.42, W - 0.24, glassTintMat, false);
-        addBox(car, -0.35, 1.08, 0, 2.15, 0.38, W - 0.12, glassTintMat, false);
+        pushLocalBox(x, cy, z, yaw, 0, 0.56, 0, L, 0.58, W, carPaintMat, true, color);
+        pushLocalBox(x, cy, z, yaw, 0, 0.34, 0, L + 0.08, 0.18, W + 0.03, darkSteelMat);
+        pushLocalBox(x, cy, z, yaw, -0.35, 1.09, 0, 2.45, 0.54, W - 0.15, carPaintMat, true, color);
+        pushLocalBox(x, cy, z, yaw, 0.9, 1.06, 0, 0.14, 0.44, W - 0.22, glassTintMat, false);
+        pushLocalBox(x, cy, z, yaw, -1.59, 1.06, 0, 0.08, 0.42, W - 0.24, glassTintMat, false);
+        pushLocalBox(x, cy, z, yaw, -0.35, 1.08, 0, 2.15, 0.38, W - 0.12, glassTintMat, false);
       } else if (kind === 'minivan') {
-        // Authentic compact boxy Uzbekistan micro-van (tall narrow silhouette, flat front nose)
         L = 3.55;
         W = 1.54;
-        addBox(car, 0, 0.62, 0, L, 0.72, W, paintMat);
-        addBox(car, 0, 0.32, 0, L + 0.06, 0.16, W + 0.03, darkSteelMat);
-        addBox(car, -0.08, 1.32, 0, L - 0.24, 0.72, W - 0.08, paintMat);
-        addBox(car, 1.58, 1.28, 0, 0.12, 0.54, W - 0.16, glassTintMat, false);
-        addBox(car, -1.7, 1.28, 0, 0.08, 0.52, W - 0.18, glassTintMat, false);
-        addBox(car, -0.1, 1.3, 0, L - 0.62, 0.48, W - 0.05, glassTintMat, false);
+        pushLocalBox(x, cy, z, yaw, 0, 0.62, 0, L, 0.72, W, carPaintMat, true, color);
+        pushLocalBox(x, cy, z, yaw, 0, 0.32, 0, L + 0.06, 0.16, W + 0.03, darkSteelMat);
+        pushLocalBox(x, cy, z, yaw, -0.08, 1.32, 0, L - 0.24, 0.72, W - 0.08, carPaintMat, true, color);
+        pushLocalBox(x, cy, z, yaw, 1.58, 1.28, 0, 0.12, 0.54, W - 0.16, glassTintMat, false);
+        pushLocalBox(x, cy, z, yaw, -1.7, 1.28, 0, 0.08, 0.52, W - 0.18, glassTintMat, false);
+        pushLocalBox(x, cy, z, yaw, -0.1, 1.3, 0, L - 0.62, 0.48, W - 0.05, glassTintMat, false);
       } else {
-        // School minibus (longer, higher roof, white roof cap + dark passenger windows)
         L = 5.55;
         W = 1.96;
-        addBox(car, 0, 0.74, 0, L, 0.92, W, paintMat);
-        addBox(car, 0, 0.34, 0, L + 0.1, 0.18, W + 0.04, darkSteelMat);
-        addBox(car, -0.18, 1.56, 0, L - 0.52, 0.76, W - 0.08, paintMat);
-        addBox(car, -0.18, 1.98, 0, L - 0.7, 0.12, W - 0.16, mats.white);
-        addBox(car, 2.34, 1.5, 0, 0.14, 0.58, W - 0.2, glassTintMat, false);
-        addBox(car, -0.25, 1.54, 0, L - 1.1, 0.52, W - 0.05, glassTintMat, false);
-        // Reflective safety stripe along sides
-        addBox(car, 0, 0.88, 0, L - 0.2, 0.1, W + 0.02, darkSteelMat, false);
+        pushLocalBox(x, cy, z, yaw, 0, 0.74, 0, L, 0.92, W, carPaintMat, true, color);
+        pushLocalBox(x, cy, z, yaw, 0, 0.34, 0, L + 0.1, 0.18, W + 0.04, darkSteelMat);
+        pushLocalBox(x, cy, z, yaw, -0.18, 1.56, 0, L - 0.52, 0.76, W - 0.08, carPaintMat, true, color);
+        pushLocalBox(x, cy, z, yaw, -0.18, 1.98, 0, L - 0.7, 0.12, W - 0.16, mats.white);
+        pushLocalBox(x, cy, z, yaw, 2.34, 1.5, 0, 0.14, 0.58, W - 0.2, glassTintMat, false);
+        pushLocalBox(x, cy, z, yaw, -0.25, 1.54, 0, L - 1.1, 0.52, W - 0.05, glassTintMat, false);
+        pushLocalBox(x, cy, z, yaw, 0, 0.88, 0, L - 0.2, 0.1, W + 0.02, darkSteelMat, false);
       }
 
-      // Headlights (+X front) & Taillights (-X rear)
       const hlZ = W * 0.34;
       for (const side of [-1, 1]) {
-        addBox(car, L * 0.5 + 0.01, 0.62, side * hlZ, 0.04, 0.16, 0.28, headLightMat, false);
-        addBox(car, -L * 0.5 - 0.01, 0.66, side * hlZ, 0.04, 0.16, 0.3, tailLightMat, false);
-        // Side mirrors
-        addBox(car, L * 0.18, 1.0, side * (W * 0.5 + 0.09), 0.14, 0.09, 0.16, darkSteelMat, false);
+        pushLocalBox(x, cy, z, yaw, L * 0.5 + 0.01, 0.62, side * hlZ, 0.04, 0.16, 0.28, headLightMat, false);
+        pushLocalBox(x, cy, z, yaw, -L * 0.5 - 0.01, 0.66, side * hlZ, 0.04, 0.16, 0.3, tailLightMat, false);
+        pushLocalBox(x, cy, z, yaw, L * 0.18, 1.0, side * (W * 0.5 + 0.09), 0.14, 0.09, 0.16, darkSteelMat, false);
       }
-      // Front radiator grille
-      addBox(car, L * 0.5 + 0.01, 0.54, 0, 0.03, 0.2, W * 0.44, darkSteelMat, false);
+      pushLocalBox(x, cy, z, yaw, L * 0.5 + 0.01, 0.54, 0, 0.03, 0.2, W * 0.44, darkSteelMat, false);
 
-      // 4 rubber tires + silver alloy rims
+      const cos = Math.cos(yaw);
+      const sin = Math.sin(yaw);
       const wheelX = L * 0.32;
       const wheelZ = W * 0.48;
       [
@@ -1013,20 +1089,24 @@ export function buildStreetAndYard(
         [-wheelX, wheelZ],
         [wheelX, -wheelZ],
         [wheelX, wheelZ],
-      ].forEach(([wx, wz]) => {
-        const w = new THREE.Mesh(wheelGeo, tireMat);
-        w.position.set(wx, 0.31, wz);
-        w.castShadow = true;
-        car.add(w);
-        const r = new THREE.Mesh(rimGeo, rimMat);
-        r.position.set(wx, 0.31, wz);
-        car.add(r);
+      ].forEach(([lx, lz]) => {
+        const wx = x + lx * cos + lz * sin;
+        const wz = z - lx * sin + lz * cos;
+        dummy.position.set(wx, cy + 0.31, wz);
+        dummy.rotation.set(0, yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        tireInst.setMatrixAt(wi, dummy.matrix);
+        rimInst.setMatrixAt(wi, dummy.matrix);
+        wi++;
       });
 
-      // Solid collision box matching vehicle footprint
       gb.addCol(x - L * 0.52, z - W * 0.54, x + L * 0.52, z + W * 0.54, 0, kind === 'minibus' ? 2.1 : 1.6);
-      group.add(car);
     });
+
+    finalizeInst(tireInst, true, true);
+    finalizeInst(rimInst, false, true);
+    group.add(tireInst, rimInst);
   }
 
   // --- 11. ORNAMENTAL SIDEWALK & COURTYARD SHRUBS (BUTALAR, InstancedMesh) ---
@@ -1036,13 +1116,10 @@ export function buildStreetAndYard(
     disposables.push(bushGeo, bushMat);
 
     const bushCoords: Array<[number, number, number]> = [
-      // Flanking guardhouse & main gate fence
       [6.1, 49.4, 0.95], [9.8, 49.2, 1.05], [11.2, 49.3, 0.9],
       [-6.5, 49.3, 1.0], [-8.2, 49.3, 0.95], [-10.0, 49.3, 1.05],
-      // Flanking courtyard flowerbed corners
       [-13.4, 15.2, 0.9], [-28.8, 15.2, 1.0], [13.4, 15.2, 0.9], [28.8, 15.2, 1.0],
       [-13.4, 23.2, 0.95], [13.4, 23.2, 0.95],
-      // South sidewalk verge beside bus stop & crosswalk
       [-23.5, 63.4, 1.1], [-16.8, 63.5, 0.95], [8.5, 63.4, 1.0], [14.5, 63.4, 1.05],
       [-32, 50.6, 1.05], [-44, 50.6, 0.95], [26, 50.6, 1.0], [42, 50.6, 1.1],
     ];
@@ -1069,15 +1146,11 @@ export function buildStreetAndYard(
         bi++;
       });
     });
-    bushInst.instanceMatrix.needsUpdate = true;
-    if (bushInst.instanceColor) bushInst.instanceColor.needsUpdate = true;
-    bushInst.castShadow = true;
-    bushInst.receiveShadow = true;
-    bushInst.frustumCulled = false;
+    finalizeInst(bushInst, true, true);
     group.add(bushInst);
   }
 
-  // --- 12. DISTANT NEIGHBORHOOD HORIZON BUILDINGS (UZOQ FON: 86..148m, BLENDS INTO FOG) ---
+  // --- 12. DISTANT NEIGHBORHOOD HORIZON BUILDINGS (BATCHED VIA pushBox -> 5 DRAW CALLS) ---
   {
     const facCreamTex = createDistantFacadeTexture('#e6dfd2', '#cbbba6', 4);
     const facSandTex = createDistantFacadeTexture('#dfd2be', '#b89e82', 2);
@@ -1089,9 +1162,7 @@ export function buildStreetAndYard(
     const roofFlatMat = new THREE.MeshStandardMaterial({ color: 0x5c636c, roughness: 0.85, metalness: 0.08 });
     disposables.push(facCreamTex, facSandTex, facGreyTex, facCreamMat, facSandMat, facGreyMat, roofTileMat, roofFlatMat);
 
-    // [cx, cz, w, h, d, styleIdx]
     const horizonSpecs: Array<[number, number, number, number, number, number]> = [
-      // South across the street (z = 78..126)
       [-86, 84, 22, 13.5, 13, 0],
       [-52, 82, 26, 15.5, 13, 2],
       [-24, 96, 18, 7.2, 12, 1],
@@ -1101,16 +1172,13 @@ export function buildStreetAndYard(
       [-72, 122, 28, 16.0, 14, 2],
       [12, 126, 24, 14.0, 14, 0],
       [76, 124, 26, 15.5, 14, 2],
-      // West neighborhood (x = -126..-98)
       [-112, 24, 15, 7.2, 20, 1],
       [-114, -18, 16, 13.5, 24, 0],
       [-118, -66, 16, 15.0, 26, 2],
       [-110, -108, 18, 7.5, 18, 1],
-      // East neighborhood (x = 122..144)
       [130, 26, 16, 13.5, 24, 0],
       [132, -24, 15, 7.4, 20, 1],
       [136, -78, 16, 15.0, 26, 2],
-      // Far North horizon behind stadium (z = -152..-142)
       [-56, -152, 26, 14.0, 14, 0],
       [-8, -154, 24, 7.8, 14, 1],
       [48, -154, 28, 15.5, 14, 2],
@@ -1119,12 +1187,27 @@ export function buildStreetAndYard(
 
     const facMats = [facCreamMat, facSandMat, facGreyMat];
     horizonSpecs.forEach(([cx, cz, w, h, d, st]) => {
-      const bMat = facMats[st];
-      addBox(group, cx, h * 0.5, cz, w, h, d, bMat, false);
-      // Simple pitched or parapet roof cap
-      addBox(group, cx, h + 0.35, cz, w + 0.5, 0.7, d + 0.5, st === 1 ? roofTileMat : roofFlatMat, false);
+      pushBox(cx, h * 0.5, cz, w, h, d, facMats[st], false);
+      pushBox(cx, h + 0.35, cz, w + 0.5, 0.7, d + 0.5, st === 1 ? roofTileMat : roofFlatMat, false);
     });
   }
+
+  // Flush all batched boxes into per-material InstancedMeshes (~18 draw calls instead of ~280!)
+  boxBuckets.forEach((entry) => {
+    const count = entry.matrices.length;
+    if (count === 0) return;
+    const inst = new THREE.InstancedMesh(unitBox, entry.mat, count);
+    for (let i = 0; i < count; i++) {
+      batchMat4.copy(entry.matrices[i]);
+      inst.setMatrixAt(i, batchMat4);
+      if (entry.colored) {
+        batchColor.setHex(entry.colors[i]);
+        inst.setColorAt(i, batchColor);
+      }
+    }
+    finalizeInst(inst, entry.cast, true);
+    group.add(inst);
+  });
 
   // --- 13. Traffic Light Cycle State & Quality Toggle ---
   let tlCycle = 0;

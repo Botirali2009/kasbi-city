@@ -1,10 +1,23 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import type { GeometryBuilder } from '../engine/geometryBuilder';
+import type {
+  GeometryBuilder,
+  LiveClockSpec,
+  SmartBoardSpec,
+  TeacherStationSpec,
+} from '../engine/geometryBuilder';
 import type { QualityPreset } from '../types/scene';
+import {
+  buildRoomChunkRecord,
+  classifyRoomBucket,
+  finalizeInstancedMesh,
+  type RoomBucketInfo,
+  type RoomCullChunk,
+} from './roomPartition';
 
 export interface TeacherBoardsHandle {
   group: THREE.Group;
+  cullChunks?: RoomCullChunk[];
   update: () => void;
   setQuality: (quality: QualityPreset) => void;
   dispose: () => void;
@@ -422,214 +435,317 @@ export function buildTeacherAndBoards(
 
   const dummy = new THREE.Object3D();
   const color = new THREE.Color();
+  const cullChunks: RoomCullChunk[] = [];
 
-  // --- 1. Instanced Teacher Workstations ---
-  const teachers = gb.teacherStations;
-  if (teachers.length > 0) {
-    const topGeo = createTeacherTopGeo();
-    const bodyGeo = createTeacherBodyGeo();
-    const hwGeo = createTeacherHardwareGeo();
-    const laptopBodyGeo = createTeacherLaptopBodyGeo();
-    const laptopScreenGeo = createTeacherLaptopScreenGeo();
-    const paperGeo = createTeacherPapersGeo();
-    const chairFrameGeo = createTeacherSwivelFrameGeo();
-    const chairCushGeo = createTeacherSwivelCushionGeo();
-    disposables.push(topGeo, bodyGeo, hwGeo, laptopBodyGeo, laptopScreenGeo, paperGeo, chairFrameGeo, chairCushGeo);
-
-    const topInst = new THREE.InstancedMesh(topGeo, mats.desk, teachers.length);
-    const bodyInst = new THREE.InstancedMesh(bodyGeo, bodyMat, teachers.length);
-    const hwInst = new THREE.InstancedMesh(hwGeo, darkMetalMat, teachers.length);
-    const lapBodyInst = new THREE.InstancedMesh(laptopBodyGeo, laptopBodyMat, teachers.length);
-    const lapScrInst = new THREE.InstancedMesh(laptopScreenGeo, laptopScreenMat, teachers.length);
-    const paperInst = new THREE.InstancedMesh(paperGeo, paperMat, teachers.length);
-    const cfInst = new THREE.InstancedMesh(chairFrameGeo, darkMetalMat, teachers.length);
-    const ccInst = new THREE.InstancedMesh(chairCushGeo, cushionMat, teachers.length);
-
-    topInst.castShadow = true;
-    topInst.receiveShadow = true;
-    bodyInst.castShadow = true;
-    bodyInst.receiveShadow = true;
-    lapBodyInst.castShadow = true;
-    ccInst.castShadow = true;
-
-    for (let i = 0; i < teachers.length; i++) {
-      const t = teachers[i];
-      dummy.position.set(t.x, t.y, t.z);
-      dummy.rotation.set(0, t.yaw, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      topInst.setMatrixAt(i, dummy.matrix);
-      bodyInst.setMatrixAt(i, dummy.matrix);
-      hwInst.setMatrixAt(i, dummy.matrix);
-      lapBodyInst.setMatrixAt(i, dummy.matrix);
-      lapScrInst.setMatrixAt(i, dummy.matrix);
-      paperInst.setMatrixAt(i, dummy.matrix);
-
-      // Position executive swivel chair neatly behind the teacher desk (-X in local coords)
-      const cos = Math.cos(t.yaw);
-      const sin = Math.sin(t.yaw);
-      const cx = t.x - 0.64 * cos;
-      const cz = t.z + 0.64 * sin;
-      dummy.position.set(cx, t.y, cz);
-      dummy.rotation.set(0, t.yaw + ((t.seed % 5) - 2) * 0.05, 0);
-      dummy.updateMatrix();
-      cfInst.setMatrixAt(i, dummy.matrix);
-      ccInst.setMatrixAt(i, dummy.matrix);
+  interface TeacherRoomBucket {
+    info: RoomBucketInfo;
+    teachers: TeacherStationSpec[];
+    boards: SmartBoardSpec[];
+    clocks: LiveClockSpec[];
+  }
+  const buckets = new Map<string, TeacherRoomBucket>();
+  const getBucket = (x: number, y: number, z: number): TeacherRoomBucket => {
+    const info = classifyRoomBucket(gb.rooms, x, y, z);
+    let b = buckets.get(info.id);
+    if (!b) {
+      b = { info, teachers: [], boards: [], clocks: [] };
+      buckets.set(info.id, b);
     }
+    return b;
+  };
 
-    [topInst, bodyInst, hwInst, lapBodyInst, lapScrInst, paperInst, cfInst, ccInst].forEach((m) => {
-      m.instanceMatrix.needsUpdate = true;
-      m.frustumCulled = false;
-    });
-    detailMeshes.push(paperInst);
-    group.add(topInst, bodyInst, hwInst, lapBodyInst, lapScrInst, paperInst, cfInst, ccInst);
+  for (let i = 0; i < gb.teacherStations.length; i++) {
+    const t = gb.teacherStations[i];
+    getBucket(t.x, t.y, t.z).teachers.push(t);
+  }
+  for (let i = 0; i < gb.smartBoards.length; i++) {
+    const sb = gb.smartBoards[i];
+    getBucket(sb.x, sb.y, sb.z).boards.push(sb);
+  }
+  for (let i = 0; i < gb.liveClocks.length; i++) {
+    const cl = gb.liveClocks[i];
+    getBucket(cl.x, cl.y, cl.z).clocks.push(cl);
   }
 
-  // --- 2. Interactive Smartboard Wall Hardware (Frame, Top Camera, Flanking Speakers, Marker Tray + Markers) ---
-  const boards = gb.smartBoards;
-  if (boards.length > 0) {
-    const frameGeo = new THREE.BoxGeometry(1, 1, 0.055);
-    const camGeo = new THREE.BoxGeometry(0.19, 0.045, 0.055);
-    const spkGeo = new THREE.BoxGeometry(0.085, 0.34, 0.075);
-    const trayGeo = new THREE.BoxGeometry(1, 0.032, 0.085);
-    const penGeo = new THREE.CylinderGeometry(0.0085, 0.0085, 0.135, 8);
+  // Shared geometries across all per-room batches (zero geometry duplication!)
+  let topGeo: THREE.BufferGeometry | null = null;
+  let bodyGeo: THREE.BufferGeometry | null = null;
+  let hwGeo: THREE.BufferGeometry | null = null;
+  let laptopBodyGeo: THREE.BufferGeometry | null = null;
+  let laptopScreenGeo: THREE.BufferGeometry | null = null;
+  let paperGeo: THREE.BufferGeometry | null = null;
+  let chairFrameGeo: THREE.BufferGeometry | null = null;
+  let chairCushGeo: THREE.BufferGeometry | null = null;
+  if (gb.teacherStations.length > 0) {
+    topGeo = createTeacherTopGeo();
+    bodyGeo = createTeacherBodyGeo();
+    hwGeo = createTeacherHardwareGeo();
+    laptopBodyGeo = createTeacherLaptopBodyGeo();
+    laptopScreenGeo = createTeacherLaptopScreenGeo();
+    paperGeo = createTeacherPapersGeo();
+    chairFrameGeo = createTeacherSwivelFrameGeo();
+    chairCushGeo = createTeacherSwivelCushionGeo();
+    disposables.push(topGeo, bodyGeo, hwGeo, laptopBodyGeo, laptopScreenGeo, paperGeo, chairFrameGeo, chairCushGeo);
+  }
+
+  let frameGeo: THREE.BufferGeometry | null = null;
+  let camGeo: THREE.BufferGeometry | null = null;
+  let spkGeo: THREE.BufferGeometry | null = null;
+  let trayGeo: THREE.BufferGeometry | null = null;
+  let penGeo: THREE.BufferGeometry | null = null;
+  if (gb.smartBoards.length > 0) {
+    frameGeo = new THREE.BoxGeometry(1, 1, 0.055);
+    camGeo = new THREE.BoxGeometry(0.19, 0.045, 0.055);
+    spkGeo = new THREE.BoxGeometry(0.085, 0.34, 0.075);
+    trayGeo = new THREE.BoxGeometry(1, 0.032, 0.085);
+    penGeo = new THREE.CylinderGeometry(0.0085, 0.0085, 0.135, 8);
     penGeo.rotateZ(Math.PI * 0.5);
     disposables.push(frameGeo, camGeo, spkGeo, trayGeo, penGeo);
-
-    const frameInst = new THREE.InstancedMesh(frameGeo, bezelMat, boards.length);
-    const camInst = new THREE.InstancedMesh(camGeo, bezelMat, boards.length);
-    const spkInst = new THREE.InstancedMesh(spkGeo, speakerMat, boards.length * 2);
-    const trayInst = new THREE.InstancedMesh(trayGeo, mats.rail, boards.length);
-    const markerInst = new THREE.InstancedMesh(penGeo, markerMat, boards.length * 3);
-
-    const markerColors = [0x111827, 0x2563eb, 0xdc2626];
-
-    for (let i = 0; i < boards.length; i++) {
-      const b = boards[i];
-      const yaw = Math.atan2(b.nx, b.nz);
-      const rx = b.nz;
-      const rz = -b.nx;
-
-      // Slim aluminum outer bezel housing
-      dummy.position.set(b.x + b.nx * 0.028, b.y, b.z + b.nz * 0.028);
-      dummy.rotation.set(0, yaw, 0);
-      dummy.scale.set(b.w + 0.08, b.h + 0.08, 1);
-      dummy.updateMatrix();
-      frameInst.setMatrixAt(i, dummy.matrix);
-
-      // Small conference webcam centered on top bezel
-      dummy.position.set(b.x + b.nx * 0.04, b.y + b.h * 0.5 + 0.062, b.z + b.nz * 0.04);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      camInst.setMatrixAt(i, dummy.matrix);
-
-      // Flanking acoustic speakers on left & right sides
-      for (let s = 0; s < 2; s++) {
-        const side = s === 0 ? -1 : 1;
-        const off = side * (b.w * 0.5 + 0.11);
-        dummy.position.set(b.x + b.nx * 0.038 + rx * off, b.y, b.z + b.nz * 0.038 + rz * off);
-        dummy.scale.set(1, 1, 1);
-        dummy.updateMatrix();
-        spkInst.setMatrixAt(i * 2 + s, dummy.matrix);
-      }
-
-      // Bottom stylus / marker tray
-      dummy.position.set(b.x + b.nx * 0.068, b.y - b.h * 0.5 - 0.05, b.z + b.nz * 0.068);
-      dummy.scale.set(b.w * 0.65, 1, 1);
-      dummy.updateMatrix();
-      trayInst.setMatrixAt(i, dummy.matrix);
-
-      // 3 colored markers resting on tray
-      for (let m = 0; m < 3; m++) {
-        const mOff = (m - 1) * 0.17;
-        dummy.position.set(b.x + b.nx * 0.075 + rx * mOff, b.y - b.h * 0.5 - 0.028, b.z + b.nz * 0.075 + rz * mOff);
-        dummy.scale.set(1, 1, 1);
-        dummy.updateMatrix();
-        markerInst.setMatrixAt(i * 3 + m, dummy.matrix);
-        color.setHex(markerColors[m]);
-        markerInst.setColorAt(i * 3 + m, color);
-      }
-    }
-
-    [frameInst, camInst, spkInst, trayInst, markerInst].forEach((m) => {
-      m.instanceMatrix.needsUpdate = true;
-      m.frustumCulled = false;
-    });
-    if (markerInst.instanceColor) markerInst.instanceColor.needsUpdate = true;
-    detailMeshes.push(camInst, spkInst, markerInst);
-    group.add(frameInst, camInst, spkInst, trayInst, markerInst);
   }
 
-  // --- 3. Real-Time Working 3D Wall Clocks ---
-  const clocks = gb.liveClocks;
-  let hourInst: THREE.InstancedMesh | null = null;
-  let minInst: THREE.InstancedMesh | null = null;
-  let secInst: THREE.InstancedMesh | null = null;
-  let lastSecond = -1;
-
-  if (clocks.length > 0) {
+  let faceMat: THREE.MeshStandardMaterial | null = null;
+  let clockBezelMat: THREE.MeshStandardMaterial | null = null;
+  let handDarkMat: THREE.MeshStandardMaterial | null = null;
+  let handRedMat: THREE.MeshStandardMaterial | null = null;
+  let rimGeo: THREE.BufferGeometry | null = null;
+  let backGeo: THREE.BufferGeometry | null = null;
+  let dialGeo: THREE.BufferGeometry | null = null;
+  let pinGeo: THREE.BufferGeometry | null = null;
+  let hourGeo: THREE.BufferGeometry | null = null;
+  let minGeo: THREE.BufferGeometry | null = null;
+  let secGeo: THREE.BufferGeometry | null = null;
+  if (gb.liveClocks.length > 0) {
     const faceTex = createClockFaceTexture();
-    const faceMat = new THREE.MeshStandardMaterial({ map: faceTex, roughness: 0.35, metalness: 0.02 });
-    const clockBezelMat = new THREE.MeshStandardMaterial({ color: 0x262c36, roughness: 0.32, metalness: 0.65 });
-    const handDarkMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.4, metalness: 0.3 });
-    const handRedMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.3, metalness: 0.2 });
+    faceMat = new THREE.MeshStandardMaterial({ map: faceTex, roughness: 0.35, metalness: 0.02 });
+    clockBezelMat = new THREE.MeshStandardMaterial({ color: 0x262c36, roughness: 0.32, metalness: 0.65 });
+    handDarkMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.4, metalness: 0.3 });
+    handRedMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.3, metalness: 0.2 });
 
-    // Unit-radius clock parts (scaled by clock.radius, local +Z faces outward along (nx, nz))
-    const rimGeo = new THREE.TorusGeometry(1.0, 0.075, 10, 28);
-    const backGeo = new THREE.CylinderGeometry(1.0, 1.0, 0.14, 24);
+    rimGeo = new THREE.TorusGeometry(1.0, 0.075, 10, 28);
+    backGeo = new THREE.CylinderGeometry(1.0, 1.0, 0.14, 24);
     backGeo.rotateX(Math.PI * 0.5);
     backGeo.translate(0, 0, -0.04);
-    const dialGeo = new THREE.CircleGeometry(0.95, 24);
+    dialGeo = new THREE.CircleGeometry(0.95, 24);
     dialGeo.translate(0, 0, 0.036);
-    const pinGeo = new THREE.CylinderGeometry(0.06, 0.06, 0.05, 10);
+    pinGeo = new THREE.CylinderGeometry(0.06, 0.06, 0.05, 10);
     pinGeo.rotateX(Math.PI * 0.5);
     pinGeo.translate(0, 0, 0.055);
 
-    // Hands pivoted at (0, 0) pointing straight UP (+Y = 12 o'clock)
-    const hourGeo = new THREE.BoxGeometry(0.085, 0.54, 0.016);
+    hourGeo = new THREE.BoxGeometry(0.085, 0.54, 0.016);
     hourGeo.translate(0, 0.22, 0.048);
-    const minGeo = new THREE.BoxGeometry(0.056, 0.78, 0.014);
+    minGeo = new THREE.BoxGeometry(0.056, 0.78, 0.014);
     minGeo.translate(0, 0.33, 0.058);
-    const secGeo = new THREE.BoxGeometry(0.026, 0.88, 0.01);
+    secGeo = new THREE.BoxGeometry(0.026, 0.88, 0.01);
     secGeo.translate(0, 0.34, 0.068);
 
-    disposables.push(faceTex, faceMat, clockBezelMat, handDarkMat, handRedMat, rimGeo, backGeo, dialGeo, pinGeo, hourGeo, minGeo, secGeo);
-
-    const rimInst = new THREE.InstancedMesh(rimGeo, clockBezelMat, clocks.length);
-    const backInst = new THREE.InstancedMesh(backGeo, clockBezelMat, clocks.length);
-    const dialInst = new THREE.InstancedMesh(dialGeo, faceMat, clocks.length);
-    const pinInst = new THREE.InstancedMesh(pinGeo, handDarkMat, clocks.length);
-    hourInst = new THREE.InstancedMesh(hourGeo, handDarkMat, clocks.length);
-    minInst = new THREE.InstancedMesh(minGeo, handDarkMat, clocks.length);
-    secInst = new THREE.InstancedMesh(secGeo, handRedMat, clocks.length);
-
-    for (let i = 0; i < clocks.length; i++) {
-      const c = clocks[i];
-      const yaw = Math.atan2(c.nx, c.nz);
-      dummy.position.set(c.x + c.nx * 0.022, c.y, c.z + c.nz * 0.022);
-      dummy.rotation.set(0, yaw, 0);
-      dummy.scale.setScalar(c.radius);
-      dummy.updateMatrix();
-      rimInst.setMatrixAt(i, dummy.matrix);
-      backInst.setMatrixAt(i, dummy.matrix);
-      dialInst.setMatrixAt(i, dummy.matrix);
-      pinInst.setMatrixAt(i, dummy.matrix);
-    }
-
-    [rimInst, backInst, dialInst, pinInst, hourInst, minInst, secInst].forEach((m) => {
-      m.instanceMatrix.needsUpdate = true;
-      m.frustumCulled = false;
-    });
-    group.add(rimInst, backInst, dialInst, pinInst, hourInst, minInst, secInst);
+    disposables.push(
+      faceTex,
+      faceMat,
+      clockBezelMat,
+      handDarkMat,
+      handRedMat,
+      rimGeo,
+      backGeo,
+      dialGeo,
+      pinGeo,
+      hourGeo,
+      minGeo,
+      secGeo,
+    );
   }
 
-  const updateClocks = () => {
-    if (!hourInst || !minInst || !secInst || clocks.length === 0) return;
+  interface ClockBatch {
+    roomGroup: THREE.Group;
+    clocks: LiveClockSpec[];
+    hourInst: THREE.InstancedMesh;
+    minInst: THREE.InstancedMesh;
+    secInst: THREE.InstancedMesh;
+    lastSecond: number;
+  }
+  const clockBatches: ClockBatch[] = [];
+  const markerColors = [0x111827, 0x2563eb, 0xdc2626];
+
+  buckets.forEach((bucket) => {
+    const roomGroup = new THREE.Group();
+    roomGroup.name = `teacher_${bucket.info.id}`;
+
+    // --- 1. Per-Room Teacher Workstations ---
+    const teachers = bucket.teachers;
+    if (
+      teachers.length > 0 &&
+      topGeo &&
+      bodyGeo &&
+      hwGeo &&
+      laptopBodyGeo &&
+      laptopScreenGeo &&
+      paperGeo &&
+      chairFrameGeo &&
+      chairCushGeo
+    ) {
+      const topInst = new THREE.InstancedMesh(topGeo, mats.desk, teachers.length);
+      const bodyInst = new THREE.InstancedMesh(bodyGeo, bodyMat, teachers.length);
+      const hwInst = new THREE.InstancedMesh(hwGeo, darkMetalMat, teachers.length);
+      const lapBodyInst = new THREE.InstancedMesh(laptopBodyGeo, laptopBodyMat, teachers.length);
+      const lapScrInst = new THREE.InstancedMesh(laptopScreenGeo, laptopScreenMat, teachers.length);
+      const paperInst = new THREE.InstancedMesh(paperGeo, paperMat, teachers.length);
+      const cfInst = new THREE.InstancedMesh(chairFrameGeo, darkMetalMat, teachers.length);
+      const ccInst = new THREE.InstancedMesh(chairCushGeo, cushionMat, teachers.length);
+
+      topInst.castShadow = true;
+      topInst.receiveShadow = true;
+      bodyInst.castShadow = true;
+      bodyInst.receiveShadow = true;
+      lapBodyInst.castShadow = true;
+      ccInst.castShadow = true;
+
+      for (let i = 0; i < teachers.length; i++) {
+        const t = teachers[i];
+        dummy.position.set(t.x, t.y, t.z);
+        dummy.rotation.set(0, t.yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        topInst.setMatrixAt(i, dummy.matrix);
+        bodyInst.setMatrixAt(i, dummy.matrix);
+        hwInst.setMatrixAt(i, dummy.matrix);
+        lapBodyInst.setMatrixAt(i, dummy.matrix);
+        lapScrInst.setMatrixAt(i, dummy.matrix);
+        paperInst.setMatrixAt(i, dummy.matrix);
+
+        const cos = Math.cos(t.yaw);
+        const sin = Math.sin(t.yaw);
+        const cx = t.x - 0.64 * cos;
+        const cz = t.z + 0.64 * sin;
+        dummy.position.set(cx, t.y, cz);
+        dummy.rotation.set(0, t.yaw + ((t.seed % 5) - 2) * 0.05, 0);
+        dummy.updateMatrix();
+        cfInst.setMatrixAt(i, dummy.matrix);
+        ccInst.setMatrixAt(i, dummy.matrix);
+      }
+
+      [topInst, bodyInst, hwInst, lapBodyInst, lapScrInst, paperInst, cfInst, ccInst].forEach(finalizeInstancedMesh);
+      detailMeshes.push(paperInst);
+      roomGroup.add(topInst, bodyInst, hwInst, lapBodyInst, lapScrInst, paperInst, cfInst, ccInst);
+    }
+
+    // --- 2. Per-Room Smartboard Wall Hardware ---
+    const boards = bucket.boards;
+    if (boards.length > 0 && frameGeo && camGeo && spkGeo && trayGeo && penGeo) {
+      const frameInst = new THREE.InstancedMesh(frameGeo, bezelMat, boards.length);
+      const camInst = new THREE.InstancedMesh(camGeo, bezelMat, boards.length);
+      const spkInst = new THREE.InstancedMesh(spkGeo, speakerMat, boards.length * 2);
+      const trayInst = new THREE.InstancedMesh(trayGeo, mats.rail, boards.length);
+      const markerInst = new THREE.InstancedMesh(penGeo, markerMat, boards.length * 3);
+
+      for (let i = 0; i < boards.length; i++) {
+        const b = boards[i];
+        const yaw = Math.atan2(b.nx, b.nz);
+        const rx = b.nz;
+        const rz = -b.nx;
+
+        dummy.position.set(b.x + b.nx * 0.028, b.y, b.z + b.nz * 0.028);
+        dummy.rotation.set(0, yaw, 0);
+        dummy.scale.set(b.w + 0.08, b.h + 0.08, 1);
+        dummy.updateMatrix();
+        frameInst.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(b.x + b.nx * 0.04, b.y + b.h * 0.5 + 0.062, b.z + b.nz * 0.04);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        camInst.setMatrixAt(i, dummy.matrix);
+
+        for (let s = 0; s < 2; s++) {
+          const side = s === 0 ? -1 : 1;
+          const off = side * (b.w * 0.5 + 0.11);
+          dummy.position.set(b.x + b.nx * 0.038 + rx * off, b.y, b.z + b.nz * 0.038 + rz * off);
+          dummy.scale.set(1, 1, 1);
+          dummy.updateMatrix();
+          spkInst.setMatrixAt(i * 2 + s, dummy.matrix);
+        }
+
+        dummy.position.set(b.x + b.nx * 0.068, b.y - b.h * 0.5 - 0.05, b.z + b.nz * 0.068);
+        dummy.scale.set(b.w * 0.65, 1, 1);
+        dummy.updateMatrix();
+        trayInst.setMatrixAt(i, dummy.matrix);
+
+        for (let m = 0; m < 3; m++) {
+          const mOff = (m - 1) * 0.17;
+          dummy.position.set(b.x + b.nx * 0.075 + rx * mOff, b.y - b.h * 0.5 - 0.028, b.z + b.nz * 0.075 + rz * mOff);
+          dummy.scale.set(1, 1, 1);
+          dummy.updateMatrix();
+          markerInst.setMatrixAt(i * 3 + m, dummy.matrix);
+          color.setHex(markerColors[m]);
+          markerInst.setColorAt(i * 3 + m, color);
+        }
+      }
+
+      [frameInst, camInst, spkInst, trayInst, markerInst].forEach(finalizeInstancedMesh);
+      if (markerInst.instanceColor) markerInst.instanceColor.needsUpdate = true;
+      detailMeshes.push(camInst, spkInst, markerInst);
+      roomGroup.add(frameInst, camInst, spkInst, trayInst, markerInst);
+    }
+
+    // --- 3. Per-Room Real-Time Working 3D Wall Clocks ---
+    const clocks = bucket.clocks;
+    if (
+      clocks.length > 0 &&
+      faceMat &&
+      clockBezelMat &&
+      handDarkMat &&
+      handRedMat &&
+      rimGeo &&
+      backGeo &&
+      dialGeo &&
+      pinGeo &&
+      hourGeo &&
+      minGeo &&
+      secGeo
+    ) {
+      const rimInst = new THREE.InstancedMesh(rimGeo, clockBezelMat, clocks.length);
+      const backInst = new THREE.InstancedMesh(backGeo, clockBezelMat, clocks.length);
+      const dialInst = new THREE.InstancedMesh(dialGeo, faceMat, clocks.length);
+      const pinInst = new THREE.InstancedMesh(pinGeo, handDarkMat, clocks.length);
+      const hourInst = new THREE.InstancedMesh(hourGeo, handDarkMat, clocks.length);
+      const minInst = new THREE.InstancedMesh(minGeo, handDarkMat, clocks.length);
+      const secInst = new THREE.InstancedMesh(secGeo, handRedMat, clocks.length);
+
+      for (let i = 0; i < clocks.length; i++) {
+        const c = clocks[i];
+        const yaw = Math.atan2(c.nx, c.nz);
+        dummy.position.set(c.x + c.nx * 0.022, c.y, c.z + c.nz * 0.022);
+        dummy.rotation.set(0, yaw, 0);
+        dummy.scale.setScalar(c.radius);
+        dummy.updateMatrix();
+        rimInst.setMatrixAt(i, dummy.matrix);
+        backInst.setMatrixAt(i, dummy.matrix);
+        dialInst.setMatrixAt(i, dummy.matrix);
+        pinInst.setMatrixAt(i, dummy.matrix);
+        hourInst.setMatrixAt(i, dummy.matrix);
+        minInst.setMatrixAt(i, dummy.matrix);
+        secInst.setMatrixAt(i, dummy.matrix);
+      }
+
+      [rimInst, backInst, dialInst, pinInst, hourInst, minInst, secInst].forEach(finalizeInstancedMesh);
+      roomGroup.add(rimInst, backInst, dialInst, pinInst, hourInst, minInst, secInst);
+      clockBatches.push({
+        roomGroup,
+        clocks,
+        hourInst,
+        minInst,
+        secInst,
+        lastSecond: -1,
+      });
+    }
+
+    if (roomGroup.children.length > 0) {
+      group.add(roomGroup);
+      cullChunks.push(buildRoomChunkRecord(`tb_${bucket.info.id}`, bucket.info.floorBand, bucket.info.isOpenArea, roomGroup));
+    }
+  });
+
+  const updateClocks = (forceAll = false) => {
+    if (clockBatches.length === 0) return;
     const now = new Date();
     const s = now.getSeconds();
-    if (s === lastSecond) return;
-    lastSecond = s;
-
     const m = now.getMinutes() + s / 60;
     const h = (now.getHours() % 12) + m / 60;
 
@@ -638,30 +754,36 @@ export function buildTeacherAndBoards(
     const minAng = -(m / 60) * Math.PI * 2;
     const hourAng = -(h / 12) * Math.PI * 2;
 
-    for (let i = 0; i < clocks.length; i++) {
-      const c = clocks[i];
-      const yaw = Math.atan2(c.nx, c.nz);
-      dummy.position.set(c.x + c.nx * 0.022, c.y, c.z + c.nz * 0.022);
-      dummy.scale.setScalar(c.radius);
+    for (let b = 0; b < clockBatches.length; b++) {
+      const batch = clockBatches[b];
+      if (!forceAll && (!batch.roomGroup.visible || batch.lastSecond === s)) continue;
+      batch.lastSecond = s;
 
-      dummy.rotation.order = 'YXZ';
-      dummy.rotation.set(0, yaw, hourAng);
-      dummy.updateMatrix();
-      hourInst.setMatrixAt(i, dummy.matrix);
+      for (let i = 0; i < batch.clocks.length; i++) {
+        const c = batch.clocks[i];
+        const yaw = Math.atan2(c.nx, c.nz);
+        dummy.position.set(c.x + c.nx * 0.022, c.y, c.z + c.nz * 0.022);
+        dummy.scale.setScalar(c.radius);
 
-      dummy.rotation.set(0, yaw, minAng);
-      dummy.updateMatrix();
-      minInst.setMatrixAt(i, dummy.matrix);
+        dummy.rotation.order = 'YXZ';
+        dummy.rotation.set(0, yaw, hourAng);
+        dummy.updateMatrix();
+        batch.hourInst.setMatrixAt(i, dummy.matrix);
 
-      dummy.rotation.set(0, yaw, secAng);
-      dummy.updateMatrix();
-      secInst.setMatrixAt(i, dummy.matrix);
+        dummy.rotation.set(0, yaw, minAng);
+        dummy.updateMatrix();
+        batch.minInst.setMatrixAt(i, dummy.matrix);
+
+        dummy.rotation.set(0, yaw, secAng);
+        dummy.updateMatrix();
+        batch.secInst.setMatrixAt(i, dummy.matrix);
+      }
+      batch.hourInst.instanceMatrix.needsUpdate = true;
+      batch.minInst.instanceMatrix.needsUpdate = true;
+      batch.secInst.instanceMatrix.needsUpdate = true;
     }
-    hourInst.instanceMatrix.needsUpdate = true;
-    minInst.instanceMatrix.needsUpdate = true;
-    secInst.instanceMatrix.needsUpdate = true;
   };
-  updateClocks();
+  updateClocks(true);
 
   const applyQuality = (q: QualityPreset) => {
     const showDetails = q !== 'low';
@@ -673,7 +795,8 @@ export function buildTeacherAndBoards(
 
   return {
     group,
-    update: updateClocks,
+    cullChunks,
+    update: () => updateClocks(false),
     setQuality: applyQuality,
     dispose() {
       disposables.forEach((d) => d.dispose());

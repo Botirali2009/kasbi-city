@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { GeometryBuilder } from '../engine/geometryBuilder';
 import type { QualityPreset } from '../types/scene';
 import type { Stage2ModuleHandle } from './classroomFurniture';
+import { buildRoomChunkRecord, finalizeInstancedMesh } from './roomPartition';
 
 function seededRand(seed: number): number {
   const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
@@ -729,9 +730,7 @@ export function buildLibraryInterior(
     tmpColor.setHex(books[i].colorHex);
     booksInst.setColorAt(i, tmpColor);
   }
-  booksInst.instanceMatrix.needsUpdate = true;
-  if (booksInst.instanceColor) booksInst.instanceColor.needsUpdate = true;
-  booksInst.frustumCulled = false;
+  finalizeInstancedMesh(booksInst);
   group.add(booksInst);
 
   // --- 3. L-Shaped Librarian Desk Accessories (Scanner, Book Return Drop Box, Green Banker's Lamp) ---
@@ -835,10 +834,8 @@ export function buildLibraryInterior(
       stemInst.setMatrixAt(idx, dummy.matrix);
       shadeInst.setMatrixAt(idx, dummy.matrix);
     });
-    stemInst.instanceMatrix.needsUpdate = true;
-    shadeInst.instanceMatrix.needsUpdate = true;
-    stemInst.frustumCulled = false;
-    shadeInst.frustumCulled = false;
+    finalizeInstancedMesh(stemInst);
+    finalizeInstancedMesh(shadeInst);
     group.add(stemInst, shadeInst);
   }
 
@@ -1020,8 +1017,7 @@ export function buildLibraryInterior(
         mi++;
       }
     });
-    magInst.instanceMatrix.needsUpdate = true;
-    if (magInst.instanceColor) magInst.instanceColor.needsUpdate = true;
+    finalizeInstancedMesh(magInst);
     mGrp.add(magInst);
     group.add(mGrp);
   }
@@ -1083,8 +1079,11 @@ export function buildLibraryInterior(
   };
   setQuality(initialQuality);
 
+  const cullChunks = [buildRoomChunkRecord('library-c2', 2, false, group)];
+
   return {
     group,
+    cullChunks,
     setQuality,
     dispose: () => {
       disposables.forEach((d) => d.dispose());

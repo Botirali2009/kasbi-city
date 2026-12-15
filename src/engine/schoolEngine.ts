@@ -99,6 +99,17 @@ const CALIBRATED_POSTFX_TUNING: PostFxTuning = {
   highlightTint: [0.014, 0.008, -0.008],
 };
 
+// Lightweight bloom-only post-FX for Part 5 Low Polish (ao = 0 disables GTAOPass completely inside postFx.ts)
+const LOW_POLISH_POSTFX_TUNING: PostFxTuning = {
+  ...CALIBRATED_POSTFX_TUNING,
+  ao: 0,
+  bloom: 0.075,
+  bloomThreshold: 1.3,
+  bloomRadius: 0.24,
+  grain: 0,
+  vignette: 0.14,
+};
+
 // Version bumped from v1 -> v2 so previously auto-saved 'high' defaults reset once to 'low'.
 const SETTINGS_KEY = 'kasbi3d_settings_v2';
 
@@ -292,6 +303,12 @@ export class SchoolEngine {
   private fpsGuardActive = false;
   private fpsGuardElapsed = 0;
   private fpsGuardFrames = 0;
+  // Part 5: Low-quality adaptive polish (following 1024 sun shadow 30m + light bloom when indoor FPS > 45)
+  private lowPolishActive = false;
+  private lowPolishDenied = false;
+  private lowPolishElapsed = 0;
+  private lowPolishFrames = 0;
+  private lowShadowFrame = 0;
 
   // Constants
   private readonly PLAYER_R = 0.32;
@@ -357,8 +374,8 @@ export class SchoolEngine {
     this.renderer.domElement.style.touchAction = 'none';
     this.container.appendChild(this.renderer.domElement);
 
-    // Near plane 0.05 prevents clipping close-up 3D drinking cups & monitor bezels
-    this.camera = new THREE.PerspectiveCamera(this.BASE_FOV, width / height, 0.05, 1400);
+    // Near plane 0.05 prevents clipping close-up 3D drinking cups & monitor bezels; far matches fogFar (Low 320, Med 440, High 560)
+    this.camera = new THREE.PerspectiveCamera(this.BASE_FOV, width / height, 0.05, q.fogFar);
     this.camera.rotation.order = 'YXZ';
   }
 
@@ -393,6 +410,7 @@ export class SchoolEngine {
     this.sunLight.shadow.normalBias = 0.025;
     this.sunLight.shadow.radius = 2.5;
     this.scene.add(this.sunLight);
+    this.scene.add(this.sunLight.target);
 
     const fillLight = new THREE.DirectionalLight(0xcfe2ff, 0.22);
     fillLight.position.set(-55, 45, -60);
@@ -419,8 +437,8 @@ export class SchoolEngine {
     const maxAniso = Math.min(this.renderer.capabilities.getMaxAnisotropy(), q.anisotropy);
     this.matLib = createMaterialLibrary(maxAniso, this.isSoftwareGl, this.settings.quality);
 
-    // Fallback procedural sky dome (automatically hidden once real CC0 daylight HDRI loads)
-    const skyGeo = new THREE.SphereGeometry(900, 32, 16);
+    // Fallback procedural sky dome (scaled inside camera.far so Low far=320 never clips the sky!)
+    const skyGeo = new THREE.SphereGeometry(260, 28, 14);
     const skyMat = new THREE.MeshBasicMaterial({
       map: this.matLib.textures.sets.sky.map,
       side: THREE.BackSide,
@@ -428,6 +446,7 @@ export class SchoolEngine {
       depthWrite: false,
     });
     this.skyMesh = new THREE.Mesh(skyGeo, skyMat);
+    this.skyMesh.scale.setScalar((q.fogFar * 0.88) / 260);
     this.skyMesh.renderOrder = -1;
     this.scene.add(this.skyMesh);
     this.extraDisposables.push(skyGeo, skyMat);
@@ -503,9 +522,19 @@ export class SchoolEngine {
       streetYard: this.streetYard.group,
     };
 
-    // Stage 6+: Precompute exact frustum bounds, register chunk/group culling boxes & shadow policy
+    // Stage 6+: Precompute exact frustum bounds, register static/room/tree chunks & shadow policy
+    const allRoomChunks = [
+      ...(classroomFurn.cullChunks ?? []),
+      ...(this.teacherBoards.cullChunks ?? []),
+      ...(computerLabs.cullChunks ?? []),
+      ...(corridorFurn.cullChunks ?? []),
+      ...(restrooms.cullChunks ?? []),
+      ...(library.cullChunks ?? []),
+    ];
     this.optimizer.optimizeSceneBounds(this.scene, this.skyMesh);
     this.optimizer.registerStaticChunks(this.staticMeshes);
+    this.optimizer.registerRoomChunks(allRoomChunks);
+    this.optimizer.registerTreeCells(extras.treeCells);
     this.optimizer.registerCullingGroups(this.zoneTargets);
     this.optimizer.applyShadowPolicy(this.scene, this.settings.quality);
 
@@ -758,24 +787,108 @@ export class SchoolEngine {
     }
   }
 
-  /** (Re)creates the post-processing chain for the current quality preset. */
+  /** (Re)creates the post-processing chain for the current quality preset (or lightweight bloom-only on Low Polish). */
   private rebuildPostFx(): void {
     if (this.postFx) {
-      this.postFxTuning = this.postFx.getTuning();
+      if (!this.lowPolishActive) {
+        this.postFxTuning = this.postFx.getTuning();
+      }
       this.postFx.dispose();
       this.postFx = null;
     }
+    if (this.isSoftwareGl || !this.renderer.capabilities.isWebGL2) return;
+    const width = Math.max(1, this.container.clientWidth || window.innerWidth);
+    const height = Math.max(1, this.container.clientHeight || window.innerHeight);
+
+    if (this.settings.quality === 'low' && this.lowPolishActive) {
+      try {
+        // Light bloom only (ao: 0 turns off GTAOPass completely without touching postFx.ts)
+        this.postFx = new PostFx(this.renderer, this.scene, this.camera, 'medium', width, height, LOW_POLISH_POSTFX_TUNING);
+      } catch {
+        this.postFx = null;
+      }
+      return;
+    }
+
     const level = QUALITY_CONFIG[this.settings.quality].postFx;
-    if (!level || this.isSoftwareGl || !this.renderer.capabilities.isWebGL2) return;
+    if (!level) return;
     try {
-      const width = Math.max(1, this.container.clientWidth || window.innerWidth);
-      const height = Math.max(1, this.container.clientHeight || window.innerHeight);
       this.postFx = new PostFx(this.renderer, this.scene, this.camera, level, width, height, this.postFxTuning);
       this.applyMediumHalfResGtao(level, width, height);
     } catch (err) {
       console.warn('PostFx disabled:', err);
       this.postFx = null;
     }
+  }
+
+  /** Part 5: Enables 1024x1024 30m following sun shadow (every 2nd frame) + light bloom on Low when indoor FPS > 45. */
+  private enableLowPolish(): void {
+    if (this.lowPolishActive || this.settings.quality !== 'low' || this.isSoftwareGl) return;
+    this.lowPolishActive = true;
+    this.lowShadowFrame = 0;
+
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.sunLight.castShadow = true;
+    this.sunLight.shadow.mapSize.set(1024, 1024);
+    this.sunLight.shadow.map?.dispose();
+    this.sunLight.shadow.map = null;
+    this.sunLight.shadow.camera.left = -15;
+    this.sunLight.shadow.camera.right = 15;
+    this.sunLight.shadow.camera.top = 15;
+    this.sunLight.shadow.camera.bottom = -15;
+    this.sunLight.shadow.camera.near = 10;
+    this.sunLight.shadow.camera.far = 220;
+    this.sunLight.shadow.camera.updateProjectionMatrix();
+
+    this.optimizer.applyShadowPolicy(this.scene, 'low', true);
+    this.updateLowFollowingSun(true);
+    this.rebuildPostFx();
+  }
+
+  private disableLowPolish(denyForSession: boolean): void {
+    if (denyForSession) this.lowPolishDenied = true;
+    if (!this.lowPolishActive) return;
+    this.lowPolishActive = false;
+
+    this.renderer.shadowMap.autoUpdate = true;
+    this.sunLight.target.position.set(0, 0, 0);
+    this.sunLight.target.updateMatrixWorld();
+    this.sunLight.position.set(70, 96, 41);
+    this.sunLight.shadow.camera.left = -82;
+    this.sunLight.shadow.camera.right = 82;
+    this.sunLight.shadow.camera.top = 78;
+    this.sunLight.shadow.camera.bottom = -78;
+    this.sunLight.shadow.camera.near = 10;
+    this.sunLight.shadow.camera.far = 280;
+    this.sunLight.shadow.camera.updateProjectionMatrix();
+
+    if (this.settings.quality === 'low') {
+      this.renderer.shadowMap.enabled = false;
+      this.sunLight.castShadow = false;
+      if (this.sunLight.shadow.map) {
+        this.sunLight.shadow.map.dispose();
+        this.sunLight.shadow.map = null;
+      }
+      this.optimizer.applyShadowPolicy(this.scene, 'low', false);
+    }
+    this.rebuildPostFx();
+  }
+
+  /** Snaps the 30m Low-Polish sun shadow frustum around the player and updates every 2nd frame. */
+  private updateLowFollowingSun(force = false): void {
+    if (!this.lowPolishActive) return;
+    this.lowShadowFrame = (this.lowShadowFrame + 1) & 1;
+    if (!force && this.lowShadowFrame !== 0) return;
+
+    const texel = 30 / 1024;
+    const sx = Math.round(this.pos.x / texel) * texel;
+    const sy = Math.round(this.pos.y / texel) * texel;
+    const sz = Math.round(this.pos.z / texel) * texel;
+    this.sunLight.target.position.set(sx, sy, sz);
+    this.sunLight.target.updateMatrixWorld();
+    this.sunLight.position.set(sx + 70, sy + 96, sz + 41);
+    this.renderer.shadowMap.needsUpdate = true;
   }
 
   private bindEvents(): void {
@@ -931,11 +1044,17 @@ export class SchoolEngine {
 
   private applyQuality(preset: QualityPreset): void {
     const q = QUALITY_CONFIG[preset];
+    this.disableLowPolish(false);
+    this.lowPolishDenied = false;
+    this.lowPolishElapsed = 0;
+    this.lowPolishFrames = 0;
+
     this.optimizer.resetRenderScale();
     const maxPR = this.isSoftwareGl ? 1 : q.pixelRatioMax;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPR));
 
     const shadowsOn = !this.isSoftwareGl && q.shadows;
+    this.renderer.shadowMap.autoUpdate = true;
     this.renderer.shadowMap.enabled = shadowsOn;
     this.sunLight.castShadow = shadowsOn;
     if (!shadowsOn && this.sunLight.shadow.map) {
@@ -958,6 +1077,9 @@ export class SchoolEngine {
     this.stage2Modules.forEach((m) => m.setQuality(preset));
     this.optimizer.applyShadowPolicy(this.scene, preset);
     this.fog.far = q.fogFar;
+    this.camera.far = q.fogFar;
+    this.camera.updateProjectionMatrix();
+    this.skyMesh.scale.setScalar((q.fogFar * 0.88) / 260);
     this.interiorLights.forEach((pl, idx) => {
       pl.visible = idx < q.interiorLightCount;
     });
@@ -1903,7 +2025,7 @@ export class SchoolEngine {
         this.updateFlags(this.elapsed);
       }
 
-      // Stage 6+: Real camera-frustum + floor-band + zone & interactable culling before draw pass
+      // Stage 6+: Real camera-frustum + floor-band + per-room LOD + 30m tree grid & interactable culling before draw pass
       this.optimizer.updateFrameCulling(
         this.camera,
         this.pos.x,
@@ -1913,10 +2035,42 @@ export class SchoolEngine {
         this.settings.quality,
         this.zoneTargets,
         this.interactables,
+        dt,
+        this.rooms,
+        this.lowPolishActive,
       );
+
+      if (this.lowPolishActive) {
+        this.updateLowFollowingSun(false);
+      }
 
       if (this.postFx) this.postFx.render(dt);
       else this.renderer.render(this.scene, this.camera);
+
+      // Part 5: On Low, if indoor FPS stays > 45, enable 30m following 1024 sun shadow (every 2 frames) + light bloom
+      if (
+        this.settings.quality === 'low' &&
+        this.started &&
+        !this.isPreloading &&
+        !this.isSoftwareGl &&
+        !this.paused &&
+        !document.hidden &&
+        rawDt < 0.5 &&
+        this.isPlayerIndoors()
+      ) {
+        this.lowPolishElapsed += rawDt;
+        this.lowPolishFrames += 1;
+        if (this.lowPolishElapsed >= 2.5) {
+          const avgFps = this.lowPolishFrames / this.lowPolishElapsed;
+          this.lowPolishElapsed = 0;
+          this.lowPolishFrames = 0;
+          if (!this.lowPolishActive && !this.lowPolishDenied && avgFps > 45) {
+            this.enableLowPolish();
+          } else if (this.lowPolishActive && avgFps < 42) {
+            this.disableLowPolish(true);
+          }
+        }
+      }
 
       // Stage 6: Dynamic resolution scaling (drops 10% if 3s avg < 28 FPS, restores > 55 FPS)
       const nextScale = this.optimizer.sampleFrame(

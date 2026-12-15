@@ -3,6 +3,13 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { GeometryBuilder } from '../engine/geometryBuilder';
 import type { QualityPreset } from '../types/scene';
 import type { Stage2ModuleHandle } from './classroomFurniture';
+import {
+  buildRoomChunkRecord,
+  classifyRoomBucket,
+  finalizeInstancedMesh,
+  type RoomBucketInfo,
+  type RoomCullChunk,
+} from './roomPartition';
 
 function normalizeGeo(g: THREE.BufferGeometry): THREE.BufferGeometry {
   const nonIdx = g.index ? g.toNonIndexed() : g.clone();
@@ -327,278 +334,330 @@ export function buildCorridorFurniture(
 
   const dummy = new THREE.Object3D();
   const color = new THREE.Color();
+  const cullChunks: RoomCullChunk[] = [];
 
-  // --- 1. Metal 2-Tier Student Lockers (30cm wide, ~1 in 20 doors slightly ajar) ---
-  const lockers = gb.lockerUnits;
-  if (lockers.length > 0) {
-    const bodyGeo = createLockerBodyGeo();
-    const doorGeo = createLockerDoorGeo();
-    const hwGeo = createLockerDoorHardwareGeo();
-    const badgeGeo = new THREE.BoxGeometry(0.058, 0.028, 0.005);
-    badgeGeo.translate(0.136, 0.63, 0.02);
-    disposables.push(bodyGeo, doorGeo, hwGeo, badgeGeo);
+  // Shared geometries across per-zone corridor chunks
+  const lockerBodyGeo = createLockerBodyGeo();
+  const lockerDoorGeo = createLockerDoorGeo();
+  const lockerHwGeo = createLockerDoorHardwareGeo();
+  const badgeGeo = new THREE.BoxGeometry(0.058, 0.028, 0.005);
+  badgeGeo.translate(0.136, 0.63, 0.02);
 
-    const bodyInst = new THREE.InstancedMesh(bodyGeo, lockerBodyMat, lockers.length);
-    const doorInst = new THREE.InstancedMesh(doorGeo, lockerDoorMat, lockers.length * 2);
-    const hwInst = new THREE.InstancedMesh(hwGeo, lockerHwMat, lockers.length * 2);
-    const badgeInst = new THREE.InstancedMesh(badgeGeo, badgeMat, lockers.length * 2);
+  const railGeo = new THREE.BoxGeometry(1, 0.11, 0.028);
+  const hookGeo = new THREE.CylinderGeometry(0.008, 0.006, 0.068, 7);
+  hookGeo.rotateX(Math.PI * 0.42);
+  const slatGeo = new THREE.BoxGeometry(1, 0.036, 0.34);
+  const shelfGeo = new THREE.BoxGeometry(1, 0.018, 0.28);
+  const legGeo = new THREE.BoxGeometry(0.036, 0.42, 0.3);
 
-    bodyInst.castShadow = true;
-    bodyInst.receiveShadow = true;
-    doorInst.receiveShadow = true;
+  const binBodyGeo = createSortingBinBodyGeo();
+  const binLidGeo = new THREE.BoxGeometry(0.265, 0.05, 0.32);
+  const binSlotGeo = new THREE.BoxGeometry(0.18, 0.015, 0.11);
 
-    for (let i = 0; i < lockers.length; i++) {
-      const l = lockers[i];
-      const baseYaw = l.faceDirZ < 0 ? Math.PI : 0;
-      const cos = Math.cos(baseYaw);
-      const sin = Math.sin(baseYaw);
+  const fireCabGeo = createFireCabinetFrameGeo();
+  const firePartsGeo = createFireExtinguisherPartsGeo();
+  const fireGlassGeo = new THREE.PlaneGeometry(0.29, 0.61);
+  const evacGeo = new THREE.PlaneGeometry(0.32, 0.16);
 
-      dummy.position.set(l.x, l.y, l.z);
-      dummy.rotation.set(0, baseYaw, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      bodyInst.setMatrixAt(i, dummy.matrix);
+  const cctvHouseGeo = createCctvHousingGeo();
+  const cctvDomeGeo = createCctvDomeGeo();
 
-      // Hinge corner of local locker front-left: local (-0.136, yTier, 0.355)
-      const tiers: Array<[number, number]> = [
-        [0.095, l.lowerAjarRad],
-        [0.985, l.upperAjarRad],
-      ];
-      for (let t = 0; t < 2; t++) {
-        const [tierY, ajar] = tiers[t];
-        const lx = -0.136;
-        const lz = 0.354;
-        const wx = l.x + lx * cos + lz * sin;
-        const wz = l.z - lx * sin + lz * cos;
+  disposables.push(
+    lockerBodyGeo,
+    lockerDoorGeo,
+    lockerHwGeo,
+    badgeGeo,
+    railGeo,
+    hookGeo,
+    slatGeo,
+    shelfGeo,
+    legGeo,
+    binBodyGeo,
+    binLidGeo,
+    binSlotGeo,
+    fireCabGeo,
+    firePartsGeo,
+    fireGlassGeo,
+    evacGeo,
+    cctvHouseGeo,
+    cctvDomeGeo,
+  );
 
-        dummy.position.set(wx, l.y + tierY, wz);
-        // Negative local Y rotation swings the right edge outward into +Z corridor!
-        dummy.rotation.set(0, baseYaw - ajar, 0);
-        dummy.scale.set(1, 1, 1);
-        dummy.updateMatrix();
-
-        const dIdx = i * 2 + t;
-        doorInst.setMatrixAt(dIdx, dummy.matrix);
-        hwInst.setMatrixAt(dIdx, dummy.matrix);
-        badgeInst.setMatrixAt(dIdx, dummy.matrix);
-
-        color.setHex(l.doorHex);
-        doorInst.setColorAt(dIdx, color);
-        color.setHex(l.badgeHex);
-        badgeInst.setColorAt(dIdx, color);
-      }
+  type CorridorBucket = {
+    info: RoomBucketInfo;
+    lockers: typeof gb.lockerUnits;
+    racks: typeof gb.corridorCoatRacks;
+    bins: typeof gb.corridorBins;
+    fires: typeof gb.fireCabinets;
+    cctvs: typeof gb.cctvPositions;
+  };
+  const buckets = new Map<string, CorridorBucket>();
+  const getBucket = (x: number, y: number, z: number): CorridorBucket => {
+    const info = classifyRoomBucket(gb.rooms, x, y, z);
+    let b = buckets.get(info.id);
+    if (!b) {
+      b = { info, lockers: [], racks: [], bins: [], fires: [], cctvs: [] };
+      buckets.set(info.id, b);
     }
+    return b;
+  };
 
-    [bodyInst, doorInst, hwInst, badgeInst].forEach((m) => {
-      m.instanceMatrix.needsUpdate = true;
-      m.frustumCulled = false;
-    });
-    if (doorInst.instanceColor) doorInst.instanceColor.needsUpdate = true;
-    if (badgeInst.instanceColor) badgeInst.instanceColor.needsUpdate = true;
-    detailMeshes.push(hwInst, badgeInst);
-    group.add(bodyInst, doorInst, hwInst, badgeInst);
+  for (let i = 0; i < gb.lockerUnits.length; i++) {
+    const l = gb.lockerUnits[i];
+    getBucket(l.x, l.y, l.z).lockers.push(l);
+  }
+  for (let i = 0; i < gb.corridorCoatRacks.length; i++) {
+    const r = gb.corridorCoatRacks[i];
+    getBucket((r.x0 + r.x1) * 0.5, r.y, r.wallZ).racks.push(r);
+  }
+  for (let i = 0; i < gb.corridorBins.length; i++) {
+    const b = gb.corridorBins[i];
+    getBucket(b.x, b.y, b.z).bins.push(b);
+  }
+  for (let i = 0; i < gb.fireCabinets.length; i++) {
+    const f = gb.fireCabinets[i];
+    getBucket(f.x, f.y, f.z).fires.push(f);
+  }
+  for (let i = 0; i < gb.cctvPositions.length; i++) {
+    const c = gb.cctvPositions[i];
+    getBucket(c.x, Math.max(0.75, c.y - 3.1), c.z).cctvs.push(c);
   }
 
-  // --- 2. Wall Coat Hook Strips (kiyim ilgich) & Shoe Benches (oyoq kiyim skameykasi) ---
-  const racks = gb.corridorCoatRacks;
-  if (racks.length > 0) {
-    const railGeo = new THREE.BoxGeometry(1, 0.11, 0.028);
-    const hookGeo = new THREE.CylinderGeometry(0.008, 0.006, 0.068, 7);
-    hookGeo.rotateX(Math.PI * 0.42);
-    const slatGeo = new THREE.BoxGeometry(1, 0.036, 0.34);
-    const shelfGeo = new THREE.BoxGeometry(1, 0.018, 0.28);
-    const legGeo = new THREE.BoxGeometry(0.036, 0.42, 0.3);
-    disposables.push(railGeo, hookGeo, slatGeo, shelfGeo, legGeo);
+  const lidColors = [0x2563eb, 0x16a34a, 0xeab308];
 
-    const railInst = new THREE.InstancedMesh(railGeo, mats.benchWood, racks.length);
-    const slatInst = new THREE.InstancedMesh(slatGeo, mats.benchWood, racks.length);
-    const shelfInst = new THREE.InstancedMesh(shelfGeo, mats.rail, racks.length);
-    const legInst = new THREE.InstancedMesh(legGeo, lockerHwMat, racks.length * 2);
+  buckets.forEach((bucket) => {
+    const zoneGroup = new THREE.Group();
+    zoneGroup.name = `corridor-${bucket.info.id}`;
 
-    const hookPositions: Array<{ x: number; y: number; z: number; yaw: number }> = [];
+    // 1. Lockers
+    if (bucket.lockers.length > 0) {
+      const lockers = bucket.lockers;
+      const bodyInst = new THREE.InstancedMesh(lockerBodyGeo, lockerBodyMat, lockers.length);
+      const doorInst = new THREE.InstancedMesh(lockerDoorGeo, lockerDoorMat, lockers.length * 2);
+      const hwInst = new THREE.InstancedMesh(lockerHwGeo, lockerHwMat, lockers.length * 2);
+      const badgeInst = new THREE.InstancedMesh(badgeGeo, badgeMat, lockers.length * 2);
 
-    for (let i = 0; i < racks.length; i++) {
-      const r = racks[i];
-      const len = Math.max(0.8, r.x1 - r.x0);
-      const xm = (r.x0 + r.x1) * 0.5;
-      const yaw = r.faceDirZ < 0 ? Math.PI : 0;
+      bodyInst.castShadow = true;
+      bodyInst.receiveShadow = true;
+      doorInst.receiveShadow = true;
 
-      // Wall wooden coat-hook rail at y + 1.52m
-      dummy.position.set(xm, r.y + 1.52, r.wallZ + r.faceDirZ * 0.02);
-      dummy.rotation.set(0, yaw, 0);
-      dummy.scale.set(len, 1, 1);
-      dummy.updateMatrix();
-      railInst.setMatrixAt(i, dummy.matrix);
+      for (let i = 0; i < lockers.length; i++) {
+        const l = lockers[i];
+        const baseYaw = l.faceDirZ < 0 ? Math.PI : 0;
+        const cos = Math.cos(baseYaw);
+        const sin = Math.sin(baseYaw);
 
-      // Shoe bench seat slat at y + 0.44m + lower metal shoe rack shelf at y + 0.15m
-      dummy.position.set(xm, r.y + 0.44, r.wallZ + r.faceDirZ * 0.22);
-      dummy.scale.set(len, 1, 1);
-      dummy.updateMatrix();
-      slatInst.setMatrixAt(i, dummy.matrix);
-
-      dummy.position.set(xm, r.y + 0.15, r.wallZ + r.faceDirZ * 0.22);
-      dummy.scale.set(len - 0.14, 1, 1);
-      dummy.updateMatrix();
-      shelfInst.setMatrixAt(i, dummy.matrix);
-
-      // Left & right metal legs
-      [r.x0 + 0.1, r.x1 - 0.1].forEach((lx, k) => {
-        dummy.position.set(lx, r.y + 0.21, r.wallZ + r.faceDirZ * 0.22);
+        dummy.position.set(l.x, l.y, l.z);
+        dummy.rotation.set(0, baseYaw, 0);
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
-        legInst.setMatrixAt(i * 2 + k, dummy.matrix);
+        bodyInst.setMatrixAt(i, dummy.matrix);
+
+        const tiers: Array<[number, number]> = [
+          [0.095, l.lowerAjarRad],
+          [0.985, l.upperAjarRad],
+        ];
+        for (let t = 0; t < 2; t++) {
+          const [tierY, ajar] = tiers[t];
+          const lx = -0.136;
+          const lz = 0.354;
+          const wx = l.x + lx * cos + lz * sin;
+          const wz = l.z - lx * sin + lz * cos;
+
+          dummy.position.set(wx, l.y + tierY, wz);
+          dummy.rotation.set(0, baseYaw - ajar, 0);
+          dummy.scale.set(1, 1, 1);
+          dummy.updateMatrix();
+
+          const dIdx = i * 2 + t;
+          doorInst.setMatrixAt(dIdx, dummy.matrix);
+          hwInst.setMatrixAt(dIdx, dummy.matrix);
+          badgeInst.setMatrixAt(dIdx, dummy.matrix);
+
+          color.setHex(l.doorHex);
+          doorInst.setColorAt(dIdx, color);
+          color.setHex(l.badgeHex);
+          badgeInst.setColorAt(dIdx, color);
+        }
+      }
+
+      [bodyInst, doorInst, hwInst, badgeInst].forEach((m) => {
+        finalizeInstancedMesh(m);
+        zoneGroup.add(m);
       });
-
-      // Individual metal coat hooks spaced every ~22cm along the rail
-      const hCount = Math.max(3, Math.floor(len / 0.22));
-      for (let h = 0; h < hCount; h++) {
-        const hx = r.x0 + ((h + 0.5) / hCount) * len;
-        hookPositions.push({ x: hx, y: r.y + 1.51, z: r.wallZ + r.faceDirZ * 0.056, yaw });
-      }
+      detailMeshes.push(hwInst, badgeInst);
     }
 
-    const hookInst = new THREE.InstancedMesh(hookGeo, mats.rail, Math.max(1, hookPositions.length));
-    for (let h = 0; h < hookPositions.length; h++) {
-      const hp = hookPositions[h];
-      dummy.position.set(hp.x, hp.y, hp.z);
-      dummy.rotation.set(0, hp.yaw, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      hookInst.setMatrixAt(h, dummy.matrix);
-    }
+    // 2. Coat Hook Strips & Shoe Benches
+    if (bucket.racks.length > 0) {
+      const racks = bucket.racks;
+      const railInst = new THREE.InstancedMesh(railGeo, mats.benchWood, racks.length);
+      const slatInst = new THREE.InstancedMesh(slatGeo, mats.benchWood, racks.length);
+      const shelfInst = new THREE.InstancedMesh(shelfGeo, mats.rail, racks.length);
+      const legInst = new THREE.InstancedMesh(legGeo, lockerHwMat, racks.length * 2);
 
-    [railInst, slatInst, shelfInst, legInst, hookInst].forEach((m) => {
-      m.instanceMatrix.needsUpdate = true;
-      m.frustumCulled = false;
-      group.add(m);
-    });
-    detailMeshes.push(hookInst);
-  }
+      const hookPositions: Array<{ x: number; y: number; z: number; yaw: number }> = [];
+      for (let i = 0; i < racks.length; i++) {
+        const r = racks[i];
+        const len = Math.max(0.8, r.x1 - r.x0);
+        const xm = (r.x0 + r.x1) * 0.5;
+        const yaw = r.faceDirZ < 0 ? Math.PI : 0;
 
-  // --- 3. 3-Compartment Color-Coded Sorting Trash Bins ---
-  const bins = gb.corridorBins;
-  if (bins.length > 0) {
-    const bodyGeo = createSortingBinBodyGeo();
-    const lidGeo = new THREE.BoxGeometry(0.265, 0.05, 0.32);
-    const slotGeo = new THREE.BoxGeometry(0.18, 0.015, 0.11);
-    disposables.push(bodyGeo, lidGeo, slotGeo);
-
-    const bodyInst = new THREE.InstancedMesh(bodyGeo, binBodyMat, bins.length);
-    const lidInst = new THREE.InstancedMesh(lidGeo, binLidMat, bins.length * 3);
-    const slotInst = new THREE.InstancedMesh(slotGeo, lockerHwMat, bins.length * 3);
-
-    const lidColors = [0x2563eb, 0x16a34a, 0xeab308]; // Blue (Paper), Green (Glass/Organic), Yellow (Plastic)
-
-    for (let i = 0; i < bins.length; i++) {
-      const b = bins[i];
-      const yaw = b.faceDirZ < 0 ? Math.PI : 0;
-      const cos = Math.cos(yaw);
-      const sin = Math.sin(yaw);
-
-      dummy.position.set(b.x, b.y, b.z);
-      dummy.rotation.set(0, yaw, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      bodyInst.setMatrixAt(i, dummy.matrix);
-
-      for (let c = 0; c < 3; c++) {
-        const lx = (c - 1) * 0.28;
-        const lz = 0.17;
-        const wx = b.x + lx * cos + lz * sin;
-        const wz = b.z - lx * sin + lz * cos;
-
-        const idx = i * 3 + c;
-        dummy.position.set(wx, b.y + 0.685, wz);
+        dummy.position.set(xm, r.y + 1.52, r.wallZ + r.faceDirZ * 0.02);
         dummy.rotation.set(0, yaw, 0);
+        dummy.scale.set(len, 1, 1);
         dummy.updateMatrix();
-        lidInst.setMatrixAt(idx, dummy.matrix);
-        color.setHex(lidColors[c]);
-        lidInst.setColorAt(idx, color);
+        railInst.setMatrixAt(i, dummy.matrix);
 
-        dummy.position.set(wx, b.y + 0.712, wz);
+        dummy.position.set(xm, r.y + 0.44, r.wallZ + r.faceDirZ * 0.22);
+        dummy.scale.set(len, 1, 1);
         dummy.updateMatrix();
-        slotInst.setMatrixAt(idx, dummy.matrix);
+        slatInst.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(xm, r.y + 0.15, r.wallZ + r.faceDirZ * 0.22);
+        dummy.scale.set(len - 0.14, 1, 1);
+        dummy.updateMatrix();
+        shelfInst.setMatrixAt(i, dummy.matrix);
+
+        [r.x0 + 0.1, r.x1 - 0.1].forEach((lx, k) => {
+          dummy.position.set(lx, r.y + 0.21, r.wallZ + r.faceDirZ * 0.22);
+          dummy.scale.set(1, 1, 1);
+          dummy.updateMatrix();
+          legInst.setMatrixAt(i * 2 + k, dummy.matrix);
+        });
+
+        const hCount = Math.max(3, Math.floor(len / 0.22));
+        for (let h = 0; h < hCount; h++) {
+          const hx = r.x0 + ((h + 0.5) / hCount) * len;
+          hookPositions.push({ x: hx, y: r.y + 1.51, z: r.wallZ + r.faceDirZ * 0.056, yaw });
+        }
       }
+
+      const hookInst = new THREE.InstancedMesh(hookGeo, mats.rail, Math.max(1, hookPositions.length));
+      for (let h = 0; h < hookPositions.length; h++) {
+        const hp = hookPositions[h];
+        dummy.position.set(hp.x, hp.y, hp.z);
+        dummy.rotation.set(0, hp.yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        hookInst.setMatrixAt(h, dummy.matrix);
+      }
+
+      [railInst, slatInst, shelfInst, legInst, hookInst].forEach((m) => {
+        finalizeInstancedMesh(m);
+        zoneGroup.add(m);
+      });
+      detailMeshes.push(hookInst);
     }
 
-    [bodyInst, lidInst, slotInst].forEach((m) => {
-      m.instanceMatrix.needsUpdate = true;
-      m.frustumCulled = false;
-      group.add(m);
-    });
-    if (lidInst.instanceColor) lidInst.instanceColor.needsUpdate = true;
-  }
+    // 3. Sorting Bins
+    if (bucket.bins.length > 0) {
+      const bins = bucket.bins;
+      const bodyInst = new THREE.InstancedMesh(binBodyGeo, binBodyMat, bins.length);
+      const lidInst = new THREE.InstancedMesh(binLidGeo, binLidMat, bins.length * 3);
+      const slotInst = new THREE.InstancedMesh(binSlotGeo, lockerHwMat, bins.length * 3);
 
-  // --- 4. Red Glass-Front Fire Extinguisher Cabinets + Green Running-Person Evacuation Signs ---
-  const fires = gb.fireCabinets;
-  if (fires.length > 0) {
-    const cabGeo = createFireCabinetFrameGeo();
-    const partsGeo = createFireExtinguisherPartsGeo();
-    const glassGeo = new THREE.PlaneGeometry(0.29, 0.61);
-    const evacGeo = new THREE.PlaneGeometry(0.32, 0.16);
-    disposables.push(cabGeo, partsGeo, glassGeo, evacGeo);
+      for (let i = 0; i < bins.length; i++) {
+        const b = bins[i];
+        const yaw = b.faceDirZ < 0 ? Math.PI : 0;
+        const cos = Math.cos(yaw);
+        const sin = Math.sin(yaw);
 
-    const cabInst = new THREE.InstancedMesh(cabGeo, mats.fireRed, fires.length);
-    const partsInst = new THREE.InstancedMesh(partsGeo, lockerHwMat, fires.length);
-    const glassInst = new THREE.InstancedMesh(glassGeo, fireGlassMat, fires.length);
-    const evacInst = new THREE.InstancedMesh(evacGeo, evacMat, fires.length);
-    glassInst.renderOrder = 4;
+        dummy.position.set(b.x, b.y, b.z);
+        dummy.rotation.set(0, yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        bodyInst.setMatrixAt(i, dummy.matrix);
 
-    for (let i = 0; i < fires.length; i++) {
-      const f = fires[i];
-      const yaw = f.faceDirZ < 0 ? Math.PI : 0;
+        for (let c = 0; c < 3; c++) {
+          const lx = (c - 1) * 0.28;
+          const lz = 0.17;
+          const wx = b.x + lx * cos + lz * sin;
+          const wz = b.z - lx * sin + lz * cos;
+          const idx = i * 3 + c;
 
-      dummy.position.set(f.x, f.y, f.z);
-      dummy.rotation.set(0, yaw, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      cabInst.setMatrixAt(i, dummy.matrix);
-      partsInst.setMatrixAt(i, dummy.matrix);
+          dummy.position.set(wx, b.y + 0.685, wz);
+          dummy.rotation.set(0, yaw, 0);
+          dummy.updateMatrix();
+          lidInst.setMatrixAt(idx, dummy.matrix);
+          color.setHex(lidColors[c]);
+          lidInst.setColorAt(idx, color);
 
-      dummy.position.set(f.x, f.y + 1.1, f.z + f.faceDirZ * 0.23);
-      dummy.updateMatrix();
-      glassInst.setMatrixAt(i, dummy.matrix);
+          dummy.position.set(wx, b.y + 0.712, wz);
+          dummy.updateMatrix();
+          slotInst.setMatrixAt(idx, dummy.matrix);
+        }
+      }
 
-      // Green running-person evacuation icon plaque cleanly mounted above cabinet
-      dummy.position.set(f.x, f.y + 1.66, f.z + f.faceDirZ * 0.018);
-      dummy.updateMatrix();
-      evacInst.setMatrixAt(i, dummy.matrix);
+      [bodyInst, lidInst, slotInst].forEach((m) => {
+        finalizeInstancedMesh(m);
+        zoneGroup.add(m);
+      });
     }
 
-    [cabInst, partsInst, glassInst, evacInst].forEach((m) => {
-      m.instanceMatrix.needsUpdate = true;
-      m.frustumCulled = false;
-      group.add(m);
-    });
-    detailMeshes.push(glassInst);
-  }
+    // 4. Fire Extinguisher Cabinets + Evacuation Signs
+    if (bucket.fires.length > 0) {
+      const fires = bucket.fires;
+      const cabInst = new THREE.InstancedMesh(fireCabGeo, mats.fireRed, fires.length);
+      const partsInst = new THREE.InstancedMesh(firePartsGeo, lockerHwMat, fires.length);
+      const glassInst = new THREE.InstancedMesh(fireGlassGeo, fireGlassMat, fires.length);
+      const evacInst = new THREE.InstancedMesh(evacGeo, evacMat, fires.length);
+      glassInst.renderOrder = 4;
 
-  // --- 5. Sculpted Ceiling Corner CCTV Dome Cameras ---
-  const cctvs = gb.cctvPositions;
-  if (cctvs.length > 0) {
-    const houseGeo = createCctvHousingGeo();
-    const domeGeo = createCctvDomeGeo();
-    disposables.push(houseGeo, domeGeo);
+      for (let i = 0; i < fires.length; i++) {
+        const f = fires[i];
+        const yaw = f.faceDirZ < 0 ? Math.PI : 0;
 
-    const houseInst = new THREE.InstancedMesh(houseGeo, cctvWhiteMat, cctvs.length);
-    const domeInst = new THREE.InstancedMesh(domeGeo, mats.cctvDark, cctvs.length);
+        dummy.position.set(f.x, f.y, f.z);
+        dummy.rotation.set(0, yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        cabInst.setMatrixAt(i, dummy.matrix);
+        partsInst.setMatrixAt(i, dummy.matrix);
 
-    for (let i = 0; i < cctvs.length; i++) {
-      const c = cctvs[i];
-      dummy.position.set(c.x, c.y, c.z);
-      dummy.rotation.set(0, c.yaw, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      houseInst.setMatrixAt(i, dummy.matrix);
-      domeInst.setMatrixAt(i, dummy.matrix);
+        dummy.position.set(f.x, f.y + 1.1, f.z + f.faceDirZ * 0.23);
+        dummy.updateMatrix();
+        glassInst.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(f.x, f.y + 1.66, f.z + f.faceDirZ * 0.018);
+        dummy.updateMatrix();
+        evacInst.setMatrixAt(i, dummy.matrix);
+      }
+
+      [cabInst, partsInst, glassInst, evacInst].forEach((m) => {
+        finalizeInstancedMesh(m);
+        zoneGroup.add(m);
+      });
+      detailMeshes.push(glassInst);
     }
 
-    [houseInst, domeInst].forEach((m) => {
-      m.instanceMatrix.needsUpdate = true;
-      m.frustumCulled = false;
-      group.add(m);
-    });
-  }
+    // 5. Ceiling CCTV Dome Cameras
+    if (bucket.cctvs.length > 0) {
+      const cctvs = bucket.cctvs;
+      const houseInst = new THREE.InstancedMesh(cctvHouseGeo, cctvWhiteMat, cctvs.length);
+      const domeInst = new THREE.InstancedMesh(cctvDomeGeo, mats.cctvDark, cctvs.length);
+
+      for (let i = 0; i < cctvs.length; i++) {
+        const c = cctvs[i];
+        dummy.position.set(c.x, c.y, c.z);
+        dummy.rotation.set(0, c.yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        houseInst.setMatrixAt(i, dummy.matrix);
+        domeInst.setMatrixAt(i, dummy.matrix);
+      }
+
+      [houseInst, domeInst].forEach((m) => {
+        finalizeInstancedMesh(m);
+        zoneGroup.add(m);
+      });
+    }
+
+    group.add(zoneGroup);
+    cullChunks.push(
+      buildRoomChunkRecord(bucket.info.id, bucket.info.floorBand, bucket.info.isOpenArea, zoneGroup),
+    );
+  });
 
   const applyQuality = (q: QualityPreset) => {
     const showDetails = q !== 'low';
@@ -610,6 +669,7 @@ export function buildCorridorFurniture(
 
   return {
     group,
+    cullChunks,
     setQuality: applyQuality,
     dispose() {
       disposables.forEach((d) => d.dispose());

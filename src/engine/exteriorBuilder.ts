@@ -10,8 +10,14 @@ export interface AnimatedFlag {
   phase: number;
 }
 
+export interface TreeCellRecord {
+  group: THREE.Group;
+  box: THREE.Box3;
+}
+
 export interface ExteriorExtras {
   flags: AnimatedFlag[];
+  treeCells: TreeCellRecord[];
   updateWind: (elapsed: number, quality: QualityPreset) => void;
   disposables: Array<{ dispose: () => void }>;
 }
@@ -495,6 +501,7 @@ export function buildExteriorDynamic(
 ): ExteriorExtras {
   const disposables: Array<{ dispose: () => void }> = [];
   const flags: AnimatedFlag[] = [];
+  const treeCells: TreeCellRecord[] = [];
   const rnd = createRng(20261119);
 
   // --- 1. Iconic Round White Canopy + 4 Tall White Columns + Royal Blue Signage ---
@@ -698,7 +705,7 @@ export function buildExteriorDynamic(
     });
   }
 
-  // --- 4. Organic Multi-Species Architectural Trees (Chinor, Terak, Archa) with alphaTest Foliage & Wind Sway ---
+  // --- 4. Organic Multi-Species Architectural Trees (Chinor, Terak, Archa) with Alpha-Card Crowns, Wind Sway & 30x30m Grid ---
   const windUniforms = {
     uWindTime: { value: 0 },
     uWindAmp: { value: 0 },
@@ -719,54 +726,290 @@ export function buildExteriorDynamic(
           #else
             float phaseW = 0.0;
           #endif
-          float swayAmt = uWindAmp * max(0.0, transformed.y + 0.45);
+          float swayAmt = uWindAmp * max(0.0, transformed.y + 0.15);
           transformed.x += sin(uWindTime * 1.65 + phaseW + transformed.z * 1.4) * swayAmt;
           transformed.z += cos(uWindTime * 1.25 + phaseW * 1.3 + transformed.x * 1.2) * swayAmt * 0.65;`,
         );
     };
   };
 
-  // Crisp procedural leaf-cluster alpha cutout texture (alphaTest = 0.45, NOT transparent: true -> zero sorting artifacts!)
+  // High-detail procedural botanical leaf-cluster / evergreen-bough alpha cutout texture (512x512, transparent background)
   const createFoliageLeafTexture = (isPine: boolean): THREE.CanvasTexture => {
+    const size = 512;
     const c = document.createElement('canvas');
-    c.width = 256;
-    c.height = 256;
+    c.width = size;
+    c.height = size;
     const g = c.getContext('2d')!;
-    g.clearRect(0, 0, 256, 256);
+    g.clearRect(0, 0, size, size);
     const prng = createRng(isPine ? 9012 : 4512);
-    // Solid organic interior core so crowns read full while outer edges have crisp leaf silhouette breakup
-    g.fillStyle = '#c8d6be';
-    g.beginPath();
-    g.arc(128, 128, 92, 0, Math.PI * 2);
-    g.fill();
-    const leafCount = isPine ? 240 : 180;
-    for (let i = 0; i < leafCount; i++) {
-      const ang = prng() * Math.PI * 2;
-      const dist = Math.sqrt(prng()) * 116;
-      const lx = 128 + Math.cos(ang) * dist;
-      const ly = 128 + Math.sin(ang) * dist;
-      const lum = Math.round(188 + prng() * 64);
-      g.fillStyle = `rgb(${lum - 8}, ${lum}, ${lum - 14})`;
-      g.save();
-      g.translate(lx, ly);
-      g.rotate(prng() * Math.PI * 2);
-      g.beginPath();
-      if (isPine) {
-        g.ellipse(0, 0, 14 + prng() * 8, 4.5 + prng() * 2.5, 0, 0, Math.PI * 2);
-      } else {
-        g.ellipse(0, 0, 15 + prng() * 10, 10 + prng() * 7, 0, 0, Math.PI * 2);
+
+    if (!isPine) {
+      // Subtle interior woody twigs peeking between leaf clusters
+      g.strokeStyle = 'rgba(72, 54, 36, 0.9)';
+      g.lineCap = 'round';
+      for (let b = 0; b < 7; b++) {
+        const ang = (b / 7) * Math.PI * 2 + (prng() - 0.5) * 0.35;
+        const rEnd = 105 + prng() * 55;
+        g.lineWidth = 4 + prng() * 3;
+        g.beginPath();
+        g.moveTo(256, 286);
+        g.quadraticCurveTo(
+          256 + Math.cos(ang + 0.25) * rEnd * 0.5,
+          266 + Math.sin(ang + 0.25) * rEnd * 0.5,
+          256 + Math.cos(ang) * rEnd,
+          256 + Math.sin(ang) * rEnd,
+        );
+        g.stroke();
       }
-      g.fill();
-      g.restore();
+
+      // 3 depth passes of multi-tone pointed ovate leaves: deep shaded core -> mid foliage -> sunlit highlights
+      const drawLeaf = (x: number, y: number, len: number, wid: number, rot: number, fill: string, vein: string) => {
+        g.save();
+        g.translate(x, y);
+        g.rotate(rot);
+        g.fillStyle = fill;
+        g.beginPath();
+        g.moveTo(-len * 0.9, 0);
+        g.quadraticCurveTo(-len * 0.1, -wid, len, 0);
+        g.quadraticCurveTo(-len * 0.1, wid, -len * 0.9, 0);
+        g.closePath();
+        g.fill();
+        g.strokeStyle = vein;
+        g.lineWidth = 1.4;
+        g.beginPath();
+        g.moveTo(-len * 0.72, 0);
+        g.lineTo(len * 0.78, 0);
+        g.stroke();
+        g.restore();
+      };
+
+      const passes = [
+        { count: 85, maxR: 158, minL: 24, maxL: 42, lMin: 150, lMax: 185 },
+        { count: 115, maxR: 204, minL: 20, maxL: 36, lMin: 182, lMax: 218 },
+        { count: 75, maxR: 212, minL: 16, maxL: 30, lMin: 215, lMax: 246 },
+      ];
+      for (const pass of passes) {
+        for (let i = 0; i < pass.count; i++) {
+          const ang = prng() * Math.PI * 2;
+          const dist = Math.pow(prng(), 0.58) * pass.maxR;
+          const lx = 256 + Math.cos(ang) * dist;
+          const ly = 256 + Math.sin(ang) * dist * 0.94;
+          const len = pass.minL + prng() * (pass.maxL - pass.minL);
+          const wid = len * (0.48 + prng() * 0.18);
+          const lum = Math.round(pass.lMin + prng() * (pass.lMax - pass.lMin));
+          const warm = Math.round((prng() - 0.35) * 14);
+          const fill = `rgb(${Math.min(255, lum - 10 + warm)}, ${Math.min(255, lum + 6)}, ${Math.max(0, lum - 24)})`;
+          const vein = `rgba(${Math.max(0, lum - 36)}, ${Math.max(0, lum - 20)}, ${Math.max(0, lum - 46)}, 0.45)`;
+          const rot = ang + (prng() - 0.5) * 1.1;
+          drawLeaf(lx, ly, len, wid, rot, fill, vein);
+        }
+      }
+    } else {
+      // Conifer (Archa) tapered triangular pine bough silhouette with feathery needle sprays
+      g.strokeStyle = 'rgba(68, 48, 30, 0.92)';
+      g.lineWidth = 8;
+      g.beginPath();
+      g.moveTo(256, 486);
+      g.lineTo(256, 44);
+      g.stroke();
+
+      const drawNeedleSpray = (x: number, y: number, len: number, ang: number, lum: number) => {
+        g.save();
+        g.translate(x, y);
+        g.rotate(ang);
+        g.strokeStyle = `rgb(${Math.max(0, lum - 24)}, ${Math.min(255, lum + 6)}, ${Math.max(0, lum - 18)})`;
+        g.lineWidth = 4.2;
+        g.lineCap = 'round';
+        g.beginPath();
+        g.moveTo(0, 0);
+        g.lineTo(len, 0);
+        g.stroke();
+
+        g.lineWidth = 2.6;
+        for (let k = 1; k <= 6; k++) {
+          const px = (k / 6.2) * len;
+          const nLen = (1 - k / 8.5) * (len * 0.42);
+          g.beginPath();
+          g.moveTo(px, 0);
+          g.lineTo(px + nLen * 0.55, -nLen);
+          g.moveTo(px, 0);
+          g.lineTo(px + nLen * 0.55, nLen);
+          g.stroke();
+        }
+        g.restore();
+      };
+
+      // Stack 13 overlapping conifer tiers from bottom (y=466) to tip (y=26)
+      for (let tier = 0; tier < 13; tier++) {
+        const frac = tier / 12; // 0 bottom -> 1 top
+        const cy = 460 - frac * 424;
+        const halfW = (1 - frac * 0.88) * 195 + 16;
+        const sprays = Math.max(8, Math.round(28 - frac * 16));
+        for (let s = 0; s < sprays; s++) {
+          const t = sprays === 1 ? 0 : (s / (sprays - 1)) * 2 - 1;
+          const sx = 256 + t * halfW * (0.45 + prng() * 0.42);
+          const sy = cy + (prng() - 0.5) * 28 + Math.abs(t) * 18;
+          const len = (24 + prng() * 24) * (1 - frac * 0.35);
+          const ang = (t >= 0 ? 0.34 : Math.PI - 0.34) + (prng() - 0.5) * 0.65;
+          const lum = Math.round(152 + frac * 54 + prng() * 34);
+          drawNeedleSpray(sx, sy, len, ang, lum);
+        }
+      }
+      // Crisp pine spire tip
+      for (let k = 0; k < 7; k++) {
+        drawNeedleSpray(256 + (prng() - 0.5) * 14, 48 + k * 8, 22, -Math.PI * 0.5 + (prng() - 0.5) * 0.6, 224);
+      }
     }
+
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(2, 2);
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
     tex.anisotropy = anisotropy;
     return tex;
   };
+
+  // Builds crossed alpha-card geometry with outward spherical normals & vertical AO vertex colors
+  // so 8-10 intersecting quads shade volumetrically from every camera angle with only 16-20 triangles!
+  const buildCrossedCardsGeometry = (
+    cards: Array<{
+      w: number;
+      h: number;
+      x: number;
+      y: number;
+      z: number;
+      rx: number;
+      ry: number;
+      rz: number;
+      shade?: number;
+    }>,
+    centerY: number,
+    aoMinY: number,
+    aoMaxY: number,
+  ): THREE.BufferGeometry => {
+    const positions: number[] = [];
+    const normals: number[] = [];
+    const uvs: number[] = [];
+    const colors: number[] = [];
+    const indices: number[] = [];
+    const m = new THREE.Matrix4();
+    const euler = new THREE.Euler();
+    const q = new THREE.Quaternion();
+    const pos = new THREE.Vector3();
+    const scl = new THREE.Vector3();
+    const v = new THREE.Vector3();
+    const n = new THREE.Vector3();
+
+    const baseVerts: Array<[number, number, number, number]> = [
+      [-0.5, -0.5, 0, 0],
+      [0.5, -0.5, 1, 0],
+      [0.5, 0.5, 1, 1],
+      [-0.5, 0.5, 0, 1],
+    ];
+
+    for (let c = 0; c < cards.length; c++) {
+      const card = cards[c];
+      euler.set(card.rx, card.ry, card.rz, 'YXZ');
+      q.setFromEuler(euler);
+      pos.set(card.x, card.y, card.z);
+      scl.set(card.w, card.h, 1);
+      m.compose(pos, q, scl);
+
+      const baseIdx = positions.length / 3;
+      const cardShade = card.shade ?? 1.0;
+
+      for (let i = 0; i < 4; i++) {
+        const [bx, by, u, uv] = baseVerts[i];
+        v.set(bx, by, 0).applyMatrix4(m);
+        positions.push(v.x, v.y, v.z);
+        uvs.push(u, uv);
+
+        // Outward volumetric normal (biased slightly upward for natural sky-dome lighting)
+        n.set(v.x, (v.y - centerY) * 0.85 + 0.35, v.z).normalize();
+        normals.push(n.x, n.y, n.z);
+
+        // Soft vertical AO gradient (darker underside, sunlit upper crown)
+        const tY = Math.max(0, Math.min(1, (v.y - aoMinY) / Math.max(0.01, aoMaxY - aoMinY)));
+        const ao = (0.72 + tY * 0.36) * cardShade;
+        colors.push(ao, ao, ao);
+      }
+
+      indices.push(baseIdx, baseIdx + 1, baseIdx + 2, baseIdx, baseIdx + 2, baseIdx + 3);
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geo.setIndex(indices);
+    geo.computeBoundingBox();
+    geo.computeBoundingSphere();
+    return geo;
+  };
+
+  // 10 intersecting alpha cards (20 tris) for broad billowy Chinor canopy (unit radius ~1, Y = 0..1.75)
+  const createChinorCrownCardsGeo = (): THREE.BufferGeometry =>
+    buildCrossedCardsGeometry(
+      [
+        // 4 main radial star planes
+        { w: 2.35, h: 1.85, x: 0, y: 0.92, z: 0, rx: 0.08, ry: 0, rz: 0, shade: 1.0 },
+        { w: 2.35, h: 1.85, x: 0, y: 0.92, z: 0, rx: -0.08, ry: Math.PI * 0.25, rz: 0, shade: 0.96 },
+        { w: 2.35, h: 1.85, x: 0, y: 0.92, z: 0, rx: 0.07, ry: Math.PI * 0.5, rz: 0, shade: 1.02 },
+        { w: 2.35, h: 1.85, x: 0, y: 0.92, z: 0, rx: -0.07, ry: Math.PI * 0.75, rz: 0, shade: 0.95 },
+        // 3 tilted mid-canopy shoulder cards for fuller volume
+        { w: 1.95, h: 1.65, x: 0.28, y: 0.76, z: 0.16, rx: 0.58, ry: 0.4, rz: 0.1, shade: 0.92 },
+        { w: 1.95, h: 1.65, x: -0.26, y: 0.78, z: 0.18, rx: 0.56, ry: 2.5, rz: -0.1, shade: 0.92 },
+        { w: 1.95, h: 1.65, x: 0.02, y: 0.74, z: -0.3, rx: 0.58, ry: 4.6, rz: 0.08, shade: 0.9 },
+        // 3 upper crown cap cards (looks rich from upper floors & fly mode)
+        { w: 1.85, h: 1.75, x: 0, y: 1.24, z: 0, rx: 1.18, ry: 0.3, rz: 0, shade: 1.06 },
+        { w: 1.8, h: 1.7, x: 0, y: 1.18, z: 0, rx: -1.16, ry: 1.9, rz: 0, shade: 1.04 },
+        { w: 1.75, h: 1.65, x: 0, y: 0.52, z: 0, rx: 1.28, ry: 0.9, rz: 0, shade: 0.84 },
+      ],
+      0.85,
+      0.0,
+      1.85,
+    );
+
+  // 8 intersecting alpha cards (16 tris) for tall slender Uzbek Terak (Poplar) (unit radius ~1, Y = 0..1.0)
+  const createTerakCrownCardsGeo = (): THREE.BufferGeometry =>
+    buildCrossedCardsGeometry(
+      [
+        // 4 full-height columnar star planes
+        { w: 2.05, h: 1.02, x: 0, y: 0.5, z: 0, rx: 0, ry: 0, rz: 0, shade: 1.0 },
+        { w: 2.05, h: 1.02, x: 0, y: 0.5, z: 0, rx: 0, ry: Math.PI * 0.25, rz: 0, shade: 0.96 },
+        { w: 2.05, h: 1.02, x: 0, y: 0.5, z: 0, rx: 0, ry: Math.PI * 0.5, rz: 0, shade: 1.02 },
+        { w: 2.05, h: 1.02, x: 0, y: 0.5, z: 0, rx: 0, ry: Math.PI * 0.75, rz: 0, shade: 0.95 },
+        // 4 staggered tilted tuft cards along the trunk height
+        { w: 1.85, h: 0.38, x: 0, y: 0.22, z: 0, rx: 0.72, ry: 0.3, rz: 0, shade: 0.88 },
+        { w: 1.9, h: 0.42, x: 0, y: 0.46, z: 0, rx: -0.7, ry: 1.7, rz: 0, shade: 0.96 },
+        { w: 1.75, h: 0.4, x: 0, y: 0.7, z: 0, rx: 0.68, ry: 3.1, rz: 0, shade: 1.04 },
+        { w: 1.35, h: 0.32, x: 0, y: 0.88, z: 0, rx: -0.72, ry: 4.4, rz: 0, shade: 1.08 },
+      ],
+      0.5,
+      0.0,
+      1.02,
+    );
+
+  // 8 intersecting evergreen alpha cards (16 tris) for Archa conifers (unit radius ~1 at base, Y = 0..1.0)
+  const createConiferCrownCardsGeo = (): THREE.BufferGeometry =>
+    buildCrossedCardsGeometry(
+      [
+        // 4 vertical conical silhouette planes (full pine height)
+        { w: 2.25, h: 1.02, x: 0, y: 0.5, z: 0, rx: 0, ry: 0, rz: 0, shade: 1.0 },
+        { w: 2.25, h: 1.02, x: 0, y: 0.5, z: 0, rx: 0, ry: Math.PI * 0.25, rz: 0, shade: 0.95 },
+        { w: 2.25, h: 1.02, x: 0, y: 0.5, z: 0, rx: 0, ry: Math.PI * 0.5, rz: 0, shade: 1.02 },
+        { w: 2.25, h: 1.02, x: 0, y: 0.5, z: 0, rx: 0, ry: Math.PI * 0.75, rz: 0, shade: 0.94 },
+        // 4 gently tilted cross-tier cards for fullness from top-down & oblique views
+        { w: 1.95, h: 0.46, x: 0, y: 0.18, z: 0, rx: 1.08, ry: 0.4, rz: 0, shade: 0.86 },
+        { w: 1.65, h: 0.42, x: 0, y: 0.38, z: 0, rx: -1.06, ry: 1.8, rz: 0, shade: 0.94 },
+        { w: 1.3, h: 0.36, x: 0, y: 0.58, z: 0, rx: 1.05, ry: 3.1, rz: 0, shade: 1.02 },
+        { w: 0.92, h: 0.3, x: 0, y: 0.78, z: 0, rx: -1.04, ry: 4.5, rz: 0, shade: 1.08 },
+      ],
+      0.42,
+      0.0,
+      1.02,
+    );
 
   {
     const blocked = (x: number, z: number): boolean => {
@@ -819,57 +1062,18 @@ export function buildExteriorDynamic(
       if (!blocked(tx, -56.5)) chinor.push([tx, -56.5]);
     });
 
-    const nTotal = chinor.length + terak.length + con.length;
-
-    const whiteTrunkGeo = new THREE.CylinderGeometry(0.14, 0.19, 1.0, 10);
+    const whiteTrunkGeo = new THREE.CylinderGeometry(0.14, 0.19, 1.0, 8);
     whiteTrunkGeo.translate(0, 0.5, 0);
-    const brownTrunkGeo = new THREE.CylinderGeometry(0.085, 0.14, 1.0, 10);
+    const brownTrunkGeo = new THREE.CylinderGeometry(0.085, 0.14, 1.0, 8);
     brownTrunkGeo.translate(0, 0.5, 0);
     const branchGeo = new THREE.CylinderGeometry(0.032, 0.072, 1.0, 6);
     branchGeo.translate(0, 0.5, 0);
 
-    // Organic ruffled foliage cluster for Chinor & Terak crowns
-    const crownGeo = new THREE.IcosahedronGeometry(1, 2);
-    {
-      const pos = crownGeo.attributes.position as THREE.BufferAttribute;
-      for (let i = 0; i < pos.count; i++) {
-        const vx = pos.getX(i);
-        const vy = pos.getY(i);
-        const vz = pos.getZ(i);
-        const len = Math.hypot(vx, vy, vz) || 1;
-        const nx = vx / len;
-        const ny = vy / len;
-        const nz = vz / len;
-        const ruffle =
-          1 +
-          0.16 * Math.sin(nx * 5.2 + ny * 3.7) * Math.cos(nz * 4.8) +
-          0.09 * Math.cos(nx * 9.3 - nz * 8.1 + ny * 6.4);
-        const sy = ny < 0 ? 0.84 : 0.96;
-        pos.setXYZ(i, nx * ruffle, ny * ruffle * sy, nz * ruffle);
-      }
-      crownGeo.computeVertexNormals();
-    }
+    const chinorCrownGeo = createChinorCrownCardsGeo();
+    const terakCrownGeo = createTerakCrownCardsGeo();
+    const conCrownGeo = createConiferCrownCardsGeo();
 
-    // Softly scalloped conifer tier geometry for Archa
-    const coneGeo = new THREE.ConeGeometry(1, 1, 14, 3);
-    coneGeo.translate(0, 0.5, 0);
-    {
-      const pos = coneGeo.attributes.position as THREE.BufferAttribute;
-      for (let i = 0; i < pos.count; i++) {
-        const vx = pos.getX(i);
-        const vy = pos.getY(i);
-        const vz = pos.getZ(i);
-        const rad = Math.hypot(vx, vz);
-        if (rad > 0.02) {
-          const ang = Math.atan2(vz, vx);
-          const scallop = 1 + 0.14 * Math.sin(ang * 7 + vy * 6) + 0.07 * Math.cos(ang * 11 - vy * 4);
-          pos.setXYZ(i, vx * scallop, vy, vz * scallop);
-        }
-      }
-      coneGeo.computeVertexNormals();
-    }
-
-    const shadGeo = new THREE.CircleGeometry(1, 14);
+    const shadGeo = new THREE.CircleGeometry(1, 12);
     shadGeo.rotateX(-Math.PI / 2);
 
     const leafTex = createFoliageLeafTexture(false);
@@ -880,7 +1084,9 @@ export function buildExteriorDynamic(
     const leafMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: leafTex,
-      alphaTest: 0.42,
+      alphaTest: 0.5,
+      transparent: false,
+      vertexColors: true,
       roughness: 0.78,
       metalness: 0.02,
       side: THREE.DoubleSide,
@@ -888,13 +1094,15 @@ export function buildExteriorDynamic(
     const pineMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: pineTex,
-      alphaTest: 0.4,
+      alphaTest: 0.5,
+      transparent: false,
+      vertexColors: true,
       roughness: 0.8,
       metalness: 0.02,
       side: THREE.DoubleSide,
     });
-    applyTreeWind(leafMat, 'kasbi-tree-leaf-wind');
-    applyTreeWind(pineMat, 'kasbi-tree-pine-wind');
+    applyTreeWind(leafMat, 'kasbi-tree-leaf-wind-v2');
+    applyTreeWind(pineMat, 'kasbi-tree-pine-wind-v2');
 
     const shadMat = new THREE.MeshBasicMaterial({
       color: 0x152211,
@@ -906,56 +1114,61 @@ export function buildExteriorDynamic(
       polygonOffsetUnits: -2,
     });
 
-    const LOBES_CHINOR = 7;
-    const LOBES_TERAK = 5;
     const BRANCHES_PER_CHINOR = 3;
-    const TIERS_PER_CON = 5;
 
-    // Partition trees into 4 spatial quadrants (NW, NE, SW, SE) so Three.js frustum culling
-    // skips 100% of trees behind the camera instead of drawing all ~120 trees every frame!
-    const quadrants: Array<{
+    // Partition all trees into 30x30m spatial grid cells for crisp frustum culling & indoor 40m radius culling
+    interface TreeCellBucket {
       chinor: Array<[number, number]>;
       terak: Array<[number, number]>;
       con: Array<[number, number]>;
-    }> = [
-      { chinor: [], terak: [], con: [] },
-      { chinor: [], terak: [], con: [] },
-      { chinor: [], terak: [], con: [] },
-      { chinor: [], terak: [], con: [] },
-    ];
-    const qIdx = (x: number, z: number) => (x >= 0 ? 1 : 0) + (z >= 0 ? 2 : 0);
-    chinor.forEach((pt) => quadrants[qIdx(pt[0], pt[1])].chinor.push(pt));
-    terak.forEach((pt) => quadrants[qIdx(pt[0], pt[1])].terak.push(pt));
-    con.forEach((pt) => quadrants[qIdx(pt[0], pt[1])].con.push(pt));
+    }
+    const cellMap = new Map<string, TreeCellBucket>();
+    const getCell = (x: number, z: number): TreeCellBucket => {
+      const key = `${Math.floor(x / 30)},${Math.floor(z / 30)}`;
+      let cell = cellMap.get(key);
+      if (!cell) {
+        cell = { chinor: [], terak: [], con: [] };
+        cellMap.set(key, cell);
+      }
+      return cell;
+    };
+    chinor.forEach((pt) => getCell(pt[0], pt[1]).chinor.push(pt));
+    terak.forEach((pt) => getCell(pt[0], pt[1]).terak.push(pt));
+    con.forEach((pt) => getCell(pt[0], pt[1]).con.push(pt));
 
     const dummy = new THREE.Object3D();
     const color = new THREE.Color();
 
-    quadrants.forEach((q) => {
-      const qTotal = q.chinor.length + q.terak.length + q.con.length;
-      if (qTotal === 0) return;
+    cellMap.forEach((cell, cellKey) => {
+      const cTotal = cell.chinor.length + cell.terak.length + cell.con.length;
+      if (cTotal === 0) return;
 
-      const whiteTrunks = new THREE.InstancedMesh(whiteTrunkGeo, whiteBarkMat, qTotal);
-      const brownTrunks = new THREE.InstancedMesh(brownTrunkGeo, brownBarkMat, qTotal);
+      const cellGroup = new THREE.Group();
+      cellGroup.name = `tree_cell_${cellKey}`;
+      const cellBox = new THREE.Box3();
+
+      const whiteTrunks = new THREE.InstancedMesh(whiteTrunkGeo, whiteBarkMat, cTotal);
+      const brownTrunks = new THREE.InstancedMesh(brownTrunkGeo, brownBarkMat, cTotal);
       const branches =
-        q.chinor.length > 0
-          ? new THREE.InstancedMesh(branchGeo, brownBarkMat, q.chinor.length * BRANCHES_PER_CHINOR)
+        cell.chinor.length > 0
+          ? new THREE.InstancedMesh(branchGeo, brownBarkMat, cell.chinor.length * BRANCHES_PER_CHINOR)
           : null;
-      const crownCount = q.chinor.length * LOBES_CHINOR + q.terak.length * LOBES_TERAK;
-      const crowns = crownCount > 0 ? new THREE.InstancedMesh(crownGeo, leafMat, crownCount) : null;
-      const cones =
-        q.con.length > 0 ? new THREE.InstancedMesh(coneGeo, pineMat, q.con.length * TIERS_PER_CON) : null;
-      const shadows = new THREE.InstancedMesh(shadGeo, shadMat, qTotal);
+      const chinorCrowns =
+        cell.chinor.length > 0 ? new THREE.InstancedMesh(chinorCrownGeo, leafMat, cell.chinor.length) : null;
+      const terakCrowns =
+        cell.terak.length > 0 ? new THREE.InstancedMesh(terakCrownGeo, leafMat, cell.terak.length) : null;
+      const conCrowns =
+        cell.con.length > 0 ? new THREE.InstancedMesh(conCrownGeo, pineMat, cell.con.length) : null;
+      const shadows = new THREE.InstancedMesh(shadGeo, shadMat, cTotal);
 
       let tk = 0;
-      let crownIdx = 0;
 
       // 1) Chinor (broad wide-canopy shade trees)
-      q.chinor.forEach(([px, pz], i) => {
+      cell.chinor.forEach(([px, pz], i) => {
         const th = 2.0 + rnd() * 1.15;
         const whiteH = Math.min(1.18, th * 0.56);
         const trunkRad = 1.05 + rnd() * 0.16;
-        const r = 1.65 + rnd() * 0.88;
+        const r = 1.75 + rnd() * 0.9;
         const rotY = rnd() * Math.PI * 2;
 
         dummy.position.set(px, 0, pz);
@@ -984,30 +1197,18 @@ export function buildExteriorDynamic(
 
         const v = rnd();
         const isWarm = v < 0.16;
-        const baseHue = v < 0.07 ? 0.08 + rnd() * 0.025 : v < 0.16 ? 0.115 + rnd() * 0.03 : 0.245 + rnd() * 0.085;
-        const baseSat = isWarm ? 0.56 + rnd() * 0.12 : 0.38 + rnd() * 0.14;
-        const baseLit = isWarm ? 0.4 + rnd() * 0.08 : 0.27 + rnd() * 0.08;
+        const baseHue = v < 0.07 ? 0.08 + rnd() * 0.025 : v < 0.16 ? 0.115 + rnd() * 0.03 : 0.245 + rnd() * 0.08;
+        const baseSat = isWarm ? 0.58 + rnd() * 0.12 : 0.42 + rnd() * 0.14;
+        const baseLit = isWarm ? 0.44 + rnd() * 0.08 : 0.32 + rnd() * 0.08;
 
-        const lobes: Array<[number, number, number, number, number, number]> = [
-          [0, th + r * 1.08, 0, r * 0.78, r * 0.68, 0.06],
-          [Math.cos(rotY) * r * 0.58, th + r * 0.62, Math.sin(rotY) * r * 0.58, r * 0.72, r * 0.62, 0.02],
-          [Math.cos(rotY + 1.57) * r * 0.56, th + r * 0.72, Math.sin(rotY + 1.57) * r * 0.56, r * 0.68, r * 0.6, 0.03],
-          [Math.cos(rotY + 3.14) * r * 0.54, th + r * 0.56, Math.sin(rotY + 3.14) * r * 0.54, r * 0.7, r * 0.58, -0.01],
-          [Math.cos(rotY + 4.71) * r * 0.55, th + r * 0.66, Math.sin(rotY + 4.71) * r * 0.55, r * 0.66, r * 0.58, 0.01],
-          [Math.cos(rotY + 0.8) * r * 0.38, th + r * 0.32, Math.sin(rotY + 0.8) * r * 0.38, r * 0.64, r * 0.48, -0.055],
-          [Math.cos(rotY + 3.9) * r * 0.4, th + r * 0.3, Math.sin(rotY + 3.9) * r * 0.4, r * 0.62, r * 0.46, -0.06],
-        ];
-        if (crowns) {
-          lobes.forEach(([ox, oy, oz, sr, sy, dl], lIdx) => {
-            dummy.position.set(px + ox, oy, pz + oz);
-            dummy.rotation.set(rnd() * 0.5, rotY + lIdx * 1.7, rnd() * 0.5);
-            dummy.scale.set(sr, sy, sr * (0.9 + rnd() * 0.2));
-            dummy.updateMatrix();
-            crowns.setMatrixAt(crownIdx, dummy.matrix);
-            color.setHSL(baseHue + (dl > 0 ? -0.01 : 0.01), baseSat, Math.max(0.16, Math.min(0.62, baseLit + dl)));
-            crowns.setColorAt(crownIdx, color);
-            crownIdx++;
-          });
+        if (chinorCrowns) {
+          dummy.position.set(px, th - 0.15, pz);
+          dummy.rotation.set((rnd() - 0.5) * 0.08, rotY, (rnd() - 0.5) * 0.08);
+          dummy.scale.set(r * 1.15, r * 1.12, r * 1.15);
+          dummy.updateMatrix();
+          chinorCrowns.setMatrixAt(i, dummy.matrix);
+          color.setHSL(baseHue, baseSat, baseLit);
+          chinorCrowns.setColorAt(i, color);
         }
 
         dummy.position.set(px, 0.088, pz);
@@ -1016,17 +1217,20 @@ export function buildExteriorDynamic(
         dummy.updateMatrix();
         shadows.setMatrixAt(tk, dummy.matrix);
 
+        cellBox.expandByPoint(new THREE.Vector3(px - r * 1.5, 0, pz - r * 1.5));
+        cellBox.expandByPoint(new THREE.Vector3(px + r * 1.5, th + r * 2.2, pz + r * 1.5));
+
         gb.addCol(px - 0.22, pz - 0.22, px + 0.22, pz + 0.22, 0, 3);
         tk++;
       });
 
       // 2) Terak (tall, slender Uzbek columnar poplars)
-      q.terak.forEach(([px, pz]) => {
+      cell.terak.forEach(([px, pz], i) => {
         const th = 2.6 + rnd() * 1.2;
         const whiteH = 1.2;
         const trunkRad = 0.88 + rnd() * 0.14;
-        const r = 0.92 + rnd() * 0.28;
-        const totalH = 5.4 + rnd() * 2.2;
+        const r = 1.08 + rnd() * 0.3;
+        const totalH = 5.8 + rnd() * 2.4;
         const rotY = rnd() * Math.PI * 2;
 
         dummy.position.set(px, 0, pz);
@@ -1042,25 +1246,17 @@ export function buildExteriorDynamic(
         brownTrunks.setMatrixAt(tk, dummy.matrix);
 
         const baseHue = 0.275 + rnd() * 0.05;
-        const baseSat = 0.36 + rnd() * 0.12;
-        const baseLit = 0.28 + rnd() * 0.07;
+        const baseSat = 0.4 + rnd() * 0.12;
+        const baseLit = 0.34 + rnd() * 0.07;
 
-        if (crowns) {
-          for (let l = 0; l < LOBES_TERAK; l++) {
-            const frac = l / (LOBES_TERAK - 1);
-            const ly = th + frac * totalH;
-            const radProfile = Math.sin(frac * Math.PI * 0.85 + 0.22);
-            const sr = r * (0.55 + radProfile * 0.65);
-            const sy = totalH * 0.28 * (0.85 + radProfile * 0.25);
-            dummy.position.set(px + (rnd() - 0.5) * 0.22, ly, pz + (rnd() - 0.5) * 0.22);
-            dummy.rotation.set(0, rotY + l * 1.4, 0);
-            dummy.scale.set(sr, sy, sr);
-            dummy.updateMatrix();
-            crowns.setMatrixAt(crownIdx, dummy.matrix);
-            color.setHSL(baseHue, baseSat, Math.min(0.56, baseLit + frac * 0.08));
-            crowns.setColorAt(crownIdx, color);
-            crownIdx++;
-          }
+        if (terakCrowns) {
+          dummy.position.set(px, th - 0.4, pz);
+          dummy.rotation.set(0, rotY, 0);
+          dummy.scale.set(r, totalH, r);
+          dummy.updateMatrix();
+          terakCrowns.setMatrixAt(i, dummy.matrix);
+          color.setHSL(baseHue, baseSat, baseLit);
+          terakCrowns.setColorAt(i, color);
         }
 
         dummy.position.set(px, 0.088, pz);
@@ -1069,14 +1265,17 @@ export function buildExteriorDynamic(
         dummy.updateMatrix();
         shadows.setMatrixAt(tk, dummy.matrix);
 
+        cellBox.expandByPoint(new THREE.Vector3(px - r * 1.3, 0, pz - r * 1.3));
+        cellBox.expandByPoint(new THREE.Vector3(px + r * 1.3, th + totalH, pz + r * 1.3));
+
         gb.addCol(px - 0.2, pz - 0.2, px + 0.2, pz + 0.2, 0, 3);
         tk++;
       });
 
       // 3) Archa (layered evergreen conifers)
-      q.con.forEach(([px, pz], i) => {
-        const h = 5.4 + rnd() * 3.0;
-        const r = 1.25 + rnd() * 0.42;
+      cell.con.forEach(([px, pz], i) => {
+        const h = 5.6 + rnd() * 3.0;
+        const r = 1.32 + rnd() * 0.42;
         const rotY = rnd() * Math.PI * 2;
 
         const trunkRad = 1.08 + rnd() * 0.14;
@@ -1092,25 +1291,16 @@ export function buildExteriorDynamic(
         dummy.updateMatrix();
         brownTrunks.setMatrixAt(tk, dummy.matrix);
 
-        const baseH = 0.34 + rnd() * 0.05;
-        const baseL = 0.2 + rnd() * 0.06;
-        const tiers: Array<[number, number, number]> = [
-          [0.62, r, h * 0.38],
-          [0.62 + h * 0.18, r * 0.86, h * 0.36],
-          [0.62 + h * 0.35, r * 0.7, h * 0.34],
-          [0.62 + h * 0.52, r * 0.54, h * 0.32],
-          [0.62 + h * 0.68, r * 0.36, h * 0.3],
-        ];
-        if (cones) {
-          tiers.forEach(([ty, tr, thTier], tIdx) => {
-            dummy.position.set(px, ty, pz);
-            dummy.rotation.set(0, rotY + tIdx * 0.95, 0);
-            dummy.scale.set(tr, thTier, tr);
-            dummy.updateMatrix();
-            cones.setMatrixAt(i * TIERS_PER_CON + tIdx, dummy.matrix);
-            color.setHSL(baseH - tIdx * 0.006, 0.42, baseL + tIdx * 0.022);
-            cones.setColorAt(i * TIERS_PER_CON + tIdx, color);
-          });
+        const baseH = 0.34 + rnd() * 0.045;
+        const baseL = 0.26 + rnd() * 0.06;
+        if (conCrowns) {
+          dummy.position.set(px, 0.62, pz);
+          dummy.rotation.set(0, rotY, 0);
+          dummy.scale.set(r, h, r);
+          dummy.updateMatrix();
+          conCrowns.setMatrixAt(i, dummy.matrix);
+          color.setHSL(baseH, 0.46, baseL);
+          conCrowns.setColorAt(i, color);
         }
 
         dummy.position.set(px, 0.088, pz);
@@ -1119,11 +1309,21 @@ export function buildExteriorDynamic(
         dummy.updateMatrix();
         shadows.setMatrixAt(tk, dummy.matrix);
 
+        cellBox.expandByPoint(new THREE.Vector3(px - r * 1.3, 0, pz - r * 1.3));
+        cellBox.expandByPoint(new THREE.Vector3(px + r * 1.3, 0.7 + h, pz + r * 1.3));
+
         gb.addCol(px - 0.38, pz - 0.38, px + 0.38, pz + 0.38, 0, 3);
         tk++;
       });
 
-      const list: Array<THREE.InstancedMesh | null> = [whiteTrunks, brownTrunks, branches, crowns, cones];
+      const list: Array<THREE.InstancedMesh | null> = [
+        whiteTrunks,
+        brownTrunks,
+        branches,
+        chinorCrowns,
+        terakCrowns,
+        conCrowns,
+      ];
       list.forEach((m) => {
         if (!m) return;
         m.castShadow = true;
@@ -1132,21 +1332,37 @@ export function buildExteriorDynamic(
         m.computeBoundingBox();
         m.computeBoundingSphere();
         m.frustumCulled = true;
-        scene.add(m);
+        cellGroup.add(m);
       });
-      if (crowns?.instanceColor) crowns.instanceColor.needsUpdate = true;
-      if (cones?.instanceColor) cones.instanceColor.needsUpdate = true;
+      if (chinorCrowns?.instanceColor) chinorCrowns.instanceColor.needsUpdate = true;
+      if (terakCrowns?.instanceColor) terakCrowns.instanceColor.needsUpdate = true;
+      if (conCrowns?.instanceColor) conCrowns.instanceColor.needsUpdate = true;
       shadows.instanceMatrix.needsUpdate = true;
       shadows.computeBoundingBox();
       shadows.computeBoundingSphere();
       shadows.frustumCulled = true;
       shadows.renderOrder = 1;
-      scene.add(shadows);
+      cellGroup.add(shadows);
+
+      scene.add(cellGroup);
+      treeCells.push({ group: cellGroup, box: cellBox });
     });
 
     disposables.push(
-      whiteTrunkGeo, brownTrunkGeo, branchGeo, crownGeo, coneGeo, shadGeo,
-      leafTex, pineTex, whiteBarkMat, brownBarkMat, leafMat, pineMat, shadMat,
+      whiteTrunkGeo,
+      brownTrunkGeo,
+      branchGeo,
+      chinorCrownGeo,
+      terakCrownGeo,
+      conCrownGeo,
+      shadGeo,
+      leafTex,
+      pineTex,
+      whiteBarkMat,
+      brownBarkMat,
+      leafMat,
+      pineMat,
+      shadMat,
     );
   }
 
@@ -1284,8 +1500,8 @@ export function buildExteriorDynamic(
 
   const updateWind = (elapsed: number, quality: QualityPreset) => {
     windUniforms.uWindTime.value = elapsed;
-    windUniforms.uWindAmp.value = quality === 'low' ? 0 : quality === 'medium' ? 0.045 : 0.07;
+    windUniforms.uWindAmp.value = quality === 'low' ? 0.025 : quality === 'medium' ? 0.045 : 0.07;
   };
 
-  return { flags, updateWind, disposables };
+  return { flags, treeCells, updateWind, disposables };
 }

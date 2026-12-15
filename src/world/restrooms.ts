@@ -3,6 +3,13 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { GeometryBuilder } from '../engine/geometryBuilder';
 import type { QualityPreset } from '../types/scene';
 import type { Stage2ModuleHandle } from './classroomFurniture';
+import {
+  buildRoomChunkRecord,
+  classifyRoomBucket,
+  finalizeInstancedMesh,
+  type RoomBucketInfo,
+  type RoomCullChunk,
+} from './roomPartition';
 
 function normalizeGeo(g: THREE.BufferGeometry): THREE.BufferGeometry {
   const nonIdx = g.index ? g.toNonIndexed() : g.clone();
@@ -206,215 +213,199 @@ export function buildRestroomFixtures(
 
   const dummy = new THREE.Object3D();
   const color = new THREE.Color();
+  const cullChunks: RoomCullChunk[] = [];
 
-  // --- 1. Sculpted Ceramic Toilets ---
-  const toilets = gb.restroomToilets;
-  if (toilets.length > 0) {
-    const tGeo = createToiletCeramicGeo();
-    const cGeo = createToiletChromeGeo();
-    disposables.push(tGeo, cGeo);
+  const toiletGeo = createToiletCeramicGeo();
+  const toiletChromeGeo = createToiletChromeGeo();
+  const urinalGeo = createUrinalCeramicGeo();
+  const urinalChromeGeo = createUrinalChromeGeo();
+  const sinkBasinGeo = createSinkBasinGeo();
+  const sinkFaucetGeo = createSensorFaucetGeo();
+  const dryerGeo = new THREE.BoxGeometry(0.24, 0.28, 0.14);
+  dryerGeo.translate(0, 0, 0.07);
+  const soapGeo = new THREE.BoxGeometry(0.11, 0.21, 0.095);
+  soapGeo.translate(0, 0, 0.048);
+  const towelGeo = new THREE.BoxGeometry(0.28, 0.34, 0.12);
+  towelGeo.translate(0, 0, 0.06);
+  const binGeo = new THREE.CylinderGeometry(0.145, 0.13, 0.44, 14);
+  binGeo.translate(0, 0.22, 0);
+  const ventGeo = new THREE.BoxGeometry(0.32, 0.02, 0.32);
+  const latchHousingGeo = new THREE.CylinderGeometry(0.028, 0.028, 0.056, 12);
+  latchHousingGeo.rotateX(Math.PI * 0.5);
+  const latchIndGeo = new THREE.CylinderGeometry(0.015, 0.015, 0.06, 10);
+  latchIndGeo.rotateX(Math.PI * 0.5);
 
-    const tInst = new THREE.InstancedMesh(tGeo, ceramicMat, toilets.length);
-    const cInst = new THREE.InstancedMesh(cGeo, chromeMat, toilets.length);
-    tInst.castShadow = true;
-    tInst.receiveShadow = true;
+  disposables.push(
+    toiletGeo,
+    toiletChromeGeo,
+    urinalGeo,
+    urinalChromeGeo,
+    sinkBasinGeo,
+    sinkFaucetGeo,
+    dryerGeo,
+    soapGeo,
+    towelGeo,
+    binGeo,
+    ventGeo,
+    latchHousingGeo,
+    latchIndGeo,
+  );
 
-    for (let i = 0; i < toilets.length; i++) {
-      const f = toilets[i];
-      dummy.position.set(f.x, f.y, f.z);
-      dummy.rotation.set(0, f.yaw, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      tInst.setMatrixAt(i, dummy.matrix);
-      cInst.setMatrixAt(i, dummy.matrix);
+  type RestroomBucket = {
+    info: RoomBucketInfo;
+    toilets: typeof gb.restroomToilets;
+    urinals: typeof gb.restroomUrinals;
+    sinks: typeof gb.restroomSinks;
+    dryers: typeof gb.restroomExtras;
+    soaps: typeof gb.restroomExtras;
+    towels: typeof gb.restroomExtras;
+    bins: typeof gb.restroomExtras;
+    vents: typeof gb.restroomExtras;
+    latches: typeof gb.restroomExtras;
+  };
+  const buckets = new Map<string, RestroomBucket>();
+  const getBucket = (x: number, y: number, z: number): RestroomBucket => {
+    const info = classifyRoomBucket(gb.rooms, x, y, z);
+    let b = buckets.get(info.id);
+    if (!b) {
+      b = {
+        info,
+        toilets: [],
+        urinals: [],
+        sinks: [],
+        dryers: [],
+        soaps: [],
+        towels: [],
+        bins: [],
+        vents: [],
+        latches: [],
+      };
+      buckets.set(info.id, b);
     }
-    tInst.instanceMatrix.needsUpdate = true;
-    cInst.instanceMatrix.needsUpdate = true;
-    tInst.frustumCulled = false;
-    cInst.frustumCulled = false;
-    group.add(tInst, cInst);
+    return b;
+  };
+
+  for (const t of gb.restroomToilets) getBucket(t.x, t.y, t.z).toilets.push(t);
+  for (const u of gb.restroomUrinals) getBucket(u.x, u.y, u.z).urinals.push(u);
+  for (const s of gb.restroomSinks) getBucket(s.x, Math.max(0.2, s.y - 0.8), s.z).sinks.push(s);
+  for (const e of gb.restroomExtras) {
+    const floorRefY = e.kind === 'vent' ? Math.max(0.2, e.y - 3.1) : Math.max(0.2, e.y - 1.1);
+    const b = getBucket(e.x, e.y < 0.5 ? e.y : floorRefY, e.z);
+    if (e.kind === 'dryer') b.dryers.push(e);
+    else if (e.kind === 'soap') b.soaps.push(e);
+    else if (e.kind === 'towel') b.towels.push(e);
+    else if (e.kind === 'bin') b.bins.push(e);
+    else if (e.kind === 'vent') b.vents.push(e);
+    else if (e.kind === 'stallLatch') b.latches.push(e);
   }
 
-  // --- 2. Boys' Wall-Mounted Ceramic Urinals ---
-  const urinals = gb.restroomUrinals;
-  if (urinals.length > 0) {
-    const uGeo = createUrinalCeramicGeo();
-    const ucGeo = createUrinalChromeGeo();
-    disposables.push(uGeo, ucGeo);
+  buckets.forEach((bucket) => {
+    const roomGroup = new THREE.Group();
+    roomGroup.name = `restroom-${bucket.info.id}`;
 
-    const uInst = new THREE.InstancedMesh(uGeo, ceramicMat, urinals.length);
-    const ucInst = new THREE.InstancedMesh(ucGeo, chromeMat, urinals.length);
-    uInst.castShadow = true;
-    uInst.receiveShadow = true;
-
-    for (let i = 0; i < urinals.length; i++) {
-      const u = urinals[i];
-      dummy.position.set(u.x, u.y, u.z);
-      dummy.rotation.set(0, u.yaw, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      uInst.setMatrixAt(i, dummy.matrix);
-      ucInst.setMatrixAt(i, dummy.matrix);
+    if (bucket.toilets.length > 0) {
+      const tInst = new THREE.InstancedMesh(toiletGeo, ceramicMat, bucket.toilets.length);
+      const cInst = new THREE.InstancedMesh(toiletChromeGeo, chromeMat, bucket.toilets.length);
+      tInst.castShadow = true;
+      tInst.receiveShadow = true;
+      bucket.toilets.forEach((f, i) => {
+        dummy.position.set(f.x, f.y, f.z);
+        dummy.rotation.set(0, f.yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        tInst.setMatrixAt(i, dummy.matrix);
+        cInst.setMatrixAt(i, dummy.matrix);
+      });
+      finalizeInstancedMesh(tInst);
+      finalizeInstancedMesh(cInst);
+      roomGroup.add(tInst, cInst);
     }
-    uInst.instanceMatrix.needsUpdate = true;
-    ucInst.instanceMatrix.needsUpdate = true;
-    uInst.frustumCulled = false;
-    ucInst.frustumCulled = false;
-    group.add(uInst, ucInst);
-  }
 
-  // --- 3. Recessed Ceramic Washbasins + Curved Chrome Sensor Faucets ---
-  const sinks = gb.restroomSinks;
-  if (sinks.length > 0) {
-    const bGeo = createSinkBasinGeo();
-    const fGeo = createSensorFaucetGeo();
-    disposables.push(bGeo, fGeo);
-
-    const bInst = new THREE.InstancedMesh(bGeo, ceramicMat, sinks.length);
-    const fInst = new THREE.InstancedMesh(fGeo, chromeMat, sinks.length);
-    bInst.receiveShadow = true;
-
-    for (let i = 0; i < sinks.length; i++) {
-      const s = sinks[i];
-      dummy.position.set(s.x, s.y, s.z);
-      dummy.rotation.set(0, s.yaw, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      bInst.setMatrixAt(i, dummy.matrix);
-      fInst.setMatrixAt(i, dummy.matrix);
+    if (bucket.urinals.length > 0) {
+      const uInst = new THREE.InstancedMesh(urinalGeo, ceramicMat, bucket.urinals.length);
+      const ucInst = new THREE.InstancedMesh(urinalChromeGeo, chromeMat, bucket.urinals.length);
+      uInst.castShadow = true;
+      uInst.receiveShadow = true;
+      bucket.urinals.forEach((u, i) => {
+        dummy.position.set(u.x, u.y, u.z);
+        dummy.rotation.set(0, u.yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        uInst.setMatrixAt(i, dummy.matrix);
+        ucInst.setMatrixAt(i, dummy.matrix);
+      });
+      finalizeInstancedMesh(uInst);
+      finalizeInstancedMesh(ucInst);
+      roomGroup.add(uInst, ucInst);
     }
-    bInst.instanceMatrix.needsUpdate = true;
-    fInst.instanceMatrix.needsUpdate = true;
-    bInst.frustumCulled = false;
-    fInst.frustumCulled = false;
-    group.add(bInst, fInst);
-  }
 
-  // --- 4. Restroom Extras (Hand Dryers, Soap Dispensers, Paper Towel Boxes, Trash Bins, Vents, Stall Latches) ---
-  const extras = gb.restroomExtras;
-  const dryers = extras.filter((e) => e.kind === 'dryer');
-  const soaps = extras.filter((e) => e.kind === 'soap');
-  const towels = extras.filter((e) => e.kind === 'towel');
-  const bins = extras.filter((e) => e.kind === 'bin');
-  const vents = extras.filter((e) => e.kind === 'vent');
-  const latches = extras.filter((e) => e.kind === 'stallLatch');
+    if (bucket.sinks.length > 0) {
+      const bInst = new THREE.InstancedMesh(sinkBasinGeo, ceramicMat, bucket.sinks.length);
+      const fInst = new THREE.InstancedMesh(sinkFaucetGeo, chromeMat, bucket.sinks.length);
+      bInst.receiveShadow = true;
+      bucket.sinks.forEach((s, i) => {
+        dummy.position.set(s.x, s.y, s.z);
+        dummy.rotation.set(0, s.yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        bInst.setMatrixAt(i, dummy.matrix);
+        fInst.setMatrixAt(i, dummy.matrix);
+      });
+      finalizeInstancedMesh(bInst);
+      finalizeInstancedMesh(fInst);
+      roomGroup.add(bInst, fInst);
+    }
 
-  if (dryers.length > 0) {
-    const geo = new THREE.BoxGeometry(0.24, 0.28, 0.14);
-    geo.translate(0, 0, 0.07);
-    disposables.push(geo);
-    const inst = new THREE.InstancedMesh(geo, chromeMat, dryers.length);
-    dryers.forEach((d, i) => {
-      dummy.position.set(d.x, d.y, d.z);
-      dummy.rotation.set(0, d.yaw, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      inst.setMatrixAt(i, dummy.matrix);
-    });
-    inst.instanceMatrix.needsUpdate = true;
-    inst.frustumCulled = false;
-    group.add(inst);
-  }
+    const addSimpleInst = (
+      items: typeof gb.restroomExtras,
+      geo: THREE.BufferGeometry,
+      mat: THREE.Material,
+      isDetail: boolean,
+    ) => {
+      if (items.length === 0) return;
+      const inst = new THREE.InstancedMesh(geo, mat, items.length);
+      items.forEach((d, i) => {
+        dummy.position.set(d.x, d.y, d.z);
+        dummy.rotation.set(0, d.yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        inst.setMatrixAt(i, dummy.matrix);
+      });
+      finalizeInstancedMesh(inst);
+      if (isDetail) detailMeshes.push(inst);
+      roomGroup.add(inst);
+    };
 
-  if (soaps.length > 0) {
-    const geo = new THREE.BoxGeometry(0.11, 0.21, 0.095);
-    geo.translate(0, 0, 0.048);
-    disposables.push(geo);
-    const inst = new THREE.InstancedMesh(geo, dispenserMat, soaps.length);
-    soaps.forEach((d, i) => {
-      dummy.position.set(d.x, d.y, d.z);
-      dummy.rotation.set(0, d.yaw, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      inst.setMatrixAt(i, dummy.matrix);
-    });
-    inst.instanceMatrix.needsUpdate = true;
-    inst.frustumCulled = false;
-    detailMeshes.push(inst);
-    group.add(inst);
-  }
+    addSimpleInst(bucket.dryers, dryerGeo, chromeMat, false);
+    addSimpleInst(bucket.soaps, soapGeo, dispenserMat, true);
+    addSimpleInst(bucket.towels, towelGeo, dispenserMat, true);
+    addSimpleInst(bucket.bins, binGeo, chromeMat, false);
+    addSimpleInst(bucket.vents, ventGeo, ventMat, true);
 
-  if (towels.length > 0) {
-    const geo = new THREE.BoxGeometry(0.28, 0.34, 0.12);
-    geo.translate(0, 0, 0.06);
-    disposables.push(geo);
-    const inst = new THREE.InstancedMesh(geo, dispenserMat, towels.length);
-    towels.forEach((d, i) => {
-      dummy.position.set(d.x, d.y, d.z);
-      dummy.rotation.set(0, d.yaw, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      inst.setMatrixAt(i, dummy.matrix);
-    });
-    inst.instanceMatrix.needsUpdate = true;
-    inst.frustumCulled = false;
-    detailMeshes.push(inst);
-    group.add(inst);
-  }
+    if (bucket.latches.length > 0) {
+      const hInst = new THREE.InstancedMesh(latchHousingGeo, chromeMat, bucket.latches.length);
+      const iInst = new THREE.InstancedMesh(latchIndGeo, latchIndMat, bucket.latches.length);
+      bucket.latches.forEach((d, i) => {
+        dummy.position.set(d.x, d.y, d.z);
+        dummy.rotation.set(0, d.yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        hInst.setMatrixAt(i, dummy.matrix);
+        iInst.setMatrixAt(i, dummy.matrix);
+        color.setHex(d.occupied ? 0xef4444 : 0x22c55e);
+        iInst.setColorAt(i, color);
+      });
+      finalizeInstancedMesh(hInst);
+      finalizeInstancedMesh(iInst);
+      roomGroup.add(hInst, iInst);
+    }
 
-  if (bins.length > 0) {
-    const geo = new THREE.CylinderGeometry(0.145, 0.13, 0.44, 14);
-    geo.translate(0, 0.22, 0);
-    disposables.push(geo);
-    const inst = new THREE.InstancedMesh(geo, chromeMat, bins.length);
-    bins.forEach((d, i) => {
-      dummy.position.set(d.x, d.y, d.z);
-      dummy.rotation.set(0, d.yaw, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      inst.setMatrixAt(i, dummy.matrix);
-    });
-    inst.instanceMatrix.needsUpdate = true;
-    inst.frustumCulled = false;
-    group.add(inst);
-  }
+    group.add(roomGroup);
+    cullChunks.push(
+      buildRoomChunkRecord(bucket.info.id, bucket.info.floorBand, bucket.info.isOpenArea, roomGroup),
+    );
+  });
 
-  if (vents.length > 0) {
-    const geo = new THREE.BoxGeometry(0.32, 0.02, 0.32);
-    disposables.push(geo);
-    const inst = new THREE.InstancedMesh(geo, ventMat, vents.length);
-    vents.forEach((d, i) => {
-      dummy.position.set(d.x, d.y, d.z);
-      dummy.rotation.set(0, d.yaw, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      inst.setMatrixAt(i, dummy.matrix);
-    });
-    inst.instanceMatrix.needsUpdate = true;
-    inst.frustumCulled = false;
-    detailMeshes.push(inst);
-    group.add(inst);
-  }
-
-  if (latches.length > 0) {
-    const housingGeo = new THREE.CylinderGeometry(0.028, 0.028, 0.056, 12);
-    housingGeo.rotateX(Math.PI * 0.5);
-    const indGeo = new THREE.CylinderGeometry(0.015, 0.015, 0.06, 10);
-    indGeo.rotateX(Math.PI * 0.5);
-    disposables.push(housingGeo, indGeo);
-
-    const hInst = new THREE.InstancedMesh(housingGeo, chromeMat, latches.length);
-    const iInst = new THREE.InstancedMesh(indGeo, latchIndMat, latches.length);
-    latches.forEach((d, i) => {
-      dummy.position.set(d.x, d.y, d.z);
-      dummy.rotation.set(0, d.yaw, 0);
-      dummy.scale.set(1, 1, 1);
-      dummy.updateMatrix();
-      hInst.setMatrixAt(i, dummy.matrix);
-      iInst.setMatrixAt(i, dummy.matrix);
-      // Red = band (occupied), Green = bo'sh (vacant)
-      color.setHex(d.occupied ? 0xef4444 : 0x22c55e);
-      iInst.setColorAt(i, color);
-    });
-    hInst.instanceMatrix.needsUpdate = true;
-    iInst.instanceMatrix.needsUpdate = true;
-    if (iInst.instanceColor) iInst.instanceColor.needsUpdate = true;
-    hInst.frustumCulled = false;
-    iInst.frustumCulled = false;
-    group.add(hInst, iInst);
-  }
-
-  // Keep reference to mats for unused-param lint compliance & subtle quality tuning on mirror
   const mirrorMat = mats.mirror as THREE.MeshPhysicalMaterial | undefined;
 
   const applyQuality = (q: QualityPreset) => {
@@ -431,6 +422,7 @@ export function buildRestroomFixtures(
 
   return {
     group,
+    cullChunks,
     setQuality: applyQuality,
     dispose() {
       disposables.forEach((d) => d.dispose());

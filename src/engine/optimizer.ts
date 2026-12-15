@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { clamp } from './constants';
-import type { PerfStats, QualityPreset } from '../types/scene';
+import type { PerfStats, QualityPreset, RoomInfo } from '../types/scene';
+import type { RoomCullChunk } from '../world/roomPartition';
+import type { TreeCellRecord } from './exteriorBuilder';
 
 export interface ZoneCullingTargets {
   archDetails?: THREE.Object3D | null;
@@ -29,6 +31,7 @@ export interface CullingInteractables {
 interface StaticChunkRecord {
   mesh: THREE.Mesh;
   box: THREE.Box3;
+  wing: string;
   floorBand: number;
   isGlobal: boolean;
   interiorOnly: boolean;
@@ -36,6 +39,33 @@ interface StaticChunkRecord {
   centerX: number;
   centerZ: number;
 }
+
+const ATRIUM_CROSS_FLOOR_MATS = new Set([
+  'corWall',
+  'corTile',
+  'ceiling',
+  'rail',
+  'glassBalustrade',
+  'stairStep',
+  'stairRiser',
+  'colWhite',
+  'white',
+  'metal',
+  'wall',
+  'glass',
+  'blueGlass',
+  'frame',
+  'lamp',
+  'lampWarm',
+  'gymFloor',
+  'gymWall',
+  'court',
+  'hoopBoard',
+  'facadeWhite',
+  'facadeOrange',
+  'facadeGrey',
+  'facadeDark',
+]);
 
 const SKIP_FRUSTUM_NAMES = new Set([
   'real_animated_elevator',
@@ -53,9 +83,16 @@ const SKIP_FRUSTUM_NAMES = new Set([
 export class SceneOptimizer {
   private originalCastShadow = new WeakMap<THREE.Object3D, boolean>();
   private staticChunks: StaticChunkRecord[] = [];
+  private roomChunks: RoomCullChunk[] = [];
+  private treeCells: TreeCellRecord[] = [];
   private groupBoxes = new Map<THREE.Object3D, THREE.Box3>();
+  private elevatorShaftBox: THREE.Box3 | null = null;
   private projScreenMatrix = new THREE.Matrix4();
   private frustum = new THREE.Frustum();
+  private tmpVec = new THREE.Vector3();
+  private tmpPlayerVec = new THREE.Vector3();
+  private lodTimer = 1.0;
+  private lastPlayerRoomKey = '';
 
   private renderScale = 1.0;
   private dynWindowSec = 0;
@@ -88,6 +125,7 @@ export class SceneOptimizer {
         | {
             box: THREE.Box3;
             matKey: string;
+            wing?: string;
             floorBand: number;
             isGlobal: boolean;
             interiorOnly: boolean;
@@ -95,20 +133,22 @@ export class SceneOptimizer {
         | undefined;
       if (!meta) continue;
       const b = meta.box;
-      // Preserve cross-floor visibility in open atrium, main stairwells, and double-height gym/wings
+      const wing = meta.wing ?? 'M';
+      // Only architecture/atrium/stair/gym materials are visible across floors; classroom interiors stay floor-bound
+      const canSpanFloors = ATRIUM_CROSS_FLOOR_MATS.has(meta.matKey);
       const overlapsAtrium = b.max.x >= -11.5 && b.min.x <= 11.5 && b.max.z >= -6.5 && b.min.z <= 9.5;
       const overlapsStairs =
         (b.max.x >= -28.5 && b.min.x <= -21.5) ||
         (b.max.x >= 21.5 && b.min.x <= 28.5) ||
-        b.max.x <= -39.5 ||
-        b.min.x >= 39.5;
+        wing === 'R';
       this.staticChunks.push({
         mesh,
         box: b,
+        wing,
         floorBand: meta.floorBand,
         isGlobal: meta.isGlobal,
         interiorOnly: meta.interiorOnly,
-        overlapsOpenShaft: overlapsAtrium || overlapsStairs,
+        overlapsOpenShaft: canSpanFloors && (overlapsAtrium || overlapsStairs),
         centerX: (b.min.x + b.max.x) * 0.5,
         centerZ: (b.min.z + b.max.z) * 0.5,
       });
@@ -118,6 +158,7 @@ export class SceneOptimizer {
   /** Computes world bounding boxes for zone groups so off-camera wings/street are frustum-culled as whole batches. */
   public registerCullingGroups(targets: ZoneCullingTargets): void {
     this.groupBoxes.clear();
+    this.elevatorShaftBox = null;
     const list = Object.values(targets) as Array<THREE.Object3D | null | undefined>;
     for (let i = 0; i < list.length; i++) {
       const obj = list[i];
@@ -128,8 +169,26 @@ export class SceneOptimizer {
         // Generous 2m pad accounts for small animated parts (cars, curtains, door swings)
         box.expandByScalar(2.0);
         this.groupBoxes.set(obj, box);
+        if (obj === targets.elevator) {
+          // Cover full vertical travel of the cab across all 3 floors
+          this.elevatorShaftBox = box.clone();
+          this.elevatorShaftBox.min.y = Math.min(this.elevatorShaftBox.min.y, 0);
+          this.elevatorShaftBox.max.y = Math.max(this.elevatorShaftBox.max.y, 13.5);
+        }
       }
     }
+  }
+
+  /** Registers per-room furniture chunks for fine-grained floor/frustum culling & >12m distant LOD. */
+  public registerRoomChunks(chunks: RoomCullChunk[]): void {
+    this.roomChunks = chunks;
+    this.lodTimer = 1.0;
+    this.lastPlayerRoomKey = '';
+  }
+
+  /** Registers 30x30m spatial tree grid cells for frustum + indoor 40m radius culling. */
+  public registerTreeCells(cells: TreeCellRecord[]): void {
+    this.treeCells = cells;
   }
 
   /**
@@ -177,17 +236,17 @@ export class SceneOptimizer {
    * Trims expensive shadow casters on Medium quality (skips tiny decorative props with small bounding radius)
    * while restoring full shadow casting on High. Low already disables shadowMap globally.
    */
-  public applyShadowPolicy(scene: THREE.Scene, quality: QualityPreset): void {
+  public applyShadowPolicy(scene: THREE.Scene, quality: QualityPreset, lowFollowingShadows = false): void {
     scene.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh)) return;
       const orig = this.originalCastShadow.get(obj);
       if (orig === undefined) return;
       if (quality === 'high') {
         obj.castShadow = orig;
-      } else if (quality === 'low') {
+      } else if (quality === 'low' && !lowFollowingShadows) {
         obj.castShadow = false;
       } else {
-        // Medium: keep shadows on major architecture, trees, cars, desks, chairs; skip tiny clutter
+        // Medium & Low-Polish: keep shadows on major architecture, trees, cars, desks, chairs; skip tiny clutter
         if (!orig) {
           obj.castShadow = false;
           return;
@@ -215,6 +274,9 @@ export class SceneOptimizer {
     quality: QualityPreset,
     targets: ZoneCullingTargets,
     interactables?: CullingInteractables | null,
+    dt = 0.016,
+    rooms?: RoomInfo[],
+    lowFollowingShadows = false,
   ): void {
     camera.updateMatrixWorld();
     this.projScreenMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
@@ -227,7 +289,7 @@ export class SceneOptimizer {
     const farOutdoors = pz > 22 || pz < -40 || px > 70 || px < -70;
     const veryFarOutdoors = pz > 42 || pz < -48 || Math.abs(px) > 74;
     const outdoorsFromMain = pz > 17 || pz < -33 || Math.abs(px) > 42;
-    const shadowsActive = quality !== 'low';
+    const shadowsActive = quality !== 'low' || lowFollowingShadows;
 
     if (fly) {
       this.activeZone = 'Parvoz (Barchasi)';
@@ -243,7 +305,21 @@ export class SceneOptimizer {
 
     let culled = 0;
 
-    // 1. Static chunked building geometry: strict view-cone + vertical floor-band + outdoor occlusion culling
+    // Determine player's active interior room once for static, street & closed-room wall culling
+    let playerRoom: RoomInfo | null = null;
+    if (indoors && !fly && rooms) {
+      for (let i = 0; i < rooms.length; i++) {
+        const r = rooms[i];
+        if (r.f === curFloor && px >= r.x0 && px <= r.x1 && pz >= r.z0 && pz <= r.z1) {
+          playerRoom = r;
+          break;
+        }
+      }
+    }
+    const nearAtrium = Math.abs(px) < 13.5 && pz > -6.5 && pz < 12.5;
+    const nearStairs = (px >= -28.5 && px <= -21.5) || (px >= 21.5 && px <= 28.5);
+
+    // 1. Static chunked building geometry: strict view-cone + vertical floor-band + wing occlusion culling
     for (let i = 0; i < this.staticChunks.length; i++) {
       const ch = this.staticChunks[i];
       if (ch.isGlobal) {
@@ -251,7 +327,7 @@ export class SceneOptimizer {
         continue;
       }
 
-      // Vertical floor & far-outdoor interior occlusion
+      // Vertical floor, off-wing interior & far-outdoor occlusion
       if (!fly) {
         if (indoors) {
           if (ch.floorBand === 4 && curFloor <= 2) {
@@ -259,16 +335,26 @@ export class SceneOptimizer {
             culled++;
             continue;
           }
-          if (
-            ch.interiorOnly &&
-            ch.floorBand >= 1 &&
-            ch.floorBand <= 3 &&
-            ch.floorBand !== curFloor &&
-            !ch.overlapsOpenShaft
-          ) {
+          // Wing isolation for enclosed interior chunks (left wing C and right wing D)
+          if (ch.interiorOnly && ch.wing === 'L' && !inLeftWing) {
             ch.mesh.visible = false;
             culled++;
             continue;
+          }
+          if (ch.interiorOnly && ch.wing === 'R' && !inRightWing) {
+            ch.mesh.visible = false;
+            culled++;
+            continue;
+          }
+          // Floor-band culling: hide other floors unless player is actually in atrium/stairs/gym viewing open shaft
+          if (ch.floorBand >= 1 && ch.floorBand <= 3 && ch.floorBand !== curFloor) {
+            const canSeeAcrossFloors =
+              !playerRoom && ch.overlapsOpenShaft && (nearAtrium || nearStairs || (inRightWing && ch.wing === 'R'));
+            if (!canSeeAcrossFloors) {
+              ch.mesh.visible = false;
+              culled++;
+              continue;
+            }
           }
         } else if (ch.interiorOnly && (veryFarOutdoors || (quality === 'low' && farOutdoors))) {
           ch.mesh.visible = false;
@@ -314,7 +400,21 @@ export class SceneOptimizer {
     setVis(targets.restrooms, fly || !farOutdoors, true);
     setVis(targets.computerLabs, fly || !farOutdoors, true);
     setVis(targets.corridorFurn, fly || !farOutdoors, true);
-    setVis(targets.elevator, fly || !outdoorsFromMain, false);
+
+    // Elevator: scoped to central atrium proximity + shaft frustum check (never modifies elevator.ts)
+    if (targets.elevator) {
+      let elevVis = fly || (!outdoorsFromMain && nearAtrium);
+      if (elevVis && !fly && this.elevatorShaftBox) {
+        this.tmpPlayerVec.set(px, py + 1.4, pz);
+        this.elevatorShaftBox.clampPoint(this.tmpPlayerVec, this.tmpVec);
+        const elevDistSq = this.tmpVec.distanceToSquared(this.tmpPlayerVec);
+        if (elevDistSq > 4.0) {
+          elevVis = this.frustum.intersectsBox(this.elevatorShaftBox);
+        }
+      }
+      targets.elevator.visible = elevVis;
+      if (!elevVis) culled++;
+    }
 
     // Classrooms & teacher desks: visible through front windows up to z < 42 on Medium/High; culled sooner on Low
     const showClassrooms = fly || (quality === 'low' ? !outdoorsFromMain : !veryFarOutdoors);
@@ -324,11 +424,111 @@ export class SceneOptimizer {
     // Fine interior architectural details (baseboards, radiators, sockets, ceiling LEDs)
     setVis(targets.archDetails, fly || !veryFarOutdoors, true);
 
-    // Street & front yard (cars, benches, streetlamps): skipped immediately when facing away or deep inside rear wing
-    const showStreet = fly || !(indoors && pz < -12);
+    // Street & front yard (cars, benches, streetlamps): skipped when indoors away from front windows
+    const showStreet = fly || !(indoors && pz < 1.5);
     setVis(targets.streetYard, showStreet, true);
 
-    // 3. Interactables (doors, water coolers, smartboards)
+    // 3. Per-room furniture chunks: floor-band + wall-occlusion + camera frustum culling + 0.25s/room-change >12m LOD
+    if (this.roomChunks.length > 0) {
+      this.tmpPlayerVec.set(px, py + 1.5, pz);
+      const playerRoomSuffix = playerRoom ? `room-${playerRoom.id}` : '';
+      const CORRIDOR_ROOM_DIST_SQ = 7.5 * 7.5;
+
+      for (let i = 0; i < this.roomChunks.length; i++) {
+        const chunk = this.roomChunks[i];
+
+        // Preserve wing isolation if chunk wraps a whole wing module (e.g. library)
+        if (!fly && chunk.group === targets.library && !inLeftWing) {
+          chunk.group.visible = false;
+          culled++;
+          continue;
+        }
+
+        if (!fly && indoors) {
+          // Floor-band culling (open atrium / stairwells stay visible across floors)
+          if (chunk.floorBand >= 1 && chunk.floorBand <= 3 && chunk.floorBand !== curFloor && !chunk.isOpenArea) {
+            chunk.group.visible = false;
+            culled++;
+            continue;
+          }
+
+          // Closed-room wall occlusion: opaque classroom/lab/restroom walls hide furniture in other closed rooms
+          if (!chunk.isOpenArea && chunk.id.includes('room-')) {
+            const isOwnRoom = playerRoomSuffix !== '' && chunk.id.endsWith(playerRoomSuffix);
+            if (!isOwnRoom) {
+              if (playerRoom) {
+                // Inside an enclosed room: solid walls separate all other closed rooms
+                chunk.group.visible = false;
+                culled++;
+                continue;
+              }
+              chunk.box.clampPoint(this.tmpPlayerVec, this.tmpVec);
+              const dSq = this.tmpVec.distanceToSquared(this.tmpPlayerVec);
+              if (dSq > CORRIDOR_ROOM_DIST_SQ) {
+                chunk.group.visible = false;
+                culled++;
+                continue;
+              }
+            }
+          }
+        }
+
+        const vis = this.frustum.intersectsBox(chunk.box);
+        chunk.group.visible = vis;
+        if (!vis) culled++;
+      }
+
+      // Compute current room key so LOD refreshes immediately on room change or every 0.25s (never every frame)
+      const roomKey = playerRoom ? `r${playerRoom.id}` : indoors ? `f${curFloor}` : 'out';
+      this.lodTimer += dt;
+      if (roomKey !== this.lastPlayerRoomKey || this.lodTimer >= 0.25) {
+        this.lodTimer = 0;
+        this.lastPlayerRoomKey = roomKey;
+        const DIST_SQ = 12 * 12;
+        for (let i = 0; i < this.roomChunks.length; i++) {
+          const chunk = this.roomChunks[i];
+          if (!chunk.setLod) continue;
+          chunk.box.clampPoint(this.tmpPlayerVec, this.tmpVec);
+          const distSq = this.tmpVec.distanceToSquared(this.tmpPlayerVec);
+          const wantDistant = distSq > DIST_SQ;
+          if (chunk.currentDistant !== wantDistant) {
+            chunk.currentDistant = wantDistant;
+            chunk.setLod(wantDistant);
+          }
+        }
+      }
+    }
+
+    // 4. 30x30m Tree Grid Cells: frustum culling + indoor 40m radius limit (keeps trees visible through windows)
+    if (this.treeCells.length > 0) {
+      const INDOOR_TREE_R2 = 40 * 40;
+      const SHADOW_TREE_R2 = 18 * 18;
+      for (let i = 0; i < this.treeCells.length; i++) {
+        const cell = this.treeCells[i];
+        let vis = this.frustum.intersectsBox(cell.box);
+        if (vis && indoors && !fly) {
+          const cx = clamp(px, cell.box.min.x, cell.box.max.x);
+          const cz = clamp(pz, cell.box.min.z, cell.box.max.z);
+          const dx = cx - px;
+          const dz = cz - pz;
+          if (dx * dx + dz * dz > INDOOR_TREE_R2) {
+            vis = false;
+          }
+        } else if (!vis && shadowsActive && !indoors) {
+          const cx = clamp(px, cell.box.min.x, cell.box.max.x);
+          const cz = clamp(pz, cell.box.min.z, cell.box.max.z);
+          const dx = cx - px;
+          const dz = cz - pz;
+          if (dx * dx + dz * dz < SHADOW_TREE_R2) {
+            vis = true;
+          }
+        }
+        cell.group.visible = vis;
+        if (!vis) culled++;
+      }
+    }
+
+    // 5. Interactables (doors, water coolers, smartboards)
     if (interactables) {
       culled += interactables.updateCulling(this.frustum, px, py, pz, fly);
     }
