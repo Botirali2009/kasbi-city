@@ -234,6 +234,35 @@ export interface WindowOpeningSpec {
   inwardDir: number;
 }
 
+export interface LibraryZoneSpec {
+  x0: number;
+  x1: number;
+  z0: number;
+  z1: number;
+  floorY: number;
+  topY: number;
+}
+
+export interface AssemblyHallZoneSpec {
+  x0: number;
+  x1: number;
+  z0: number;
+  z1: number;
+  floorY: number;
+  topY: number;
+  stageY: number;
+  stageZ0: number;
+  stageZ1: number;
+  screenX: number;
+  screenY: number;
+  screenZ: number;
+  screenW: number;
+  screenH: number;
+  panelX: number;
+  panelY: number;
+  panelZ: number;
+}
+
 export type CollisionBox = [number, number, number, number, number, number]; // x0,z0,x1,z1,y0,y1
 export type SurfaceEntry = [number, number, number, number, number] | [number, number, number, number, number, number];
 
@@ -286,6 +315,8 @@ export class GeometryBuilder {
   public indoorFlags: IndoorFlagSpec[] = [];
   public windows: WindowOpeningSpec[] = [];
   public lamps: Array<[number, number, number]> = [];
+  public libraryZone: LibraryZoneSpec | null = null;
+  public assemblyHallZone: AssemblyHallZoneSpec | null = null;
 
   private getBuf(m: string): GeomBuf {
     let b = this.bufs[m];

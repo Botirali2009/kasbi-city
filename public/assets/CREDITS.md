@@ -32,4 +32,6 @@ All external textures and HDRI environment maps used in **Kasbi City 3D** are re
 ## Procedural 3D Interior Geometry (`src/world/`)
 
 - All Stage 2 interior furniture, ergonomic student desks & chairs, teacher desks, interactive smartboard slides, live wall clocks, PC workstations with curved cables, corridor lockers, sorting bins, fire cabinets, CCTV domes, door hardware, and sculpted ceramic restroom fixtures are 100% procedurally generated via Three.js (`InstancedMesh`, `ExtrudeGeometry`, `LatheGeometry`, `TubeGeometry`, and HTML5 Canvas) with zero additional external asset downloads.
+- All Stage 3 Library (`src/world/library.ts`: bookshelves, 3,000+ instanced books with book-spine atlas & impostors, reading lounge, globe, magazine/newspaper racks) and Assembly Hall (`src/world/assemblyHall.ts`: pleated velvet curtains, interactive LED screen, podium + mic, PA speakers, lighting truss + SpotLights, 234 instanced folding auditorium chairs, acoustic wall panels, sconces, EXIT icon) assets are 100% procedurally generated in Three.js with zero external downloads.
+
 

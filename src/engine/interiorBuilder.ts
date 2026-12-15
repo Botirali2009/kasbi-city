@@ -1448,66 +1448,108 @@ function buildLeftBlock(gb: GeometryBuilder): void {
   gb.wall({ ax: 'x', c: -21.5, a0: X0 + 0.3, a1: X_COR_W, y0: y2, y1: y2Top, mn: 'intWall', mp: 'intWall' });
 
   // (a) HUGE Faollar zali (x = -65.7..-49.1, z = -11.9..8.7 -> 16.6m x 20.6m = 342 m2!)
-  // Stage placed cleanly on the SOUTH wall (z = 8.6), EXACTLY matching the hand-drawn sketch!
+  // Stage placed cleanly on the SOUTH wall (z = 4.65..8.65, height 0.86m) + 3-tier rear seating risers!
   {
-    const S = y2 + 0.72;
-    gb.box(-64.2, y2, 4.8, -50.6, S, 8.65, { d: 'metal', py: 'desk' });
-    gb.addPlat(-64.2, 4.8, -50.6, 8.65, S);
-    gb.addCol(-64.2, 4.8, -50.6, 8.65, y2, y2 + 0.45);
-    // Stage access steps on west & east sides
-    [
-      [-64.2, -62.7],
-      [-52.1, -50.6],
-    ].forEach(([xa, xb]) => {
-      for (let k = 0; k < 3; k++) {
-        gb.box(xa, y2, 4.8 - (k + 1) * 0.3, xb, S - 0.18 * (k + 1), 4.8 - k * 0.3, 'wood');
-      }
-      gb.addRamp(xa, 3.9, xb, 4.8, y2, S);
-    });
-    // Crimson curtains & huge LED screen along south back wall (z = 8.6) facing north toward seats!
-    gb.box(-64.2, S, 8.45, -62.2, y2Top - 0.1, 8.65, 'curtain');
-    gb.box(-52.6, S, 8.45, -50.6, y2Top - 0.1, 8.65, 'curtain');
-    gb.box(-64.2, y2Top - 0.8, 8.35, -50.6, y2Top - 0.05, 8.65, 'curtain');
-    gb.box(-61.8, S + 0.5, 8.52, -53.0, S + 2.95, 8.62, 'metal');
-    gb.picX('bigScreen', 8.52, -61.7, -53.1, S + 0.58, S + 2.87, -1, 0.008);
-    // Speaker podium on stage
-    gb.box(-53.8, S, 5.3, -53.0, S + 1.12, 5.9, 'wood');
-    gb.box(-53.85, S + 1.12, 5.25, -52.95, S + 1.18, 5.95, 'desk');
+    const S = y2 + 0.86;
+    // Stage structural deck (matte black fascia, warm varnished wood top, subtle black edge trim)
+    gb.box(-64.4, y2, 4.65, -50.4, S - 0.04, 8.65, 'metal');
+    gb.box(-64.44, S - 0.04, 4.6, -50.36, S, 8.65, { d: 'metal', py: 'desk' });
+    gb.addPlat(-64.4, 4.65, -50.4, 8.65, S);
+    gb.addCol(-64.4, 4.65, -50.4, 8.65, y2, y2 + 0.55);
 
-    // 13 wide rows × 18 emerald-teal auditorium seats facing SOUTH toward the stage (central aisle at x = -58.2..-56.6)
+    // Stage access staircases on west & east sides with smooth walkable ramps
+    [
+      [-64.4, -62.8],
+      [-52.0, -50.4],
+    ].forEach(([xa, xb]) => {
+      for (let k = 0; k < 4; k++) {
+        const h = S - 0.215 * (k + 1);
+        if (h > y2 + 0.02) {
+          gb.box(xa, y2, 4.65 - (k + 1) * 0.28, xb, h, 4.65 - k * 0.28, { d: 'metal', py: 'wood' });
+        }
+      }
+      gb.addRamp(xa, 3.53, xb, 4.65, y2, S);
+    });
+
+    // Subtle 3-tier rear audience floor risers (rows 7..12) with smooth center-aisle ramp!
+    // Keeps entrance (z = -1.35..1.35) and spawn (z = -1.8) 100% level at y2!
+    const risers: Array<[number, number, number]> = [
+      [-6.3, -4.0, 0.16],
+      [-8.6, -6.3, 0.32],
+      [-11.85, -8.6, 0.48],
+    ];
+    risers.forEach(([rz0, rz1, rh]) => {
+      gb.box(-65.65, y2, rz0, -58.2, y2 + rh, rz1, { d: 'metal', py: 'floorRoom' });
+      gb.box(-56.6, y2, rz0, -49.15, y2 + rh, rz1, { d: 'metal', py: 'floorRoom' });
+      gb.addPlat(-65.65, rz0, -58.2, rz1, y2 + rh);
+      gb.addPlat(-56.6, rz0, -49.15, rz1, y2 + rh);
+    });
+    // Smooth gently-sloped center aisle ramp rising from z = -4.0 (y2) to z = -8.6 (y2 + 0.48) + top landing
+    for (let k = 0; k < 12; k++) {
+      const t0 = k / 12;
+      const t1 = (k + 1) / 12;
+      const za = -4.0 - t0 * 4.6;
+      const zb = -4.0 - t1 * 4.6;
+      const rh = 0.48 * ((t0 + t1) * 0.5);
+      gb.box(-58.2, y2, zb, -56.6, y2 + rh, za, { d: 'metal', py: 'carpet' });
+    }
+    gb.box(-58.2, y2, -11.85, -56.6, y2 + 0.48, -8.6, { d: 'metal', py: 'carpet' });
+    gb.addRamp(-58.2, -8.6, -56.6, -4.0, y2 + 0.48, y2);
+    gb.addPlat(-58.2, -11.85, -56.6, -8.6, y2 + 0.48);
+
+    // Collision boxes for the 13 instanced seating rows (rendered in src/world/assemblyHall.ts)
     for (let row = 0; row < 13; row++) {
       const sz = 2.6 - row * 1.02;
-      [
-        [-64.4, 9],
-        [-56.4, 9],
-      ].forEach(([bx, cnt]) => {
-        for (let i = 0; i < cnt; i++) {
-          const sx = bx + i * 0.66;
-          gb.box(sx + 0.04, y2 + 0.42, sz - 0.44, sx + 0.6, y2 + 0.48, sz, 'chairB');
-          gb.box(sx + 0.04, y2 + 0.48, sz - 0.5, sx + 0.6, y2 + 0.98, sz - 0.44, { d: 'chairB', nz: 'wood' });
-        }
-        gb.box(bx, y2, sz - 0.24, bx + cnt * 0.66, y2 + 0.42, sz - 0.2, 'metal');
-        gb.addCol(bx, sz - 0.5, bx + cnt * 0.66, sz, y2, y2 + 0.9);
-      });
+      const rowY = row >= 11 ? y2 + 0.48 : row >= 9 ? y2 + 0.32 : row >= 7 ? y2 + 0.16 : y2;
+      gb.addCol(-64.4, sz - 0.5, -58.46, sz + 0.02, rowY, rowY + 0.95);
+      gb.addCol(-56.4, sz - 0.5, -50.46, sz + 0.02, rowY, rowY + 0.95);
     }
+
+    // Ceiling auditorium LED downlights
     for (let i = 0; i < 3; i++) {
       for (let j = 0; j < 4; j++) {
         gb.box(-63.0 + i * 5.6 - 0.4, TOP - 0.06, -9.5 + j * 5.2 - 0.4, -63.0 + i * 5.6 + 0.4, TOP, -9.5 + j * 5.2 + 0.4, { d: 'white', ny: 'lamp' });
       }
     }
+
+    // Register Stage 3 Assembly Hall zone & interactive screen + wall lighting control panel
+    gb.assemblyHallZone = {
+      x0: -65.7,
+      x1: -49.1,
+      z0: -11.9,
+      z1: 8.7,
+      floorY: y2,
+      topY: TOP,
+      stageY: S,
+      stageZ0: 4.65,
+      stageZ1: 8.65,
+      screenX: -57.4,
+      screenY: S + 1.66,
+      screenZ: 8.46,
+      screenW: 8.9,
+      screenH: 2.55,
+      panelX: -49.14,
+      panelY: y2 + 1.42,
+      panelZ: 3.25,
+    };
   }
 
   // (b) Kutubxona (Library: x = -65.7..-49.1, z = -21.4..-12.1 -> 16.6m x 9.3m = 154 m2!)
+  // Detailed shelving, 3,000+ instanced books, lounge, globe, racks & lamp fixtures rendered in src/world/library.ts
   {
-    // Librarian checkout desk with full interactive PC workstation & grounded swivel chair
-    gb.box(-52.2, y2, -15.6, -50.8, y2 + 0.98, -13.6, { d: 'white', py: 'desk' });
+    // L-shaped Librarian Circulation Counter near SE corner (clear of doorway z = -17.6..-16.2 and spawn -51.2, -16.8!)
+    gb.box(-51.25, y2, -15.45, -50.4, y2 + 0.98, -12.6, { d: 'white', py: 'desk' });
+    gb.box(-50.4, y2, -13.25, -49.2, y2 + 0.98, -12.6, { d: 'white', py: 'desk' });
+    gb.addCol(-51.25, -15.45, -50.4, -12.6, y2, y2 + 1.15);
+    gb.addCol(-50.4, -13.25, -49.2, -12.6, y2, y2 + 1.15);
+
     addPcWorkstation(gb, {
       id: 'c2-library-pc',
-      label: '2-qavat Kutubxona katalogi',
+      label: 'Kutubxonachi kompyuteri',
       deskTopY: y2 + 0.98,
       floorY: y2,
-      sx: -51.1,
-      sz: -14.55,
+      sx: -50.72,
+      sz: -14.62,
       nx: -1,
       nz: 0,
       screenW: 0.46,
@@ -1515,29 +1557,68 @@ function buildLeftBlock(gb: GeometryBuilder): void {
       withTower: true,
       compact: true,
     });
-    addSwivelChair(gb, -52.52, y2, -14.55, 1, 0, 'chairNavy');
-    gb.addCol(-52.2, -15.6, -50.8, -13.6, y2, y2 + 1.2);
+    addSwivelChair(gb, -49.85, y2, -14.55, -1, 0, 'chairNavy');
 
-    // 5 spacious double-sided book stacks on west half (-65.0..-56.5)
-    [-64.2, -62.0, -59.8, -57.6].forEach((sx) => {
-      gb.box(sx - 0.28, y2, -20.6, sx + 0.28, y2 + 2.15, -13.2, { d: 'wood', px: 'bookshelf', nx: 'bookshelf' });
-      gb.addCol(sx - 0.28, -20.6, sx + 0.28, -13.2, y2, y2 + 2.15);
-    });
-    // Reading tables & grounded 4-leg chairs on east-center study zone (-55.5..-50.0)
-    [
-      [-54.4, -19.2],
-      [-51.8, -19.2],
-      [-54.4, -15.2],
-    ].forEach(([rx, rz]) => {
-      addGroundedTable(gb, rx - 0.95, y2, rz - 0.6, rx + 0.95, rz + 0.6, 0.78, 'desk', 'metal');
-      [-0.45, 0.45].forEach((ox) => {
-        addStudentChair(gb, rx + ox, y2, rz - 0.84, 0, 1, 'chairG');
-        addStudentChair(gb, rx + ox, y2, rz + 0.84, 0, -1, 'chairG');
+    // 3 Standing Catalog PC Kiosks along stack entrance (pedestals built in src/world/library.ts)
+    [-15.0, -16.4, -17.8].forEach((kz, idx) => {
+      addPcWorkstation(gb, {
+        id: `c2-catalog-pc-${idx + 1}`,
+        label: `Elektron katalog #${idx + 1}`,
+        deskTopY: y2 + 1.04,
+        floorY: y2,
+        sx: -55.46,
+        sz: kz,
+        nx: 1,
+        nz: 0,
+        screenW: 0.44,
+        screenH: 0.27,
+        withTower: false,
+        compact: true,
       });
-      gb.addCol(rx - 0.95, rz - 0.6, rx + 0.95, rz + 0.6, y2, y2 + 0.85);
+      gb.addCol(-55.72, kz - 0.36, -55.05, kz + 0.36, y2, y2 + 1.45);
     });
-    gb.lampAt(-61.0, -16.8, y2 + 0.85);
-    gb.lampAt(-54.5, -16.8, y2 + 0.85);
+
+    // Collision boxes for the 5 double-sided freestanding book stacks + perimeter shelving
+    [-64.0, -62.2, -60.4, -58.6, -56.8].forEach((sx) => {
+      gb.addCol(sx - 0.28, -20.12, sx + 0.28, -13.68, y2, y2 + 2.08);
+    });
+    gb.addCol(-64.8, -21.38, -50.2, -20.98, y2, y2 + 2.1);
+    gb.addCol(-64.8, -12.52, -56.4, -12.12, y2, y2 + 2.1);
+    // Soft lounge sofa & coffee table collisions
+    gb.addCol(-54.8, -13.25, -52.4, -12.35, y2, y2 + 0.9);
+    gb.addCol(-54.18, -14.3, -53.02, -13.6, y2, y2 + 0.5);
+    // Globe pedestal & magazine rack collisions
+    gb.addCol(-55.66, -20.06, -55.14, -19.54, y2, y2 + 1.45);
+    gb.addCol(-49.68, -20.32, -49.16, -18.68, y2, y2 + 1.48);
+
+    // 4-6 Person Reading Study Tables with grounded ergonomic chairs in the NE study zone
+    // 6-seat study table (-53.2, -19.55)
+    addGroundedTable(gb, -54.3, y2, -20.12, -52.1, -18.98, 0.78, 'desk', 'metal');
+    gb.addCol(-54.3, -20.12, -52.1, -18.98, y2, y2 + 0.85);
+    [-53.9, -53.2, -52.5].forEach((cx, idx) => {
+      addStudentChair(gb, cx, y2, -20.34, 0, 1, 'chairB', 0.96, (idx - 1) * 0.06);
+      addStudentChair(gb, cx, y2, -18.74, 0, -1, 'chairB', 0.96, (1 - idx) * 0.05);
+    });
+    // 4-seat study table (-50.65, -19.55)
+    addGroundedTable(gb, -51.45, y2, -20.1, -49.85, -19.0, 0.78, 'desk', 'metal');
+    gb.addCol(-51.45, -20.1, -49.85, -19.0, y2, y2 + 0.85);
+    [-51.02, -50.28].forEach((cx, idx) => {
+      addStudentChair(gb, cx, y2, -20.34, 0, 1, 'chairG', 0.96, idx === 0 ? -0.05 : 0.07);
+      addStudentChair(gb, cx, y2, -18.74, 0, -1, 'chairG', 0.96, idx === 0 ? 0.06 : -0.04);
+    });
+
+    gb.lampAt(-61.8, -16.8, y2 + 0.85);
+    gb.lampAt(-57.6, -16.8, y2 + 0.85);
+    gb.lampAt(-52.5, -16.8, y2 + 0.85);
+
+    gb.libraryZone = {
+      x0: -65.7,
+      x1: -49.1,
+      z0: -21.4,
+      z1: -12.1,
+      floorY: y2,
+      topY: TOP,
+    };
   }
 
   // (c) Super-Detailed Robototexnika Laboratoriyasi (x = -65.7..-49.1, z = -34.7..-21.6 -> 16.6m x 13.1m = 217 m2!)

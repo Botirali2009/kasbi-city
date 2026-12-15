@@ -16,6 +16,8 @@ import { buildTeacherAndBoards, type TeacherBoardsHandle } from '../world/teache
 import { buildComputerLabStations } from '../world/computerLab';
 import { buildCorridorFurniture } from '../world/corridorFurniture';
 import { buildRestroomFixtures } from '../world/restrooms';
+import { buildLibraryInterior } from '../world/library';
+import { buildAssemblyHall, type AssemblyHallHandle } from '../world/assemblyHall';
 import type { PcStationSpec, WaterCoolerSpec } from './geometryBuilder';
 import type { HudSnapshot, JoystickState, PcSession, QualityPreset, RoomInfo, Spot, UserSettings } from '../types/scene';
 
@@ -174,6 +176,7 @@ export class SchoolEngine {
   private archDetails: ArchDetailsHandle | null = null;
   private stage2Modules: Stage2ModuleHandle[] = [];
   private teacherBoards: TeacherBoardsHandle | null = null;
+  private assemblyHall: AssemblyHallHandle | null = null;
   private devZoneHandle!: { group: THREE.Group; dispose: () => void };
 
   private staticMeshes: THREE.Mesh[] = [];
@@ -411,14 +414,17 @@ export class SchoolEngine {
     this.archDetails = buildArchitecturalDetails(gb, this.matLib.mats, this.settings.quality);
     this.scene.add(this.archDetails.group);
 
-    // Stage 2: High-detail instanced interior furniture, equipment, corridors, restrooms & live clocks
+    // Stage 2 & 3: High-detail instanced interior furniture, equipment, corridors, restrooms, library & assembly hall
     const classroomFurn = buildClassroomFurniture(gb, this.matLib.mats, this.settings.quality);
     this.teacherBoards = buildTeacherAndBoards(gb, this.matLib.mats, this.settings.quality);
     const computerLabs = buildComputerLabStations(gb, this.matLib.mats, this.settings.quality);
     const corridorFurn = buildCorridorFurniture(gb, this.matLib.mats, this.settings.quality);
     const restrooms = buildRestroomFixtures(gb, this.matLib.mats, this.settings.quality);
-    this.stage2Modules = [classroomFurn, computerLabs, corridorFurn, restrooms];
+    const library = buildLibraryInterior(gb, this.matLib.mats, this.settings.quality);
+    this.assemblyHall = buildAssemblyHall(gb, this.matLib.mats, this.settings.quality);
+    this.stage2Modules = [classroomFurn, computerLabs, corridorFurn, restrooms, library];
     this.scene.add(this.teacherBoards.group);
+    this.scene.add(this.assemblyHall.group);
     this.stage2Modules.forEach((m) => this.scene.add(m.group));
 
     const extras = buildExteriorDynamic(this.scene, gb, this.matLib.mats, maxAniso);
@@ -426,6 +432,7 @@ export class SchoolEngine {
     this.extraDisposables.push(...extras.disposables);
 
     this.interactables = new InteractableManager(this.scene, gb, this.matLib.mats);
+    this.interactables.attachAssemblyHall(this.assemblyHall);
 
     this.col = gb.col;
     this.sur = gb.sur;
@@ -728,6 +735,7 @@ export class SchoolEngine {
     this.matLib.setQuality(preset, maxAniso, this.isPlayerIndoors());
     this.archDetails?.setQuality(preset);
     this.teacherBoards?.setQuality(preset);
+    this.assemblyHall?.setQuality(preset);
     this.stage2Modules.forEach((m) => m.setQuality(preset));
     this.loadSkyHdri(preset);
     this.fog.far = q.fogFar;
@@ -1016,7 +1024,7 @@ export class SchoolEngine {
       this.paused = true;
       this.footsteps.playPcPowerOn();
       this.emitHud();
-    } else if (res.kind === 'smartboard') {
+    } else if (res.kind === 'smartboard' || res.kind === 'stageScreen' || res.kind === 'stageLights') {
       if (res.isOn) this.footsteps.playPcPowerOn();
       else this.footsteps.playPcShutdown();
       this.emitHud();
@@ -1654,6 +1662,8 @@ export class SchoolEngine {
     this.archDetails?.dispose();
     this.teacherBoards?.dispose();
     this.teacherBoards = null;
+    this.assemblyHall?.dispose();
+    this.assemblyHall = null;
     this.stage2Modules.forEach((m) => m.dispose());
     this.stage2Modules = [];
     this.interactables?.dispose();

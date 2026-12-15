@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { clamp } from './constants';
 import type {
+  AssemblyHallZoneSpec,
   CollisionBox,
   GeometryBuilder,
   InteractiveDoorSpec,
@@ -8,6 +9,7 @@ import type {
   SmartBoardSpec,
   WaterCoolerSpec,
 } from './geometryBuilder';
+import type { AssemblyHallHandle } from '../world/assemblyHall';
 import type { InteractionPrompt, MonitorScreenRect } from '../types/scene';
 
 interface DynamicDoor {
@@ -51,6 +53,8 @@ export type TriggerResult =
   | { kind: 'cooler'; cooler: WaterCoolerSpec }
   | { kind: 'pc'; pc: PcStationSpec; alreadyOn: boolean }
   | { kind: 'smartboard'; isOn: boolean; label: string }
+  | { kind: 'stageScreen'; isOn: boolean }
+  | { kind: 'stageLights'; isOn: boolean }
   | null;
 
 const MAX_SWING_RAD = (96 * Math.PI) / 180;
@@ -98,16 +102,22 @@ export class InteractableManager {
   private screenPlaneGeo!: THREE.PlaneGeometry;
   private ledGeo!: THREE.BoxGeometry;
 
+  private assemblyHall: AssemblyHallHandle | null = null;
+  private assemblySpec: AssemblyHallZoneSpec | null = null;
+
   private activeTarget:
     | { kind: 'door'; index: number; prompt: InteractionPrompt }
     | { kind: 'cooler'; index: number; prompt: InteractionPrompt }
     | { kind: 'pc'; index: number; prompt: InteractionPrompt }
     | { kind: 'smartboard'; index: number; prompt: InteractionPrompt }
+    | { kind: 'stageScreen'; prompt: InteractionPrompt }
+    | { kind: 'stageLights'; prompt: InteractionPrompt }
     | null = null;
 
   constructor(scene: THREE.Scene, gb: GeometryBuilder, mats: Record<string, THREE.Material>) {
     this.coolers = gb.coolers.slice();
     this.pcs = gb.pcs.slice();
+    this.assemblySpec = gb.assemblyHallZone;
 
     this.buildDoors(gb, mats);
     this.buildSmartBoards(gb);
@@ -116,6 +126,10 @@ export class InteractableManager {
     this.initMonitorSystem();
 
     scene.add(this.root);
+  }
+
+  public attachAssemblyHall(hall: AssemblyHallHandle): void {
+    this.assemblyHall = hall;
   }
 
   /**
@@ -1508,6 +1522,60 @@ export class InteractableManager {
       }
     }
 
+    // Check Assembly Hall wall lighting panel (pult) & giant stage screen
+    if (this.assemblyHall && this.assemblySpec) {
+      const az = this.assemblySpec;
+      if (Math.abs(py - az.floorY) < 1.8) {
+        // 1) Wall-mounted stage lighting control panel
+        const pdx = az.panelX - px;
+        const pdz = az.panelZ - pz;
+        const pdist = Math.hypot(pdx, pdz);
+        if (pdist < 2.65) {
+          const pdot = pdist > 0.05 ? (pdx * fwdX + pdz * fwdZ) / pdist : 1;
+          if (pdot > 0.1) {
+            const score = pdist - pdot * 0.75;
+            if (score < bestScore) {
+              bestScore = score;
+              const lightsOn = this.assemblyHall.areStageLightsOn();
+              nextTarget = {
+                kind: 'stageLights',
+                prompt: {
+                  kind: 'stageLights',
+                  action: lightsOn ? "Sahna chiroqlarini o'chirish" : 'Sahna chiroqlarini yoqish',
+                  label: 'Sahna yoritish pulti',
+                },
+              };
+            }
+          }
+        }
+
+        // 2) Giant stage LED / projection screen (toggleable from stage or front auditorium area)
+        if (px > az.x0 && px < az.x1 && pz > az.z0 && pz < az.z1) {
+          const sdx = az.screenX - px;
+          const sdz = az.screenZ - pz;
+          const sdist = Math.hypot(sdx, sdz);
+          if (sdist < 7.6) {
+            const sdot = sdist > 0.05 ? (sdx * fwdX + sdz * fwdZ) / sdist : 1;
+            if (sdot > 0.42) {
+              const score = sdist * 0.45 - sdot * 0.75;
+              if (score < bestScore) {
+                bestScore = score;
+                const scrOn = this.assemblyHall.isScreenOn();
+                nextTarget = {
+                  kind: 'stageScreen',
+                  prompt: {
+                    kind: 'stageScreen',
+                    action: scrOn ? "Ekranni o'chirish" : 'Ekranni yoqish',
+                    label: 'Faollar zali ekrani',
+                  },
+                };
+              }
+            }
+          }
+        }
+      }
+    }
+
     this.activeTarget = nextTarget;
   }
 
@@ -1563,6 +1631,20 @@ export class InteractableManager {
       sb.screenMesh.material = sb.isOn ? sb.onMat : this.smartBoardOffMat;
       sb.ledMat.color.setHex(sb.isOn ? 0x22c55e : 0xf59e0b);
       return { kind: 'smartboard', isOn: sb.isOn, label: sb.spec.label };
+    }
+
+    if (this.activeTarget.kind === 'stageScreen') {
+      if (!this.assemblyHall) return null;
+      const next = !this.assemblyHall.isScreenOn();
+      this.assemblyHall.setScreenOn(next);
+      return { kind: 'stageScreen', isOn: next };
+    }
+
+    if (this.activeTarget.kind === 'stageLights') {
+      if (!this.assemblyHall) return null;
+      const next = !this.assemblyHall.areStageLightsOn();
+      this.assemblyHall.setStageLightsOn(next);
+      return { kind: 'stageLights', isOn: next };
     }
 
     if (this.activeTarget.kind === 'cooler') {
