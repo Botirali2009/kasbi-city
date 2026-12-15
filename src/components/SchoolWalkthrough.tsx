@@ -1,7 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { SPOTS } from '../engine/constants';
 import { SchoolEngine } from '../engine/schoolEngine';
-import type { HudSnapshot, JoystickState, PcSession, QualityPreset, Spot, UserSettings } from '../types/scene';
+import type {
+  HudSnapshot,
+  JoystickState,
+  LoadingProgress,
+  PcSession,
+  QualityPreset,
+  Spot,
+  UserSettings,
+} from '../types/scene';
 import SchoolPcModal from './SchoolPcModal';
 
 const INITIAL_HUD: HudSnapshot = {
@@ -42,6 +50,14 @@ const INITIAL_SETTINGS: UserSettings = {
   sound: true,
 };
 
+const INITIAL_LOADING: LoadingProgress = {
+  active: true,
+  ready: false,
+  percent: 0,
+  stage: '3D sahna tayyorlanmoqda...',
+  detail: '',
+};
+
 const GROUP_LABELS: Record<Spot['group'], string> = {
   tashqi: 'Tashqi hudud',
   asosiy: 'Asosiy bino',
@@ -67,6 +83,7 @@ export default function SchoolWalkthrough() {
   const [hudCollapsed, setHudCollapsed] = useState(false);
   const [copiedDev, setCopiedDev] = useState(false);
   const [pcSession, setPcSession] = useState<PcSession | null>(null);
+  const [loading, setLoading] = useState<LoadingProgress>(INITIAL_LOADING);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -84,6 +101,10 @@ export default function SchoolWalkthrough() {
       onPcSessionChange: (session) => {
         if (session) setOpenPanel('none');
         setPcSession(session);
+      },
+      onLoadingChange: (next) => {
+        setLoading(next);
+        if (next.active) setOpenPanel('none');
       },
       onError: (msg) => setErrorMsg(msg),
     });
@@ -111,6 +132,7 @@ export default function SchoolWalkthrough() {
   }, []);
 
   const handleStart = () => {
+    if (loading.active || !loading.ready) return;
     setStarted(true);
     engineRef.current?.startWalkthrough();
     // On desktop, engage pointer lock cleanly on start
@@ -712,52 +734,119 @@ export default function SchoolWalkthrough() {
         </div>
       )}
 
-      {/* Initial Entry Overlay over live 3D exterior preview */}
-      {!started && !errorMsg && (
-        <div className="fixed inset-0 z-40 flex items-end sm:items-center justify-center p-5 bg-gradient-to-t from-[#0d1520]/85 via-[#0d1520]/30 to-transparent">
-          <div className="w-full max-w-md rounded-2xl border border-white/15 bg-[#101822]/92 p-6 text-center shadow-2xl">
-            <div className="text-xs font-medium uppercase tracking-[0.16em] text-sky-400">
-              Qashqadaryo · Kasbi tumani
+      {/* Quality-Switch Asset Preload Overlay (when user changes quality after entering) */}
+      {started && loading.active && !errorMsg && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center p-5 bg-[#0b121c]/82">
+          <div className="w-full max-w-sm rounded-2xl border border-white/14 bg-[#101822]/96 px-6 py-5 shadow-2xl">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-medium text-slate-200">{loading.stage}</span>
+              <span className="font-mono-data tabular-nums font-semibold text-sky-400">
+                {loading.percent}%
+              </span>
             </div>
-            <h1 className="mt-1.5 text-2xl font-bold tracking-tight text-white">
+            <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+              <div
+                className="h-full rounded-full bg-sky-400 transition-[width] duration-200 ease-out"
+                style={{ width: `${Math.max(4, Math.min(100, loading.percent))}%` }}
+              />
+            </div>
+            {loading.detail && (
+              <div className="mt-2 text-right font-mono-data text-[11px] text-slate-400 tabular-nums">
+                {loading.detail}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Korzinka-Style Start & Asset Preload Screen over live 3D exterior preview */}
+      {!started && !errorMsg && (
+        <div className="fixed inset-0 z-40 flex items-end sm:items-center justify-center p-5 bg-gradient-to-t from-[#0b121c]/90 via-[#0d1520]/45 to-[#0b121c]/25">
+          <div className="w-full max-w-md rounded-2xl border border-white/15 bg-[#101822]/94 p-6 text-center shadow-2xl">
+            <div className="text-[11px] font-medium uppercase tracking-[0.18em] text-sky-400">
+              Qashqadaryo · Kasbi tumani · 3D Virtual Sayr
+            </div>
+            <h1 className="mt-2 text-2xl font-bold tracking-tight text-white">
               Kasbi tuman ixtisoslashtirilgan maktabi
             </h1>
             <p className="mt-2 text-sm text-slate-300">
               Maktab hovlisi, binosi va zamonaviy sinfxonalari bo'ylab 3D sayr
             </p>
 
-            <div className="mt-5 grid grid-cols-3 gap-2 text-[11px] text-slate-300">
-              <div className="rounded-lg bg-white/5 px-2 py-2.5 flex flex-col items-center gap-1.5">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="text-sky-400">
-                  <rect x="9" y="3" width="6" height="6" rx="1" />
-                  <rect x="2" y="13" width="6" height="6" rx="1" />
-                  <rect x="9" y="13" width="6" height="6" rx="1" />
-                  <rect x="16" y="13" width="6" height="6" rx="1" />
-                </svg>
-                <span>WASD / Joystik</span>
+            {/* Quality Selector before entering */}
+            <div className="mt-5 text-left">
+              <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1.5">
+                <span>Tasvir sifati</span>
+                <span className="text-slate-300">
+                  {settings.quality === 'low'
+                    ? 'Tezkor · Kuchsiz noutbuk'
+                    : settings.quality === 'medium'
+                      ? '1K tekstura · Muvozanatli'
+                      : '2K tekstura · Kuchli GPU'}
+                </span>
               </div>
-              <div className="rounded-lg bg-white/5 px-2 py-2.5 flex flex-col items-center gap-1.5">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="text-sky-400">
-                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
-                  <circle cx="12" cy="12" r="3" />
-                </svg>
-                <span>Sichqoncha / Esc</span>
+              <div className="grid grid-cols-3 gap-1.5">
+                {QUALITY_OPTIONS.map((opt) => {
+                  const active = settings.quality === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => handleUpdateSetting({ quality: opt.id })}
+                      className={`h-9 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[#1f53bd] text-white'
+                          : 'bg-white/6 text-slate-300 hover:bg-white/12'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
               </div>
-              <div className="rounded-lg bg-white/5 px-2 py-2.5 flex flex-col items-center gap-1.5">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="text-sky-400">
-                  <path d="M12 19V5" />
-                  <path d="m6 11 6-6 6 6" />
-                </svg>
-                <span>Space · E · F</span>
+            </div>
+
+            {/* Real horizontal loading bar (0% -> 100%) */}
+            <div className="mt-5 text-left">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-slate-200 font-medium truncate pr-2">
+                  {loading.active ? loading.stage : 'Sahna tayyor'}
+                  {loading.active && loading.detail ? ` · ${loading.detail}` : ''}
+                </span>
+                <span className="font-mono-data tabular-nums text-sky-400 font-semibold shrink-0">
+                  {loading.percent}%
+                </span>
               </div>
+              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                <div
+                  className={`h-full rounded-full transition-[width] duration-200 ease-out ${
+                    loading.ready && !loading.active ? 'bg-emerald-400' : 'bg-sky-400'
+                  }`}
+                  style={{ width: `${Math.max(3, Math.min(100, loading.percent))}%` }}
+                />
+              </div>
+            </div>
+
+            {/* Compact controls hint */}
+            <div className="mt-4 flex items-center justify-center gap-4 text-[11px] text-slate-400">
+              <span>WASD · Yurish</span>
+              <span className="text-white/20">|</span>
+              <span>Sichqoncha · Qarash</span>
+              <span className="text-white/20">|</span>
+              <span>E · F · Space</span>
             </div>
 
             <button
               type="button"
+              disabled={loading.active || !loading.ready}
               onClick={handleStart}
-              className="mt-5 w-full h-12 rounded-xl bg-[#1f53bd] hover:bg-[#2563eb] active:bg-[#1a449b] text-white font-semibold text-sm tracking-wide transition-colors cursor-pointer"
+              className={`mt-5 w-full h-12 rounded-xl font-semibold text-sm tracking-wide transition-colors ${
+                loading.active || !loading.ready
+                  ? 'bg-white/10 text-slate-400 cursor-not-allowed'
+                  : 'bg-[#1f53bd] hover:bg-[#2563eb] active:bg-[#1a449b] text-white cursor-pointer'
+              }`}
             >
-              Sayrni boshlash
+              {loading.active || !loading.ready ? 'Yuklanmoqda...' : 'Sayrni boshlash'}
             </button>
           </div>
         </div>

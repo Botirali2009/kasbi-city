@@ -23,7 +23,17 @@ import { buildStreetAndYard, type StreetYardHandle } from '../world/streetAndYar
 import { buildBasketballPhysics, type BasketballCourtHandle } from '../world/basketballPhysics';
 import { SceneOptimizer, type ZoneCullingTargets } from './optimizer';
 import type { PcStationSpec, WaterCoolerSpec } from './geometryBuilder';
-import type { HudSnapshot, JoystickState, PcSession, PerfStats, QualityPreset, RoomInfo, Spot, UserSettings } from '../types/scene';
+import type {
+  HudSnapshot,
+  JoystickState,
+  LoadingProgress,
+  PcSession,
+  PerfStats,
+  QualityPreset,
+  RoomInfo,
+  Spot,
+  UserSettings,
+} from '../types/scene';
 
 export interface EngineCallbacks {
   onHudUpdate: (snapshot: HudSnapshot) => void;
@@ -31,6 +41,7 @@ export interface EngineCallbacks {
   onPointerLockChange: (locked: boolean) => void;
   onSettingsChange: (settings: UserSettings) => void;
   onPcSessionChange: (session: PcSession | null) => void;
+  onLoadingChange: (loading: LoadingProgress) => void;
   onError: (message: string) => void;
 }
 
@@ -62,7 +73,8 @@ const QUALITY_CONFIG: Record<QualityPreset, QualitySettings> = {
     anisotropy: 4,
     fogFar: 440,
     interiorLightCount: 3,
-    postFx: 'medium',
+    // Keep Medium crisp (1K PBR + 1K HDRI + shadows) without multi-pass GTAO/Bloom so laptops without a dGPU stay smooth
+    postFx: null,
   },
   high: {
     pixelRatioMax: 1.75,
@@ -275,6 +287,8 @@ export class SchoolEngine {
   private elapsed = 0;
   private hudTimer = 0;
   private contextLost = false;
+  private isPreloading = false;
+  private preloadGen = 0;
   private fpsGuardActive = false;
   private fpsGuardElapsed = 0;
   private fpsGuardFrames = 0;
@@ -295,6 +309,13 @@ export class SchoolEngine {
     this.footsteps.setEnabled(this.settings.sound);
 
     try {
+      this.emitLoading({
+        active: true,
+        ready: false,
+        percent: 5,
+        stage: '3D sahna yaratilmoqda...',
+        detail: '',
+      });
       this.initRenderer();
       this.initScene();
       this.bindEvents();
@@ -303,6 +324,7 @@ export class SchoolEngine {
       this.emitHud();
       this.lastTime = performance.now();
       this.scheduleNextFrame();
+      void this.preloadAssetsForQuality(this.settings.quality);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'WebGL ishga tushmadi';
       this.callbacks.onError(msg);
@@ -478,10 +500,13 @@ export class SchoolEngine {
       assemblyHall: this.assemblyHall.group,
       elevator: this.elevator.group,
       basketball: this.basketball.group,
+      streetYard: this.streetYard.group,
     };
 
-    // Stage 6: Precompute exact frustum bounds & apply quality-aware shadow policy
+    // Stage 6+: Precompute exact frustum bounds, register chunk/group culling boxes & shadow policy
     this.optimizer.optimizeSceneBounds(this.scene, this.skyMesh);
+    this.optimizer.registerStaticChunks(this.staticMeshes);
+    this.optimizer.registerCullingGroups(this.zoneTargets);
     this.optimizer.applyShadowPolicy(this.scene, this.settings.quality);
 
     this.devZoneHandle = createDevZoneGroup();
@@ -491,9 +516,7 @@ export class SchoolEngine {
     this.applySpot(startSpot);
     this.matLib.setLocationHint(this.isPlayerIndoors());
 
-    this.loadSkyHdri(this.settings.quality);
     this.rebuildPostFx();
-    this.startFpsGuard(this.settings.quality);
   }
 
   private installRoomEnvironment(): void {
@@ -527,11 +550,121 @@ export class SchoolEngine {
     this.fpsGuardFrames = 0;
   }
 
+  private emitLoading(state: LoadingProgress): void {
+    if (this.disposed) return;
+    this.callbacks.onLoadingChange(state);
+  }
+
+  private nextFrame(): Promise<void> {
+    return new Promise((resolve) => {
+      requestAnimationFrame(() => resolve());
+    });
+  }
+
+  /**
+   * Preloads all textures, sky HDRI, and GPU shaders for the selected quality tier
+   * behind a real 0-100% progress bar so surfaces never pop in while walking.
+   */
+  private async preloadAssetsForQuality(preset: QualityPreset): Promise<void> {
+    const myGen = ++this.preloadGen;
+    this.isPreloading = true;
+    this.fpsGuardActive = false;
+
+    const qualityName = preset === 'high' ? 'Yuqori (2K)' : preset === 'medium' ? "O'rta (1K)" : 'Past (Tezkor)';
+    this.emitLoading({
+      active: true,
+      ready: false,
+      percent: 12,
+      stage: 'Bino va xonalar tayyorlanmoqda...',
+      detail: qualityName,
+    });
+    await this.nextFrame();
+    if (this.disposed || myGen !== this.preloadGen) return;
+
+    if (preset === 'low') {
+      this.emitLoading({
+        active: true,
+        ready: false,
+        percent: 58,
+        stage: 'Yengil teksturalar tayyorlanmoqda...',
+        detail: qualityName,
+      });
+      await this.loadSkyHdri('low');
+      await this.nextFrame();
+      if (this.disposed || myGen !== this.preloadGen) return;
+    } else {
+      await this.matLib.preloadAll(this.renderer, (loaded, total) => {
+        if (this.disposed || myGen !== this.preloadGen) return;
+        const pct = 15 + Math.round((loaded / Math.max(1, total)) * 63);
+        this.emitLoading({
+          active: true,
+          ready: false,
+          percent: pct,
+          stage: 'Teksturalar yuklanmoqda',
+          detail: `${loaded} / ${total}`,
+        });
+      });
+      if (this.disposed || myGen !== this.preloadGen) return;
+
+      const hdrLabel = preset === 'high' ? '2K HDRI' : '1K HDRI';
+      this.emitLoading({
+        active: true,
+        ready: false,
+        percent: 80,
+        stage: 'Osmon va yoritish yuklanmoqda...',
+        detail: hdrLabel,
+      });
+      await this.loadSkyHdri(preset, (ratio) => {
+        if (this.disposed || myGen !== this.preloadGen) return;
+        const pct = 80 + Math.round(clamp(ratio, 0, 1) * 12);
+        this.emitLoading({
+          active: true,
+          ready: false,
+          percent: pct,
+          stage: 'Osmon va yoritish yuklanmoqda...',
+          detail: hdrLabel,
+        });
+      });
+      if (this.disposed || myGen !== this.preloadGen) return;
+    }
+
+    this.emitLoading({
+      active: true,
+      ready: false,
+      percent: 94,
+      stage: 'Shaderlar tayyorlanmoqda...',
+      detail: '',
+    });
+    await this.nextFrame();
+    if (this.disposed || myGen !== this.preloadGen) return;
+
+    // Pre-compile active shaders so the first step inside the building does not hitch
+    if (!this.isSoftwareGl && !this.contextLost) {
+      try {
+        this.renderer.compile(this.scene, this.camera);
+      } catch {
+        // Ignore shader warmup errors on restricted drivers
+      }
+    }
+    await this.nextFrame();
+    if (this.disposed || myGen !== this.preloadGen) return;
+
+    this.isPreloading = false;
+    this.emitLoading({
+      active: false,
+      ready: true,
+      percent: 100,
+      stage: 'Tayyor',
+      detail: '',
+    });
+    this.startFpsGuard(preset);
+  }
+
   /**
    * Loads the CC0 Poly Haven daylight pure-sky HDRI on Medium (1k) and High (2k).
    * On Low, loads 0 external HDRI files and restores procedural skyMesh + RoomEnvironment.
    */
-  private loadSkyHdri(quality: QualityPreset): void {
+  private loadSkyHdri(quality: QualityPreset, onProgress?: (ratio: number) => void): Promise<void> {
     if (quality === 'low') {
       this.hdrRequestId++;
       if (this.hdrTexture) {
@@ -545,48 +678,72 @@ export class SchoolEngine {
       this.scene.background = new THREE.Color(0xc8dcf0);
       this.scene.backgroundIntensity = 1.0;
       this.skyMesh.visible = true;
-      return;
+      onProgress?.(1);
+      return Promise.resolve();
     }
 
     const url = quality === 'high' ? '/hdr/sky_2k.hdr' : '/hdr/sky_1k.hdr';
-    if (this.hdrLoadedUrl === url) return;
+    if (this.hdrLoadedUrl === url) {
+      onProgress?.(1);
+      return Promise.resolve();
+    }
     const reqId = ++this.hdrRequestId;
     const loader = new RGBELoader();
-    loader.load(
-      url,
-      (tex) => {
-        if (this.disposed || reqId !== this.hdrRequestId) {
-          tex.dispose();
-          return;
-        }
-        tex.mapping = THREE.EquirectangularReflectionMapping;
-        const pmrem = new THREE.PMREMGenerator(this.renderer);
-        pmrem.compileEquirectangularShader();
-        const nextEnvRT = pmrem.fromEquirectangular(tex);
-        pmrem.dispose();
 
-        const prevEnvRT = this.envRenderTarget;
-        const prevHdr = this.hdrTexture;
+    return new Promise<void>((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timeoutId);
+        onProgress?.(1);
+        resolve();
+      };
+      const timeoutId = window.setTimeout(done, 12000);
 
-        this.envRenderTarget = nextEnvRT;
-        this.envIsRoom = false;
-        this.hdrTexture = tex;
-        this.hdrLoadedUrl = url;
+      loader.load(
+        url,
+        (tex) => {
+          if (this.disposed || reqId !== this.hdrRequestId) {
+            tex.dispose();
+            done();
+            return;
+          }
+          tex.mapping = THREE.EquirectangularReflectionMapping;
+          const pmrem = new THREE.PMREMGenerator(this.renderer);
+          pmrem.compileEquirectangularShader();
+          const nextEnvRT = pmrem.fromEquirectangular(tex);
+          pmrem.dispose();
 
-        this.scene.environment = nextEnvRT.texture;
-        this.scene.environmentIntensity = 0.48;
-        this.scene.background = tex;
-        this.scene.backgroundIntensity = 0.86;
-        this.skyMesh.visible = false;
+          const prevEnvRT = this.envRenderTarget;
+          const prevHdr = this.hdrTexture;
 
-        prevEnvRT?.dispose();
-        prevHdr?.dispose();
-      },
-      undefined,
-      () => {
-        // Fallback: keep procedural skyMesh + RoomEnvironment active
-      },
-    );
+          this.envRenderTarget = nextEnvRT;
+          this.envIsRoom = false;
+          this.hdrTexture = tex;
+          this.hdrLoadedUrl = url;
+
+          this.scene.environment = nextEnvRT.texture;
+          this.scene.environmentIntensity = 0.48;
+          this.scene.background = tex;
+          this.scene.backgroundIntensity = 0.86;
+          this.skyMesh.visible = false;
+
+          prevEnvRT?.dispose();
+          prevHdr?.dispose();
+          done();
+        },
+        (evt) => {
+          if (evt.lengthComputable && evt.total > 0) {
+            onProgress?.(evt.loaded / evt.total);
+          }
+        },
+        () => {
+          // Fallback: keep procedural skyMesh + RoomEnvironment active
+          done();
+        },
+      );
+    });
   }
 
   /** Runs GTAO at half drawing-buffer resolution on Medium without modifying postFx.ts. */
@@ -704,6 +861,7 @@ export class SchoolEngine {
   // --- Public API for React UI ---
 
   public startWalkthrough(): void {
+    if (this.isPreloading) return;
     this.footsteps.unlock();
     if (this.started) return;
     this.started = true;
@@ -799,13 +957,12 @@ export class SchoolEngine {
     this.basketball?.setQuality(preset);
     this.stage2Modules.forEach((m) => m.setQuality(preset));
     this.optimizer.applyShadowPolicy(this.scene, preset);
-    this.loadSkyHdri(preset);
     this.fog.far = q.fogFar;
     this.interiorLights.forEach((pl, idx) => {
       pl.visible = idx < q.interiorLightCount;
     });
     this.rebuildPostFx();
-    this.startFpsGuard(preset);
+    void this.preloadAssetsForQuality(preset);
   }
 
   public goToElevatorFloor(floorNum: number): void {
@@ -1391,7 +1548,7 @@ export class SchoolEngine {
       return;
     }
 
-    if (this.paused) return;
+    if (this.paused || this.isPreloading) return;
 
     // Small, responsive turning inertia
     const turnAlpha = 1 - Math.exp(-28 * dt);
@@ -1725,8 +1882,10 @@ export class SchoolEngine {
     }
 
     if (!this.contextLost) {
-      // Stagger GPU texture uploads (max 2 textures/frame) so weak GPUs never stutter
-      this.matLib.tickTextureUploads(this.renderer, 2);
+      // Stagger GPU texture uploads during walkthrough when not actively preloading
+      if (!this.isPreloading) {
+        this.matLib.tickTextureUploads(this.renderer, 2);
+      }
 
       this.updatePlayer(dt);
       const busy = Boolean(this.drinkFocus || this.pcFocus);
@@ -1744,21 +1903,27 @@ export class SchoolEngine {
         this.updateFlags(this.elapsed);
       }
 
-      // Stage 6: Spatial Zone Visibility Culling before draw pass
-      this.optimizer.updateZoneCulling(
+      // Stage 6+: Real camera-frustum + floor-band + zone & interactable culling before draw pass
+      this.optimizer.updateFrameCulling(
+        this.camera,
         this.pos.x,
         this.pos.y,
         this.pos.z,
         this.fly,
         this.settings.quality,
         this.zoneTargets,
+        this.interactables,
       );
 
       if (this.postFx) this.postFx.render(dt);
       else this.renderer.render(this.scene, this.camera);
 
       // Stage 6: Dynamic resolution scaling (drops 10% if 3s avg < 28 FPS, restores > 55 FPS)
-      const nextScale = this.optimizer.sampleFrame(rawDt, this.paused, this.isSoftwareGl);
+      const nextScale = this.optimizer.sampleFrame(
+        rawDt,
+        this.paused || this.isPreloading || !this.started,
+        this.isSoftwareGl,
+      );
       if (nextScale !== null) {
         this.applyRendererResolution();
       }
@@ -1766,8 +1931,8 @@ export class SchoolEngine {
         this.latestPerfStats = this.optimizer.readPerfStats(this.renderer, this.scene, dt);
       }
 
-      // 5-second FPS guard: auto-drop quality by 1 tier if average FPS stays below 25
-      if (this.fpsGuardActive && !document.hidden && rawDt < 0.5) {
+      // 5-second FPS guard: auto-drop quality by 1 tier if average FPS stays below 25 after entering
+      if (this.fpsGuardActive && this.started && !this.isPreloading && !document.hidden && rawDt < 0.5) {
         this.fpsGuardElapsed += rawDt;
         this.fpsGuardFrames += 1;
         if (this.fpsGuardElapsed >= 5.0) {

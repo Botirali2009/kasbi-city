@@ -330,6 +330,49 @@ export class GeometryBuilder {
     return b;
   }
 
+  /**
+   * Computes a spatial chunk key for real camera frustum & vertical floor culling:
+   * - Large spans (e.g. ground grass slab > 48m) stay in a single global bucket
+   * - Normal building & yard quads are bucketed into 24m XZ cells and vertical floor bands
+   *   so geometry behind the player or outside the view cone is 100% skipped by the GPU.
+   */
+  private chunkKeyForQuad(
+    m: string,
+    a: number[],
+    b: number[],
+    c: number[],
+    d: number[],
+  ): string {
+    const minX = Math.min(a[0], b[0], c[0], d[0]);
+    const maxX = Math.max(a[0], b[0], c[0], d[0]);
+    const minY = Math.min(a[1], b[1], c[1], d[1]);
+    const maxY = Math.max(a[1], b[1], c[1], d[1]);
+    const minZ = Math.min(a[2], b[2], c[2], d[2]);
+    const maxZ = Math.max(a[2], b[2], c[2], d[2]);
+
+    // Huge ground/roof slabs stay unsplit to avoid giant overlapping spheres inside small cells
+    if (maxX - minX > 48 || maxZ - minZ > 48) {
+      return `${m}|G`;
+    }
+
+    const cx = (minX + maxX) * 0.5;
+    const cy = (minY + maxY) * 0.5;
+    const cz = (minZ + maxZ) * 0.5;
+    const cellX = Math.floor(cx / 24);
+    const cellZ = Math.floor(cz / 24);
+
+    // Separate vertical floor bands inside the main building footprint (x in [-70,70], z in [-40,12])
+    let floorBand = 0;
+    if (Math.abs(cx) < 70 && cz > -40 && cz < 12) {
+      if (cy < 4.2) floorBand = 1;
+      else if (cy < 7.7) floorBand = 2;
+      else if (cy < 11.4) floorBand = 3;
+      else floorBand = 4; // roof
+    }
+
+    return `${m}|${cellX}|${cellZ}|${floorBand}`;
+  }
+
   public quad(
     m: string,
     a: number[],
@@ -344,7 +387,7 @@ export class GeometryBuilder {
     uc: number[],
     ud: number[],
   ): void {
-    const q = this.getBuf(m);
+    const q = this.getBuf(this.chunkKeyForQuad(m, a, b, c, d));
     const k = q.p.length / 3;
     q.p.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], d[0], d[1], d[2]);
     q.n.push(nx, ny, nz, nx, ny, nz, nx, ny, nz, nx, ny, nz);
@@ -641,10 +684,69 @@ export class GeometryBuilder {
 
   public buildMeshes(scene: THREE.Scene, mats: Record<string, THREE.Material>): THREE.Mesh[] {
     const created: THREE.Mesh[] = [];
-    Object.keys(this.bufs).forEach((k) => {
-      const b = this.bufs[k];
-      const mat = mats[k];
+    const INTERIOR_ONLY_MATS = new Set([
+      'corWall',
+      'intWall',
+      'ceiling',
+      'corTile',
+      'floorRoom',
+      'canteenFloor',
+      'restroomTile',
+      'desk',
+      'board',
+      'gymFloor',
+      'gymWall',
+      'court',
+      'hoopBoard',
+      'curtain',
+      'chairB',
+      'chairG',
+      'chairOrange',
+      'chairYellow',
+      'chairNavy',
+      'accentBlue',
+      'accentMint',
+      'accentWarm',
+      'accentSage',
+      'accentSlate',
+      'serverRack',
+      'bookshelf',
+      'periodicTable',
+      'physicsChart',
+      'biologyChart',
+      'roboticsChart',
+      'ieltsChart',
+      'evacPlan',
+      'noticeBoard',
+      'medCross',
+      'menu',
+      'chessBoard',
+      'ringCanvas',
+      'rubberMat',
+      'pingPongBlue',
+      'mirror',
+      'labTop',
+      'lockerBlue',
+      'lockerGrey',
+      'smartBoard',
+      'bigScreen',
+      'infoScreen',
+      'screen',
+      'keyboard',
+      'pcFront',
+      'mousePad',
+    ]);
+
+    Object.keys(this.bufs).forEach((chunkKey) => {
+      const b = this.bufs[chunkKey];
+      const parts = chunkKey.split('|');
+      const matKey = parts[0];
+      const mat = mats[matKey];
       if (!mat || b.p.length === 0) return;
+
+      const isGlobal = parts[1] === 'G';
+      const floorBand = isGlobal ? 0 : Number(parts[3] ?? 0);
+
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(b.p), 3));
       g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(b.n), 3));
@@ -654,14 +756,32 @@ export class GeometryBuilder {
       g.setIndex(new THREE.BufferAttribute(new Uint32Array(b.i), 1));
       g.computeBoundingBox();
       g.computeBoundingSphere();
+
       const mesh = new THREE.Mesh(g, mat);
       mesh.frustumCulled = true;
-      mesh.castShadow = !NON_SHADOW_CASTERS.has(k);
-      mesh.receiveShadow = k !== 'lamp' && k !== 'lampWarm' && k !== 'exitSign' && k !== 'glass' && k !== 'blueGlass' && k !== 'glassBalustrade';
-      if (k === 'glass' || k === 'blueGlass' || k === 'glassBalustrade' || k === 'waterBlue') mesh.renderOrder = 5;
-      if (k === 'pavingRed' || k === 'trackRed' || k === 'field') mesh.renderOrder = 1;
-      if (k === 'naturalField') mesh.renderOrder = 2;
-      if (k === 'whiteLine') mesh.renderOrder = 3;
+      mesh.castShadow = !NON_SHADOW_CASTERS.has(matKey);
+      mesh.receiveShadow =
+        matKey !== 'lamp' &&
+        matKey !== 'lampWarm' &&
+        matKey !== 'exitSign' &&
+        matKey !== 'glass' &&
+        matKey !== 'blueGlass' &&
+        matKey !== 'glassBalustrade';
+      if (matKey === 'glass' || matKey === 'blueGlass' || matKey === 'glassBalustrade' || matKey === 'waterBlue') {
+        mesh.renderOrder = 5;
+      }
+      if (matKey === 'pavingRed' || matKey === 'trackRed' || matKey === 'field') mesh.renderOrder = 1;
+      if (matKey === 'naturalField') mesh.renderOrder = 2;
+      if (matKey === 'whiteLine') mesh.renderOrder = 3;
+
+      mesh.userData.staticChunk = {
+        box: g.boundingBox ? g.boundingBox.clone() : new THREE.Box3(),
+        matKey,
+        floorBand,
+        isGlobal,
+        interiorOnly: INTERIOR_ONLY_MATS.has(matKey),
+      };
+
       scene.add(mesh);
       created.push(mesh);
     });

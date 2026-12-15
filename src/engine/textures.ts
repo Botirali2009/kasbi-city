@@ -137,8 +137,9 @@ export class PbrTextureManager {
   private disposed = false;
   private generation = 0;
 
-  private readonly MAX_CONCURRENT = 2;
+  private readonly MAX_CONCURRENT = 6;
   private activeDownloads = 0;
+  private failedCount = 0;
   private downloadQueue: DownloadTask[] = [];
   private uploadQueue: PendingGpuUpload[] = [];
   private loadedTextures: THREE.Texture[] = [];
@@ -304,6 +305,9 @@ export class PbrTextureManager {
         undefined,
         () => {
           this.activeDownloads = Math.max(0, this.activeDownloads - 1);
+          if (task.gen === this.generation) {
+            this.failedCount++;
+          }
           // Graceful fallback: procedural canvas texture remains active
           this.pumpDownloads();
         },
@@ -363,6 +367,71 @@ export class PbrTextureManager {
     }
   }
 
+  /**
+   * Preloads ALL external PBR textures for the current quality tier (downloads concurrently +
+   * uploads smoothly to GPU in batches of 3/frame so the loading bar never freezes), calling
+   * onProgress(done, total) as each texture finishes. Resolves immediately on Low quality.
+   */
+  public preloadAll(
+    renderer: THREE.WebGLRenderer,
+    onProgress?: (loaded: number, total: number) => void,
+  ): Promise<void> {
+    if (this.disposed || !this.resolution) {
+      onProgress?.(1, 1);
+      return Promise.resolve();
+    }
+
+    const gen = this.generation;
+    for (let i = 0; i < this.bindings.length; i++) {
+      this.enqueueForRecord(this.bindings[i], gen);
+    }
+    this.pumpDownloads();
+
+    const total = this.queuedKeys.size;
+    if (total === 0) {
+      onProgress?.(1, 1);
+      return Promise.resolve();
+    }
+
+    return new Promise<void>((resolve) => {
+      let lastReported = -1;
+      const startedAt = performance.now();
+
+      const step = () => {
+        if (this.disposed || this.generation !== gen) {
+          resolve();
+          return;
+        }
+
+        // Upload up to 3 decoded textures per animation frame so the UI progress line stays fluid
+        this.tickUploads(renderer, 3);
+        this.pumpDownloads();
+
+        const done = Math.min(total, this.appliedCache.size + this.failedCount);
+        if (done !== lastReported) {
+          lastReported = done;
+          onProgress?.(done, total);
+        }
+
+        const finished =
+          this.downloadQueue.length === 0 &&
+          this.activeDownloads === 0 &&
+          this.uploadQueue.length === 0;
+        const timedOut = performance.now() - startedAt > 25000;
+
+        if (finished || timedOut) {
+          onProgress?.(total, total);
+          resolve();
+          return;
+        }
+
+        requestAnimationFrame(step);
+      };
+
+      requestAnimationFrame(step);
+    });
+  }
+
   public setAnisotropy(level: number): void {
     this.anisotropy = level;
     for (let i = 0; i < this.loadedTextures.length; i++) {
@@ -379,6 +448,7 @@ export class PbrTextureManager {
     this.uploadQueue = [];
     this.queuedKeys.clear();
     this.appliedCache.clear();
+    this.failedCount = 0;
     for (let i = 0; i < this.loadedTextures.length; i++) {
       this.loadedTextures[i].dispose();
     }

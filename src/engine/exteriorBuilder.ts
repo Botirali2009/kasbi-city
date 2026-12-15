@@ -911,200 +911,238 @@ export function buildExteriorDynamic(
     const BRANCHES_PER_CHINOR = 3;
     const TIERS_PER_CON = 5;
 
-    const whiteTrunks = new THREE.InstancedMesh(whiteTrunkGeo, whiteBarkMat, nTotal);
-    const brownTrunks = new THREE.InstancedMesh(brownTrunkGeo, brownBarkMat, nTotal);
-    const branches = new THREE.InstancedMesh(branchGeo, brownBarkMat, Math.max(1, chinor.length * BRANCHES_PER_CHINOR));
-    const crowns = new THREE.InstancedMesh(
-      crownGeo,
-      leafMat,
-      Math.max(1, chinor.length * LOBES_CHINOR + terak.length * LOBES_TERAK),
-    );
-    const cones = new THREE.InstancedMesh(coneGeo, pineMat, Math.max(1, con.length * TIERS_PER_CON));
-    const shadows = new THREE.InstancedMesh(shadGeo, shadMat, nTotal);
+    // Partition trees into 4 spatial quadrants (NW, NE, SW, SE) so Three.js frustum culling
+    // skips 100% of trees behind the camera instead of drawing all ~120 trees every frame!
+    const quadrants: Array<{
+      chinor: Array<[number, number]>;
+      terak: Array<[number, number]>;
+      con: Array<[number, number]>;
+    }> = [
+      { chinor: [], terak: [], con: [] },
+      { chinor: [], terak: [], con: [] },
+      { chinor: [], terak: [], con: [] },
+      { chinor: [], terak: [], con: [] },
+    ];
+    const qIdx = (x: number, z: number) => (x >= 0 ? 1 : 0) + (z >= 0 ? 2 : 0);
+    chinor.forEach((pt) => quadrants[qIdx(pt[0], pt[1])].chinor.push(pt));
+    terak.forEach((pt) => quadrants[qIdx(pt[0], pt[1])].terak.push(pt));
+    con.forEach((pt) => quadrants[qIdx(pt[0], pt[1])].con.push(pt));
 
     const dummy = new THREE.Object3D();
     const color = new THREE.Color();
-    let tk = 0;
-    let crownIdx = 0;
 
-    // 1) Chinor (broad wide-canopy shade trees)
-    chinor.forEach(([px, pz], i) => {
-      const th = 2.0 + rnd() * 1.15;
-      const whiteH = Math.min(1.18, th * 0.56);
-      const trunkRad = 1.05 + rnd() * 0.16;
-      const r = 1.65 + rnd() * 0.88;
-      const rotY = rnd() * Math.PI * 2;
+    quadrants.forEach((q) => {
+      const qTotal = q.chinor.length + q.terak.length + q.con.length;
+      if (qTotal === 0) return;
 
-      dummy.position.set(px, 0, pz);
-      dummy.rotation.set(0, rotY, 0);
-      dummy.scale.set(trunkRad, whiteH, trunkRad);
-      dummy.updateMatrix();
-      whiteTrunks.setMatrixAt(tk, dummy.matrix);
+      const whiteTrunks = new THREE.InstancedMesh(whiteTrunkGeo, whiteBarkMat, qTotal);
+      const brownTrunks = new THREE.InstancedMesh(brownTrunkGeo, brownBarkMat, qTotal);
+      const branches =
+        q.chinor.length > 0
+          ? new THREE.InstancedMesh(branchGeo, brownBarkMat, q.chinor.length * BRANCHES_PER_CHINOR)
+          : null;
+      const crownCount = q.chinor.length * LOBES_CHINOR + q.terak.length * LOBES_TERAK;
+      const crowns = crownCount > 0 ? new THREE.InstancedMesh(crownGeo, leafMat, crownCount) : null;
+      const cones =
+        q.con.length > 0 ? new THREE.InstancedMesh(coneGeo, pineMat, q.con.length * TIERS_PER_CON) : null;
+      const shadows = new THREE.InstancedMesh(shadGeo, shadMat, qTotal);
 
-      dummy.position.set(px, whiteH - 0.015, pz);
-      dummy.rotation.set(0, rotY, 0);
-      dummy.scale.set(trunkRad, th - whiteH + 0.55, trunkRad);
-      dummy.updateMatrix();
-      brownTrunks.setMatrixAt(tk, dummy.matrix);
+      let tk = 0;
+      let crownIdx = 0;
 
-      for (let b = 0; b < BRANCHES_PER_CHINOR; b++) {
-        const ba = rotY + (b * Math.PI * 2) / BRANCHES_PER_CHINOR + (rnd() - 0.5) * 0.35;
-        const bLen = r * (0.64 + rnd() * 0.22);
-        dummy.position.set(px, th * 0.9, pz);
-        dummy.rotation.set(Math.sin(ba) * 0.54, ba, Math.cos(ba) * 0.54);
-        dummy.scale.set(trunkRad * 0.9, bLen, trunkRad * 0.9);
+      // 1) Chinor (broad wide-canopy shade trees)
+      q.chinor.forEach(([px, pz], i) => {
+        const th = 2.0 + rnd() * 1.15;
+        const whiteH = Math.min(1.18, th * 0.56);
+        const trunkRad = 1.05 + rnd() * 0.16;
+        const r = 1.65 + rnd() * 0.88;
+        const rotY = rnd() * Math.PI * 2;
+
+        dummy.position.set(px, 0, pz);
+        dummy.rotation.set(0, rotY, 0);
+        dummy.scale.set(trunkRad, whiteH, trunkRad);
         dummy.updateMatrix();
-        branches.setMatrixAt(i * BRANCHES_PER_CHINOR + b, dummy.matrix);
-      }
+        whiteTrunks.setMatrixAt(tk, dummy.matrix);
 
-      const v = rnd();
-      const isWarm = v < 0.16;
-      const baseHue = v < 0.07 ? 0.08 + rnd() * 0.025 : v < 0.16 ? 0.115 + rnd() * 0.03 : 0.245 + rnd() * 0.085;
-      const baseSat = isWarm ? 0.56 + rnd() * 0.12 : 0.38 + rnd() * 0.14;
-      const baseLit = isWarm ? 0.4 + rnd() * 0.08 : 0.27 + rnd() * 0.08;
-
-      const lobes: Array<[number, number, number, number, number, number]> = [
-        [0, th + r * 1.08, 0, r * 0.78, r * 0.68, 0.06],
-        [Math.cos(rotY) * r * 0.58, th + r * 0.62, Math.sin(rotY) * r * 0.58, r * 0.72, r * 0.62, 0.02],
-        [Math.cos(rotY + 1.57) * r * 0.56, th + r * 0.72, Math.sin(rotY + 1.57) * r * 0.56, r * 0.68, r * 0.6, 0.03],
-        [Math.cos(rotY + 3.14) * r * 0.54, th + r * 0.56, Math.sin(rotY + 3.14) * r * 0.54, r * 0.7, r * 0.58, -0.01],
-        [Math.cos(rotY + 4.71) * r * 0.55, th + r * 0.66, Math.sin(rotY + 4.71) * r * 0.55, r * 0.66, r * 0.58, 0.01],
-        [Math.cos(rotY + 0.8) * r * 0.38, th + r * 0.32, Math.sin(rotY + 0.8) * r * 0.38, r * 0.64, r * 0.48, -0.055],
-        [Math.cos(rotY + 3.9) * r * 0.4, th + r * 0.3, Math.sin(rotY + 3.9) * r * 0.4, r * 0.62, r * 0.46, -0.06],
-      ];
-      lobes.forEach(([ox, oy, oz, sr, sy, dl], lIdx) => {
-        dummy.position.set(px + ox, oy, pz + oz);
-        dummy.rotation.set(rnd() * 0.5, rotY + lIdx * 1.7, rnd() * 0.5);
-        dummy.scale.set(sr, sy, sr * (0.9 + rnd() * 0.2));
+        dummy.position.set(px, whiteH - 0.015, pz);
+        dummy.rotation.set(0, rotY, 0);
+        dummy.scale.set(trunkRad, th - whiteH + 0.55, trunkRad);
         dummy.updateMatrix();
-        crowns.setMatrixAt(crownIdx, dummy.matrix);
-        color.setHSL(baseHue + (dl > 0 ? -0.01 : 0.01), baseSat, Math.max(0.16, Math.min(0.62, baseLit + dl)));
-        crowns.setColorAt(crownIdx, color);
-        crownIdx++;
+        brownTrunks.setMatrixAt(tk, dummy.matrix);
+
+        if (branches) {
+          for (let b = 0; b < BRANCHES_PER_CHINOR; b++) {
+            const ba = rotY + (b * Math.PI * 2) / BRANCHES_PER_CHINOR + (rnd() - 0.5) * 0.35;
+            const bLen = r * (0.64 + rnd() * 0.22);
+            dummy.position.set(px, th * 0.9, pz);
+            dummy.rotation.set(Math.sin(ba) * 0.54, ba, Math.cos(ba) * 0.54);
+            dummy.scale.set(trunkRad * 0.9, bLen, trunkRad * 0.9);
+            dummy.updateMatrix();
+            branches.setMatrixAt(i * BRANCHES_PER_CHINOR + b, dummy.matrix);
+          }
+        }
+
+        const v = rnd();
+        const isWarm = v < 0.16;
+        const baseHue = v < 0.07 ? 0.08 + rnd() * 0.025 : v < 0.16 ? 0.115 + rnd() * 0.03 : 0.245 + rnd() * 0.085;
+        const baseSat = isWarm ? 0.56 + rnd() * 0.12 : 0.38 + rnd() * 0.14;
+        const baseLit = isWarm ? 0.4 + rnd() * 0.08 : 0.27 + rnd() * 0.08;
+
+        const lobes: Array<[number, number, number, number, number, number]> = [
+          [0, th + r * 1.08, 0, r * 0.78, r * 0.68, 0.06],
+          [Math.cos(rotY) * r * 0.58, th + r * 0.62, Math.sin(rotY) * r * 0.58, r * 0.72, r * 0.62, 0.02],
+          [Math.cos(rotY + 1.57) * r * 0.56, th + r * 0.72, Math.sin(rotY + 1.57) * r * 0.56, r * 0.68, r * 0.6, 0.03],
+          [Math.cos(rotY + 3.14) * r * 0.54, th + r * 0.56, Math.sin(rotY + 3.14) * r * 0.54, r * 0.7, r * 0.58, -0.01],
+          [Math.cos(rotY + 4.71) * r * 0.55, th + r * 0.66, Math.sin(rotY + 4.71) * r * 0.55, r * 0.66, r * 0.58, 0.01],
+          [Math.cos(rotY + 0.8) * r * 0.38, th + r * 0.32, Math.sin(rotY + 0.8) * r * 0.38, r * 0.64, r * 0.48, -0.055],
+          [Math.cos(rotY + 3.9) * r * 0.4, th + r * 0.3, Math.sin(rotY + 3.9) * r * 0.4, r * 0.62, r * 0.46, -0.06],
+        ];
+        if (crowns) {
+          lobes.forEach(([ox, oy, oz, sr, sy, dl], lIdx) => {
+            dummy.position.set(px + ox, oy, pz + oz);
+            dummy.rotation.set(rnd() * 0.5, rotY + lIdx * 1.7, rnd() * 0.5);
+            dummy.scale.set(sr, sy, sr * (0.9 + rnd() * 0.2));
+            dummy.updateMatrix();
+            crowns.setMatrixAt(crownIdx, dummy.matrix);
+            color.setHSL(baseHue + (dl > 0 ? -0.01 : 0.01), baseSat, Math.max(0.16, Math.min(0.62, baseLit + dl)));
+            crowns.setColorAt(crownIdx, color);
+            crownIdx++;
+          });
+        }
+
+        dummy.position.set(px, 0.088, pz);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(r * 1.35, 1, r * 1.35);
+        dummy.updateMatrix();
+        shadows.setMatrixAt(tk, dummy.matrix);
+
+        gb.addCol(px - 0.22, pz - 0.22, px + 0.22, pz + 0.22, 0, 3);
+        tk++;
       });
 
-      dummy.position.set(px, 0.088, pz);
-      dummy.rotation.set(0, 0, 0);
-      dummy.scale.set(r * 1.35, 1, r * 1.35);
-      dummy.updateMatrix();
-      shadows.setMatrixAt(tk, dummy.matrix);
+      // 2) Terak (tall, slender Uzbek columnar poplars)
+      q.terak.forEach(([px, pz]) => {
+        const th = 2.6 + rnd() * 1.2;
+        const whiteH = 1.2;
+        const trunkRad = 0.88 + rnd() * 0.14;
+        const r = 0.92 + rnd() * 0.28;
+        const totalH = 5.4 + rnd() * 2.2;
+        const rotY = rnd() * Math.PI * 2;
 
-      gb.addCol(px - 0.22, pz - 0.22, px + 0.22, pz + 0.22, 0, 3);
-      tk++;
-    });
-
-    // 2) Terak (tall, slender Uzbek columnar poplars)
-    terak.forEach(([px, pz]) => {
-      const th = 2.6 + rnd() * 1.2;
-      const whiteH = 1.2;
-      const trunkRad = 0.88 + rnd() * 0.14;
-      const r = 0.92 + rnd() * 0.28;
-      const totalH = 5.4 + rnd() * 2.2;
-      const rotY = rnd() * Math.PI * 2;
-
-      dummy.position.set(px, 0, pz);
-      dummy.rotation.set(0, rotY, 0);
-      dummy.scale.set(trunkRad, whiteH, trunkRad);
-      dummy.updateMatrix();
-      whiteTrunks.setMatrixAt(tk, dummy.matrix);
-
-      dummy.position.set(px, whiteH - 0.015, pz);
-      dummy.rotation.set(0, rotY, 0);
-      dummy.scale.set(trunkRad, th - whiteH + 1.8, trunkRad);
-      dummy.updateMatrix();
-      brownTrunks.setMatrixAt(tk, dummy.matrix);
-
-      const baseHue = 0.275 + rnd() * 0.05;
-      const baseSat = 0.36 + rnd() * 0.12;
-      const baseLit = 0.28 + rnd() * 0.07;
-
-      for (let l = 0; l < LOBES_TERAK; l++) {
-        const frac = l / (LOBES_TERAK - 1);
-        const ly = th + frac * totalH;
-        const radProfile = Math.sin(frac * Math.PI * 0.85 + 0.22);
-        const sr = r * (0.55 + radProfile * 0.65);
-        const sy = totalH * 0.28 * (0.85 + radProfile * 0.25);
-        dummy.position.set(px + (rnd() - 0.5) * 0.22, ly, pz + (rnd() - 0.5) * 0.22);
-        dummy.rotation.set(0, rotY + l * 1.4, 0);
-        dummy.scale.set(sr, sy, sr);
+        dummy.position.set(px, 0, pz);
+        dummy.rotation.set(0, rotY, 0);
+        dummy.scale.set(trunkRad, whiteH, trunkRad);
         dummy.updateMatrix();
-        crowns.setMatrixAt(crownIdx, dummy.matrix);
-        color.setHSL(baseHue, baseSat, Math.min(0.56, baseLit + frac * 0.08));
-        crowns.setColorAt(crownIdx, color);
-        crownIdx++;
-      }
+        whiteTrunks.setMatrixAt(tk, dummy.matrix);
 
-      dummy.position.set(px, 0.088, pz);
-      dummy.rotation.set(0, 0, 0);
-      dummy.scale.set(r * 1.15, 1, r * 1.15);
-      dummy.updateMatrix();
-      shadows.setMatrixAt(tk, dummy.matrix);
-
-      gb.addCol(px - 0.2, pz - 0.2, px + 0.2, pz + 0.2, 0, 3);
-      tk++;
-    });
-
-    // 3) Archa (layered evergreen conifers)
-    con.forEach(([px, pz], i) => {
-      const h = 5.4 + rnd() * 3.0;
-      const r = 1.25 + rnd() * 0.42;
-      const rotY = rnd() * Math.PI * 2;
-
-      const trunkRad = 1.08 + rnd() * 0.14;
-      dummy.position.set(px, 0, pz);
-      dummy.rotation.set(0, rotY, 0);
-      dummy.scale.set(trunkRad, 0.88, trunkRad);
-      dummy.updateMatrix();
-      whiteTrunks.setMatrixAt(tk, dummy.matrix);
-
-      dummy.position.set(px, 0.865, pz);
-      dummy.rotation.set(0, rotY, 0);
-      dummy.scale.set(trunkRad, 1.1, trunkRad);
-      dummy.updateMatrix();
-      brownTrunks.setMatrixAt(tk, dummy.matrix);
-
-      const baseH = 0.34 + rnd() * 0.05;
-      const baseL = 0.2 + rnd() * 0.06;
-      const tiers: Array<[number, number, number]> = [
-        [0.62, r, h * 0.38],
-        [0.62 + h * 0.18, r * 0.86, h * 0.36],
-        [0.62 + h * 0.35, r * 0.7, h * 0.34],
-        [0.62 + h * 0.52, r * 0.54, h * 0.32],
-        [0.62 + h * 0.68, r * 0.36, h * 0.3],
-      ];
-      tiers.forEach(([ty, tr, thTier], tIdx) => {
-        dummy.position.set(px, ty, pz);
-        dummy.rotation.set(0, rotY + tIdx * 0.95, 0);
-        dummy.scale.set(tr, thTier, tr);
+        dummy.position.set(px, whiteH - 0.015, pz);
+        dummy.rotation.set(0, rotY, 0);
+        dummy.scale.set(trunkRad, th - whiteH + 1.8, trunkRad);
         dummy.updateMatrix();
-        cones.setMatrixAt(i * TIERS_PER_CON + tIdx, dummy.matrix);
-        color.setHSL(baseH - tIdx * 0.006, 0.42, baseL + tIdx * 0.022);
-        cones.setColorAt(i * TIERS_PER_CON + tIdx, color);
+        brownTrunks.setMatrixAt(tk, dummy.matrix);
+
+        const baseHue = 0.275 + rnd() * 0.05;
+        const baseSat = 0.36 + rnd() * 0.12;
+        const baseLit = 0.28 + rnd() * 0.07;
+
+        if (crowns) {
+          for (let l = 0; l < LOBES_TERAK; l++) {
+            const frac = l / (LOBES_TERAK - 1);
+            const ly = th + frac * totalH;
+            const radProfile = Math.sin(frac * Math.PI * 0.85 + 0.22);
+            const sr = r * (0.55 + radProfile * 0.65);
+            const sy = totalH * 0.28 * (0.85 + radProfile * 0.25);
+            dummy.position.set(px + (rnd() - 0.5) * 0.22, ly, pz + (rnd() - 0.5) * 0.22);
+            dummy.rotation.set(0, rotY + l * 1.4, 0);
+            dummy.scale.set(sr, sy, sr);
+            dummy.updateMatrix();
+            crowns.setMatrixAt(crownIdx, dummy.matrix);
+            color.setHSL(baseHue, baseSat, Math.min(0.56, baseLit + frac * 0.08));
+            crowns.setColorAt(crownIdx, color);
+            crownIdx++;
+          }
+        }
+
+        dummy.position.set(px, 0.088, pz);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(r * 1.15, 1, r * 1.15);
+        dummy.updateMatrix();
+        shadows.setMatrixAt(tk, dummy.matrix);
+
+        gb.addCol(px - 0.2, pz - 0.2, px + 0.2, pz + 0.2, 0, 3);
+        tk++;
       });
 
-      dummy.position.set(px, 0.088, pz);
-      dummy.rotation.set(0, 0, 0);
-      dummy.scale.set(r * 1.2, 1, r * 1.2);
-      dummy.updateMatrix();
-      shadows.setMatrixAt(tk, dummy.matrix);
+      // 3) Archa (layered evergreen conifers)
+      q.con.forEach(([px, pz], i) => {
+        const h = 5.4 + rnd() * 3.0;
+        const r = 1.25 + rnd() * 0.42;
+        const rotY = rnd() * Math.PI * 2;
 
-      gb.addCol(px - 0.38, pz - 0.38, px + 0.38, pz + 0.38, 0, 3);
-      tk++;
-    });
+        const trunkRad = 1.08 + rnd() * 0.14;
+        dummy.position.set(px, 0, pz);
+        dummy.rotation.set(0, rotY, 0);
+        dummy.scale.set(trunkRad, 0.88, trunkRad);
+        dummy.updateMatrix();
+        whiteTrunks.setMatrixAt(tk, dummy.matrix);
 
-    [whiteTrunks, brownTrunks, branches, crowns, cones].forEach((m) => {
-      m.castShadow = true;
-      m.receiveShadow = true;
-      m.frustumCulled = false;
-      m.instanceMatrix.needsUpdate = true;
-      scene.add(m);
+        dummy.position.set(px, 0.865, pz);
+        dummy.rotation.set(0, rotY, 0);
+        dummy.scale.set(trunkRad, 1.1, trunkRad);
+        dummy.updateMatrix();
+        brownTrunks.setMatrixAt(tk, dummy.matrix);
+
+        const baseH = 0.34 + rnd() * 0.05;
+        const baseL = 0.2 + rnd() * 0.06;
+        const tiers: Array<[number, number, number]> = [
+          [0.62, r, h * 0.38],
+          [0.62 + h * 0.18, r * 0.86, h * 0.36],
+          [0.62 + h * 0.35, r * 0.7, h * 0.34],
+          [0.62 + h * 0.52, r * 0.54, h * 0.32],
+          [0.62 + h * 0.68, r * 0.36, h * 0.3],
+        ];
+        if (cones) {
+          tiers.forEach(([ty, tr, thTier], tIdx) => {
+            dummy.position.set(px, ty, pz);
+            dummy.rotation.set(0, rotY + tIdx * 0.95, 0);
+            dummy.scale.set(tr, thTier, tr);
+            dummy.updateMatrix();
+            cones.setMatrixAt(i * TIERS_PER_CON + tIdx, dummy.matrix);
+            color.setHSL(baseH - tIdx * 0.006, 0.42, baseL + tIdx * 0.022);
+            cones.setColorAt(i * TIERS_PER_CON + tIdx, color);
+          });
+        }
+
+        dummy.position.set(px, 0.088, pz);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(r * 1.2, 1, r * 1.2);
+        dummy.updateMatrix();
+        shadows.setMatrixAt(tk, dummy.matrix);
+
+        gb.addCol(px - 0.38, pz - 0.38, px + 0.38, pz + 0.38, 0, 3);
+        tk++;
+      });
+
+      const list: Array<THREE.InstancedMesh | null> = [whiteTrunks, brownTrunks, branches, crowns, cones];
+      list.forEach((m) => {
+        if (!m) return;
+        m.castShadow = true;
+        m.receiveShadow = true;
+        m.instanceMatrix.needsUpdate = true;
+        m.computeBoundingBox();
+        m.computeBoundingSphere();
+        m.frustumCulled = true;
+        scene.add(m);
+      });
+      if (crowns?.instanceColor) crowns.instanceColor.needsUpdate = true;
+      if (cones?.instanceColor) cones.instanceColor.needsUpdate = true;
+      shadows.instanceMatrix.needsUpdate = true;
+      shadows.computeBoundingBox();
+      shadows.computeBoundingSphere();
+      shadows.frustumCulled = true;
+      shadows.renderOrder = 1;
+      scene.add(shadows);
     });
-    if (crowns.instanceColor) crowns.instanceColor.needsUpdate = true;
-    if (cones.instanceColor) cones.instanceColor.needsUpdate = true;
-    shadows.instanceMatrix.needsUpdate = true;
-    shadows.frustumCulled = false;
-    shadows.renderOrder = 1;
-    scene.add(shadows);
 
     disposables.push(
       whiteTrunkGeo, brownTrunkGeo, branchGeo, crownGeo, coneGeo, shadGeo,
@@ -1150,7 +1188,12 @@ export function buildExteriorDynamic(
         leaves.setMatrixAt(i * 3 + k, d.matrix);
       });
     });
-    leaves.frustumCulled = pots.frustumCulled = stems.frustumCulled = false;
+    [leaves, pots, stems].forEach((m) => {
+      m.instanceMatrix.needsUpdate = true;
+      m.computeBoundingBox();
+      m.computeBoundingSphere();
+      m.frustumCulled = true;
+    });
     leaves.castShadow = pots.castShadow = true;
     scene.add(leaves, pots, stems);
     disposables.push(leafGeo, potGeo, stemGeo, leafMat, stemMat);

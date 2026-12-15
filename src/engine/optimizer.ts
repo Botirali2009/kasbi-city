@@ -13,6 +13,28 @@ export interface ZoneCullingTargets {
   assemblyHall?: THREE.Object3D | null;
   elevator?: THREE.Object3D | null;
   basketball?: THREE.Object3D | null;
+  streetYard?: THREE.Object3D | null;
+}
+
+export interface CullingInteractables {
+  updateCulling: (
+    frustum: THREE.Frustum,
+    px: number,
+    py: number,
+    pz: number,
+    fly: boolean,
+  ) => number;
+}
+
+interface StaticChunkRecord {
+  mesh: THREE.Mesh;
+  box: THREE.Box3;
+  floorBand: number;
+  isGlobal: boolean;
+  interiorOnly: boolean;
+  overlapsOpenShaft: boolean;
+  centerX: number;
+  centerZ: number;
 }
 
 const SKIP_FRUSTUM_NAMES = new Set([
@@ -21,15 +43,20 @@ const SKIP_FRUSTUM_NAMES = new Set([
 ]);
 
 /**
- * Stage 6 Performance & Optimization Manager:
- * - Precomputes exact bounding boxes/spheres on static & InstancedMesh objects to enable GPU frustum culling
- * - Applies quality-aware shadow-caster trimming (cuts shadow-pass draw calls on Medium; 0 on Low)
- * - Performs spatial zone visibility culling across Main Building, Left Wing (Library/Hall), Right Wing (Gym) & Courtyard
- * - Runs dynamic resolution scaling (drops render scale 10% if 3s avg FPS < 28, restores when > 55)
- * - Provides live F3 telemetry (FPS, frame time, draw calls, triangles, textures, geometries, est. GPU MB)
+ * Stage 6+ Performance & Real-Time Culling Manager:
+ * - Camera view-frustum culling on spatially chunked building meshes (geometry behind the camera is skipped)
+ * - Vertical floor-band & wing occlusion culling (hidden rooms/floors/wings cost 0 draw calls)
+ * - Interactable door/cooler/smartboard frustum + distance culling
+ * - Quality-aware shadow-caster trimming & dynamic resolution scaling
+ * - Live F3 profiler telemetry
  */
 export class SceneOptimizer {
   private originalCastShadow = new WeakMap<THREE.Object3D, boolean>();
+  private staticChunks: StaticChunkRecord[] = [];
+  private groupBoxes = new Map<THREE.Object3D, THREE.Box3>();
+  private projScreenMatrix = new THREE.Matrix4();
+  private frustum = new THREE.Frustum();
+
   private renderScale = 1.0;
   private dynWindowSec = 0;
   private dynWindowFrames = 0;
@@ -50,6 +77,59 @@ export class SceneOptimizer {
     this.renderScale = 1.0;
     this.dynWindowSec = 0;
     this.dynWindowFrames = 0;
+  }
+
+  /** Registers spatially-chunked static meshes produced by GeometryBuilder for per-frame frustum & floor culling. */
+  public registerStaticChunks(meshes: THREE.Mesh[]): void {
+    this.staticChunks = [];
+    for (let i = 0; i < meshes.length; i++) {
+      const mesh = meshes[i];
+      const meta = mesh.userData.staticChunk as
+        | {
+            box: THREE.Box3;
+            matKey: string;
+            floorBand: number;
+            isGlobal: boolean;
+            interiorOnly: boolean;
+          }
+        | undefined;
+      if (!meta) continue;
+      const b = meta.box;
+      // Preserve cross-floor visibility in open atrium, main stairwells, and double-height gym/wings
+      const overlapsAtrium = b.max.x >= -11.5 && b.min.x <= 11.5 && b.max.z >= -6.5 && b.min.z <= 9.5;
+      const overlapsStairs =
+        (b.max.x >= -28.5 && b.min.x <= -21.5) ||
+        (b.max.x >= 21.5 && b.min.x <= 28.5) ||
+        b.max.x <= -39.5 ||
+        b.min.x >= 39.5;
+      this.staticChunks.push({
+        mesh,
+        box: b,
+        floorBand: meta.floorBand,
+        isGlobal: meta.isGlobal,
+        interiorOnly: meta.interiorOnly,
+        overlapsOpenShaft: overlapsAtrium || overlapsStairs,
+        centerX: (b.min.x + b.max.x) * 0.5,
+        centerZ: (b.min.z + b.max.z) * 0.5,
+      });
+    }
+  }
+
+  /** Computes world bounding boxes for zone groups so off-camera wings/street are frustum-culled as whole batches. */
+  public registerCullingGroups(targets: ZoneCullingTargets): void {
+    this.groupBoxes.clear();
+    const list = Object.values(targets) as Array<THREE.Object3D | null | undefined>;
+    for (let i = 0; i < list.length; i++) {
+      const obj = list[i];
+      if (!obj) continue;
+      obj.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(obj);
+      if (!box.isEmpty()) {
+        // Generous 2m pad accounts for small animated parts (cars, curtains, door swings)
+        box.expandByScalar(2.0);
+        this.groupBoxes.set(obj, box);
+      }
+    }
   }
 
   /**
@@ -121,23 +201,33 @@ export class SceneOptimizer {
   }
 
   /**
-   * Spatial Zone Visibility Culling:
-   * Toggles heavy wing & interior groups cleanly based on player position so off-wing wings
-   * (3,000-book library, 234-seat hall, restrooms, basketball gym, lockers) cost 0 draw calls when hidden.
+   * Real-time View-Frustum + Floor-Band + Zone Occlusion Culling:
+   * - Extracts the active camera frustum once per frame (zero allocations).
+   * - Hides static building chunks behind the camera, unseen floors while indoors, and interior rooms when far outdoors.
+   * - Hides off-wing / behind-camera zone groups (library, assembly hall, gym, street, furniture) and distant interactables.
    */
-  public updateZoneCulling(
+  public updateFrameCulling(
+    camera: THREE.PerspectiveCamera,
     px: number,
     py: number,
     pz: number,
     fly: boolean,
     quality: QualityPreset,
     targets: ZoneCullingTargets,
+    interactables?: CullingInteractables | null,
   ): void {
+    camera.updateMatrixWorld();
+    this.projScreenMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    this.frustum.setFromProjectionMatrix(this.projScreenMatrix);
+
+    const indoors = !fly && py >= 0.5 && Math.abs(px) < 68 && pz > -38 && pz < 10;
+    const curFloor = clamp(Math.round((py - 0.75) / 3.5) + 1, 1, 3);
     const inLeftWing = px < -22;
     const inRightWing = px > 24;
     const farOutdoors = pz > 22 || pz < -40 || px > 70 || px < -70;
     const veryFarOutdoors = pz > 42 || pz < -48 || Math.abs(px) > 74;
     const outdoorsFromMain = pz > 17 || pz < -33 || Math.abs(px) > 42;
+    const shadowsActive = quality !== 'low';
 
     if (fly) {
       this.activeZone = 'Parvoz (Barchasi)';
@@ -152,30 +242,96 @@ export class SceneOptimizer {
     }
 
     let culled = 0;
-    const setVis = (obj: THREE.Object3D | null | undefined, vis: boolean) => {
+
+    // 1. Static chunked building geometry: strict view-cone + vertical floor-band + outdoor occlusion culling
+    for (let i = 0; i < this.staticChunks.length; i++) {
+      const ch = this.staticChunks[i];
+      if (ch.isGlobal) {
+        ch.mesh.visible = true;
+        continue;
+      }
+
+      // Vertical floor & far-outdoor interior occlusion
+      if (!fly) {
+        if (indoors) {
+          if (ch.floorBand === 4 && curFloor <= 2) {
+            ch.mesh.visible = false;
+            culled++;
+            continue;
+          }
+          if (
+            ch.interiorOnly &&
+            ch.floorBand >= 1 &&
+            ch.floorBand <= 3 &&
+            ch.floorBand !== curFloor &&
+            !ch.overlapsOpenShaft
+          ) {
+            ch.mesh.visible = false;
+            culled++;
+            continue;
+          }
+        } else if (ch.interiorOnly && (veryFarOutdoors || (quality === 'low' && farOutdoors))) {
+          ch.mesh.visible = false;
+          culled++;
+          continue;
+        }
+      }
+
+      // Camera frustum test: skip chunks outside view cone (keep close exterior shadow-casters on Medium/High)
+      let vis = this.frustum.intersectsBox(ch.box);
+      if (!vis && shadowsActive && !ch.interiorOnly && ch.mesh.castShadow) {
+        const dx = ch.centerX - px;
+        const dz = ch.centerZ - pz;
+        if (dx * dx + dz * dz < 22 * 22) {
+          vis = true;
+        }
+      }
+
+      ch.mesh.visible = vis;
+      if (!vis) culled++;
+    }
+
+    // 2. Heavy zone groups: wing/distance rules combined with whole-group frustum check
+    const setVis = (obj: THREE.Object3D | null | undefined, allowed: boolean, allowFrustumCull = true) => {
       if (!obj) return;
+      let vis = allowed;
+      if (vis && allowFrustumCull) {
+        const box = this.groupBoxes.get(obj);
+        if (box && !this.frustum.intersectsBox(box)) {
+          vis = false;
+        }
+      }
       obj.visible = vis;
       if (!vis) culled++;
     };
 
     // Wing-isolated heavy modules (Library, Assembly Hall, Basketball Court)
-    setVis(targets.library, fly || inLeftWing);
-    setVis(targets.assemblyHall, fly || inLeftWing);
-    setVis(targets.basketball, fly || inRightWing);
+    setVis(targets.library, fly || inLeftWing, true);
+    setVis(targets.assemblyHall, fly || inLeftWing, true);
+    setVis(targets.basketball, fly || inRightWing, true);
 
     // Interior-only modules behind opaque walls (restrooms, PC labs, corridor lockers, elevator)
-    setVis(targets.restrooms, fly || !farOutdoors);
-    setVis(targets.computerLabs, fly || !farOutdoors);
-    setVis(targets.corridorFurn, fly || !farOutdoors);
-    setVis(targets.elevator, fly || !outdoorsFromMain);
+    setVis(targets.restrooms, fly || !farOutdoors, true);
+    setVis(targets.computerLabs, fly || !farOutdoors, true);
+    setVis(targets.corridorFurn, fly || !farOutdoors, true);
+    setVis(targets.elevator, fly || !outdoorsFromMain, false);
 
     // Classrooms & teacher desks: visible through front windows up to z < 42 on Medium/High; culled sooner on Low
     const showClassrooms = fly || (quality === 'low' ? !outdoorsFromMain : !veryFarOutdoors);
-    setVis(targets.classroomFurn, showClassrooms);
-    setVis(targets.teacherBoards, showClassrooms);
+    setVis(targets.classroomFurn, showClassrooms, true);
+    setVis(targets.teacherBoards, showClassrooms, true);
 
     // Fine interior architectural details (baseboards, radiators, sockets, ceiling LEDs)
-    setVis(targets.archDetails, fly || !veryFarOutdoors);
+    setVis(targets.archDetails, fly || !veryFarOutdoors, true);
+
+    // Street & front yard (cars, benches, streetlamps): skipped immediately when facing away or deep inside rear wing
+    const showStreet = fly || !(indoors && pz < -12);
+    setVis(targets.streetYard, showStreet, true);
+
+    // 3. Interactables (doors, water coolers, smartboards)
+    if (interactables) {
+      culled += interactables.updateCulling(this.frustum, px, py, pz, fly);
+    }
 
     this.culledGroups = culled;
   }

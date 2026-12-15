@@ -99,6 +99,14 @@ export interface PerfStats {
   activeZone: string;
 }
 
+export interface LoadingProgress {
+  active: boolean;
+  ready: boolean;
+  percent: number;
+  stage: string;
+  detail: string;
+}
+
 export interface HudSnapshot {
   location: string;
   dev: DevInfo;

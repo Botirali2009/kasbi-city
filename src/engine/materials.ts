@@ -10,6 +10,10 @@ export interface MaterialLibrary {
   setQuality: (quality: QualityPreset, anisotropy: number, isIndoors?: boolean) => void;
   setLocationHint: (isIndoors: boolean) => void;
   tickTextureUploads: (renderer: THREE.WebGLRenderer, maxPerFrame?: number) => void;
+  preloadAll: (
+    renderer: THREE.WebGLRenderer,
+    onProgress?: (loaded: number, total: number) => void,
+  ) => Promise<void>;
   dispose: () => void;
 }
 
@@ -709,6 +713,9 @@ export function createMaterialLibrary(
     },
     tickTextureUploads(renderer: THREE.WebGLRenderer, maxPerFrame = 2) {
       externalPbr.tickUploads(renderer, maxPerFrame);
+    },
+    preloadAll(renderer: THREE.WebGLRenderer, onProgress?: (loaded: number, total: number) => void) {
+      return externalPbr.preloadAll(renderer, onProgress);
     },
     dispose() {
       externalPbr.dispose();

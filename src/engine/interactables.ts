@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp } from './constants';
 import type {
   AssemblyHallZoneSpec,
@@ -18,6 +19,7 @@ interface DynamicDoor {
   centerX: number;
   centerY: number;
   centerZ: number;
+  worldBox: THREE.Box3;
   closedBox: CollisionBox;
   openSign: number;
   open: boolean;
@@ -74,6 +76,43 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
+function normalizeGeoForMerge(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const nonIdx = g.index ? g.toNonIndexed() : g.clone();
+  if (!nonIdx.getAttribute('normal')) nonIdx.computeVertexNormals();
+  const posCount = nonIdx.getAttribute('position').count;
+  if (!nonIdx.getAttribute('uv')) {
+    nonIdx.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(posCount * 2), 2));
+  }
+  for (const key of Object.keys(nonIdx.attributes)) {
+    if (key !== 'position' && key !== 'normal' && key !== 'uv') {
+      nonIdx.deleteAttribute(key);
+    }
+  }
+  g.dispose();
+  return nonIdx;
+}
+
+function mergeNormalizedGeos(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  if (geos.length === 1) return geos[0];
+  const norm = geos.map(normalizeGeoForMerge);
+  const merged = mergeGeometries(norm, false);
+  norm.forEach((g) => g.dispose());
+  return merged ?? new THREE.BoxGeometry(0.01, 0.01, 0.01);
+}
+
+function makePositionedBox(
+  x0: number,
+  y0: number,
+  z0: number,
+  x1: number,
+  y1: number,
+  z1: number,
+): THREE.BufferGeometry {
+  const g = new THREE.BoxGeometry(Math.abs(x1 - x0), Math.abs(y1 - y0), Math.abs(z1 - z0));
+  g.translate((x0 + x1) * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5);
+  return g;
+}
+
 /**
  * Manages:
  * 1. Interactive pivoted doors with live collision & smooth swing
@@ -87,6 +126,7 @@ export class InteractableManager {
   private smartBoards: InteractiveSmartBoard[] = [];
   private smartBoardOffMat!: THREE.MeshStandardMaterial;
   private root = new THREE.Group();
+  private coolersGroup = new THREE.Group();
   private disposables: Array<{ dispose: () => void }> = [];
 
   // 3D Drinking Animation Rig (supports BOTH Cold blue tap & Hot red tap with rising 3D steam!)
@@ -284,151 +324,153 @@ export class InteractableManager {
       ledGeo,
     );
 
-    const addBox = (
-      parent: THREE.Group,
-      x: number,
-      y: number,
-      z: number,
-      w: number,
-      h: number,
-      d: number,
-      mat: THREE.Material,
-      cast = true,
-    ) => {
-      const m = new THREE.Mesh(unitBox, mat);
-      m.position.set(x, y, z);
-      m.scale.set(w, h, d);
-      m.castShadow = cast;
-      m.receiveShadow = true;
-      parent.add(m);
+    // Merge all static parts per material once, then draw every cooler with 1 InstancedMesh per material!
+    // Cuts ~315 draw calls down to 13 total (and 0 when outdoors).
+    const buckets: Record<string, THREE.BufferGeometry[]> = {
+      body: [],
+      trim: [],
+      dark: [],
+      alcove: [],
+      grate: [],
+      hotTap: [],
+      coldTap: [],
+      ledRed: [],
+      ledGreen: [],
+      ledBlue: [],
+    };
+    const pushBox = (key: string, x: number, y: number, z: number, w: number, h: number, d: number) => {
+      const g = new THREE.BoxGeometry(w, h, d);
+      g.translate(x, y, z);
+      buckets[key].push(g);
+    };
+    const pushClone = (key: string, base: THREE.BufferGeometry, x: number, y: number, z: number, rotX = 0) => {
+      const g = base.clone();
+      if (rotX !== 0) g.rotateX(rotX);
+      g.translate(x, y, z);
+      buckets[key].push(g);
     };
 
-    for (let i = 0; i < this.coolers.length; i++) {
-      const c = this.coolers[i];
-      const grp = new THREE.Group();
-      // Local +Z faces outward toward the corridor (aligned with c.faceDirZ)
-      grp.position.set(c.jugX, c.y, c.jugZ);
-      grp.rotation.y = c.faceDirZ < 0 ? Math.PI : 0;
+    // 4 dark leveling feet grounded at y = 0
+    [
+      [-0.13, -0.13],
+      [0.13, -0.13],
+      [-0.13, 0.13],
+      [0.13, 0.13],
+    ].forEach(([fx, fz]) => pushClone('dark', footGeo, fx, 0.012, fz));
 
-      // 4 dark leveling feet grounded at y = 0
-      [
-        [-0.13, -0.13],
-        [0.13, -0.13],
-        [-0.13, 0.13],
-        [0.13, 0.13],
-      ].forEach(([fx, fz]) => {
-        const foot = new THREE.Mesh(footGeo, darkMat);
-        foot.position.set(fx, 0.012, fz);
-        grp.add(foot);
-      });
+    // Lower storage cabinet base + recessed door panel + handle
+    pushBox('body', 0, 0.312, 0, 0.34, 0.576, 0.34);
+    pushBox('body', 0, 0.3, 0.172, 0.305, 0.51, 0.008);
+    pushBox('dark', 0, 0.558, 0.171, 0.31, 0.006, 0.008);
+    pushBox('trim', 0.125, 0.45, 0.18, 0.014, 0.095, 0.012);
 
-      // Lower storage cabinet base (y = 0.024 .. 0.60)
-      addBox(grp, 0, 0.312, 0, 0.34, 0.576, 0.34, bodyMat);
-      // Recessed lower storage door front panel + dark shadow seam + brushed chrome handle
-      addBox(grp, 0, 0.3, 0.172, 0.305, 0.51, 0.008, bodyMat);
-      addBox(grp, 0, 0.558, 0.171, 0.31, 0.006, 0.008, darkMat, false);
-      addBox(grp, 0.125, 0.45, 0.18, 0.014, 0.095, 0.012, trimMat, false);
+    // Side brushed-aluminum architectural accent strips
+    pushBox('trim', -0.171, 0.49, 0.02, 0.006, 0.91, 0.3);
+    pushBox('trim', 0.171, 0.49, 0.02, 0.006, 0.91, 0.3);
 
-      // Side brushed-aluminum architectural accent strips
-      addBox(grp, -0.171, 0.49, 0.02, 0.006, 0.91, 0.3, trimMat, false);
-      addBox(grp, 0.171, 0.49, 0.02, 0.006, 0.91, 0.3, trimMat, false);
+    // Upper cabinet surrounding the recessed dispensing alcove
+    pushBox('body', 0, 0.778, -0.055, 0.34, 0.355, 0.23);
+    pushBox('body', -0.138, 0.725, 0.115, 0.064, 0.25, 0.11);
+    pushBox('body', 0.138, 0.725, 0.115, 0.064, 0.25, 0.11);
+    pushBox('body', 0, 0.902, 0.115, 0.34, 0.106, 0.11);
+    pushBox('trim', 0, 0.958, 0, 0.346, 0.012, 0.346);
 
-      // Upper cabinet surrounding the recessed dispensing alcove (y = 0.60 .. 0.955)
-      // Rear column behind alcove
-      addBox(grp, 0, 0.778, -0.055, 0.34, 0.355, 0.23, bodyMat);
-      // Left & right sculpted alcove side cheeks
-      addBox(grp, -0.138, 0.725, 0.115, 0.064, 0.25, 0.11, bodyMat);
-      addBox(grp, 0.138, 0.725, 0.115, 0.064, 0.25, 0.11, bodyMat);
-      // Top brow header above alcove
-      addBox(grp, 0, 0.902, 0.115, 0.34, 0.106, 0.11, bodyMat);
-      // Sleek top cap plate
-      addBox(grp, 0, 0.958, 0, 0.346, 0.012, 0.346, trimMat);
-
-      // Recessed dark dispensing alcove backplate
-      addBox(grp, 0, 0.735, 0.065, 0.215, 0.23, 0.014, alcoveMat, false);
-
-      // Drip tray shelf + slotted stainless-steel drip grate (top at y = 0.624 matching cup trayY!)
-      addBox(grp, 0, 0.605, 0.12, 0.22, 0.028, 0.125, darkMat);
-      addBox(grp, 0, 0.621, 0.125, 0.205, 0.006, 0.105, grateMat, false);
-      // Drip grate drainage slots
-      for (let s = -3; s <= 3; s++) {
-        addBox(grp, s * 0.025, 0.6245, 0.125, 0.007, 0.002, 0.075, darkMat, false);
-      }
-
-      // Glossy dark digital LED indicator panel on upper brow (y = 0.865 .. 0.94)
-      addBox(grp, 0, 0.902, 0.172, 0.24, 0.072, 0.008, darkMat, false);
-      // 3 crisp glowing status LEDs (Power green, Hot red, Cold cyan)
-      const leds: Array<[number, THREE.Material]> = [
-        [-0.065, ledRedMat],
-        [0, ledGreenMat],
-        [0.065, ledBlueMat],
-      ];
-      leds.forEach(([lx, lMat]) => {
-        const dot = new THREE.Mesh(ledGeo, lMat);
-        dot.rotation.x = Math.PI * 0.5;
-        dot.position.set(lx, 0.905, 0.176);
-        grp.add(dot);
-      });
-      // Subtle silver brand bar below LEDs
-      addBox(grp, 0, 0.88, 0.177, 0.085, 0.006, 0.003, trimMat, false);
-
-      // Two sculpted push-paddle faucets:
-      // Local +X = Cold Blue (matches world spoutX = x + faceDirZ * 0.055 when rotY=PI or 0? Wait:
-      // When faceDirZ = -1 (rotY = PI), local (+0.055, y, +0.168) -> world (x - 0.055, y, cz - 0.168) = exact spoutX & spoutZ!
-      // When faceDirZ = +1 (rotY = 0), local (+0.055, y, +0.168) -> world (x + 0.055, y, cz + 0.168) = exact spoutX & spoutZ!)
-      const taps: Array<{ lx: number; mat: THREE.Material }> = [
-        { lx: -0.055, mat: hotTapMat }, // Hot (Red) on user's left
-        { lx: 0.055, mat: coldTapMat }, // Cold (Blue) on user's right — exact match to drinking spout!
-      ];
-      taps.forEach(({ lx, mat }) => {
-        // Chrome escutcheon collar mounted to alcove back
-        addBox(grp, lx, 0.818, 0.1, 0.044, 0.044, 0.07, trimMat, false);
-        // Sculpted colored valve body projecting out
-        const body = new THREE.Mesh(valveBodyGeo, mat);
-        body.rotation.x = Math.PI * 0.5;
-        body.position.set(lx, 0.818, 0.15);
-        grp.add(body);
-        // Downward dispensing nozzle at exact z = +0.168, bottom at y = 0.785!
-        const noz = new THREE.Mesh(nozzleGeo, mat);
-        noz.position.set(lx, 0.8, 0.168);
-        grp.add(noz);
-        // Cup push-paddle lever hanging neatly behind nozzle
-        addBox(grp, lx, 0.745, 0.138, 0.038, 0.082, 0.009, mat, false);
-        addBox(grp, lx, 0.708, 0.144, 0.042, 0.016, 0.014, trimMat, false);
-      });
-
-      // Top beveled bottle-seat collar ring
-      const collar = new THREE.Mesh(collarGeo, bodyMat);
-      collar.position.set(0, 0.978, 0);
-      grp.add(collar);
-      const seal = new THREE.Mesh(neckSealGeo, trimMat);
-      seal.position.set(0, 0.992, 0);
-      grp.add(seal);
-
-      // Internal visible aqua water column (~74% full) + bright top water-level meniscus
-      const waterMesh = new THREE.Mesh(innerWaterGeo, innerWaterMat);
-      waterMesh.position.set(0, 0.985, 0);
-      waterMesh.renderOrder = 5;
-      grp.add(waterMesh);
-
-      const meniscus = new THREE.Mesh(meniscusGeo, meniscusMat);
-      meniscus.rotation.x = -Math.PI * 0.5;
-      meniscus.position.set(0, 0.985 + 0.344, 0);
-      meniscus.renderOrder = 5;
-      grp.add(meniscus);
-
-      // Outer crystal-clear blue-tinted ribbed 19L polycarbonate bottle
-      const bottle = new THREE.Mesh(bottleGeo, bottleShellMat);
-      bottle.position.set(0, 0.985, 0);
-      bottle.renderOrder = 6;
-      grp.add(bottle);
-
-      this.root.add(grp);
+    // Recessed dark dispensing alcove + drip tray & grate
+    pushBox('alcove', 0, 0.735, 0.065, 0.215, 0.23, 0.014);
+    pushBox('dark', 0, 0.605, 0.12, 0.22, 0.028, 0.125);
+    pushBox('grate', 0, 0.621, 0.125, 0.205, 0.006, 0.105);
+    for (let s = -3; s <= 3; s++) {
+      pushBox('dark', s * 0.025, 0.6245, 0.125, 0.007, 0.002, 0.075);
     }
+
+    // Glossy dark digital LED panel + 3 status LEDs + brand bar
+    pushBox('dark', 0, 0.902, 0.172, 0.24, 0.072, 0.008);
+    pushClone('ledRed', ledGeo, -0.065, 0.905, 0.176, Math.PI * 0.5);
+    pushClone('ledGreen', ledGeo, 0, 0.905, 0.176, Math.PI * 0.5);
+    pushClone('ledBlue', ledGeo, 0.065, 0.905, 0.176, Math.PI * 0.5);
+    pushBox('trim', 0, 0.88, 0.177, 0.085, 0.006, 0.003);
+
+    // Two sculpted push-paddle faucets (Hot red left, Cold blue right)
+    (
+      [
+        { lx: -0.055, key: 'hotTap' },
+        { lx: 0.055, key: 'coldTap' },
+      ] as const
+    ).forEach(({ lx, key }) => {
+      pushBox('trim', lx, 0.818, 0.1, 0.044, 0.044, 0.07);
+      pushClone(key, valveBodyGeo, lx, 0.818, 0.15, Math.PI * 0.5);
+      pushClone(key, nozzleGeo, lx, 0.8, 0.168);
+      pushBox(key, lx, 0.745, 0.138, 0.038, 0.082, 0.009);
+      pushBox('trim', lx, 0.708, 0.144, 0.042, 0.016, 0.014);
+    });
+
+    // Top collar & seal
+    pushClone('body', collarGeo, 0, 0.978, 0);
+    pushClone('trim', neckSealGeo, 0, 0.992, 0);
+
+    // Pre-translated bottle, water & meniscus geometries
+    const placedWaterGeo = innerWaterGeo.clone();
+    placedWaterGeo.translate(0, 0.985, 0);
+    const placedMeniscusGeo = meniscusGeo.clone();
+    placedMeniscusGeo.rotateX(-Math.PI * 0.5);
+    placedMeniscusGeo.translate(0, 0.985 + 0.344, 0);
+    const placedBottleGeo = bottleGeo.clone();
+    placedBottleGeo.translate(0, 0.985, 0);
+    this.disposables.push(placedWaterGeo, placedMeniscusGeo, placedBottleGeo);
+
+    const matLookup: Array<{ key: string; mat: THREE.Material; cast: boolean; order?: number }> = [
+      { key: 'body', mat: bodyMat, cast: true },
+      { key: 'trim', mat: trimMat, cast: false },
+      { key: 'dark', mat: darkMat, cast: true },
+      { key: 'alcove', mat: alcoveMat, cast: false },
+      { key: 'grate', mat: grateMat, cast: false },
+      { key: 'hotTap', mat: hotTapMat, cast: false },
+      { key: 'coldTap', mat: coldTapMat, cast: false },
+      { key: 'ledRed', mat: ledRedMat, cast: false },
+      { key: 'ledGreen', mat: ledGreenMat, cast: false },
+      { key: 'ledBlue', mat: ledBlueMat, cast: false },
+    ];
+
+    const count = this.coolers.length;
+    const dummy = new THREE.Object3D();
+    const matrices: THREE.Matrix4[] = [];
+    for (let i = 0; i < count; i++) {
+      const c = this.coolers[i];
+      dummy.position.set(c.jugX, c.y, c.jugZ);
+      dummy.rotation.set(0, c.faceDirZ < 0 ? Math.PI : 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      matrices.push(dummy.matrix.clone());
+    }
+
+    const addInst = (geo: THREE.BufferGeometry, mat: THREE.Material, cast: boolean, order = 0) => {
+      const inst = new THREE.InstancedMesh(geo, mat, count);
+      for (let i = 0; i < count; i++) inst.setMatrixAt(i, matrices[i]);
+      inst.instanceMatrix.needsUpdate = true;
+      inst.castShadow = cast;
+      inst.receiveShadow = true;
+      if (order > 0) inst.renderOrder = order;
+      inst.computeBoundingBox();
+      inst.computeBoundingSphere();
+      inst.frustumCulled = true;
+      this.coolersGroup.add(inst);
+    };
+
+    for (let i = 0; i < matLookup.length; i++) {
+      const { key, mat, cast } = matLookup[i];
+      if (buckets[key].length === 0) continue;
+      const merged = mergeNormalizedGeos(buckets[key]);
+      this.disposables.push(merged);
+      addInst(merged, mat, cast);
+    }
+    addInst(placedWaterGeo, innerWaterMat, false, 5);
+    addInst(placedMeniscusGeo, meniscusMat, false, 5);
+    addInst(placedBottleGeo, bottleShellMat, false, 6);
+
+    this.root.add(this.coolersGroup);
   }
 
   private buildDoors(gb: GeometryBuilder, mats: Record<string, THREE.Material>): void {
-    const unitBox = new THREE.BoxGeometry(1, 1, 1);
     const closerMat = new THREE.MeshStandardMaterial({ color: 0xb9c2cd, roughness: 0.28, metalness: 0.76 });
     const frostedMat = new THREE.MeshPhysicalMaterial({
       color: 0xe6f0fa,
@@ -438,32 +480,124 @@ export class InteractableManager {
       opacity: 0.56,
       depthWrite: false,
     });
-    this.disposables.push(unitBox, closerMat, frostedMat);
+    this.disposables.push(closerMat, frostedMat);
 
-    const addPart = (
-      parent: THREE.Group,
-      x0: number,
-      y0: number,
-      z0: number,
-      x1: number,
-      y1: number,
-      z1: number,
-      mat: THREE.Material,
-      castShadow = true,
-    ) => {
-      const m = new THREE.Mesh(unitBox, mat);
-      m.scale.set(Math.abs(x1 - x0), Math.abs(y1 - y0), Math.abs(z1 - z0));
-      m.position.set((x0 + x1) * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5);
-      m.castShadow = castShadow;
-      m.receiveShadow = true;
-      parent.add(m);
+    const doorMatMap: Record<string, { mat: THREE.Material; cast: boolean }> = {
+      doorWood: { mat: mats.doorWood, cast: true },
+      rail: { mat: mats.rail, cast: true },
+      closer: { mat: closerMat, cast: false },
+      glass: { mat: mats.glass, cast: false },
+      frosted: { mat: frostedMat, cast: false },
+      metal: { mat: mats.metal, cast: false },
+    };
+
+    // Share merged BufferGeometries across doors with identical style, width, height & swing direction
+    const templateCache = new Map<string, Array<{ matKey: string; geo: THREE.BufferGeometry }>>();
+
+    const getDoorTemplate = (
+      style: 'wood' | 'glass' | 'entranceGlass',
+      w: number,
+      H: number,
+      s: number,
+    ): Array<{ matKey: string; geo: THREE.BufferGeometry }> => {
+      const cSide = s >= 0 ? 1 : -1;
+      const key = `${style}|${Math.round(w * 100)}|${Math.round(H * 100)}|${cSide}`;
+      const cached = templateCache.get(key);
+      if (cached) return cached;
+
+      const D = style === 'glass' ? 0.028 : style === 'entranceGlass' ? 0.056 : 0.048;
+      const halfD = D * 0.5;
+      const buckets: Record<string, THREE.BufferGeometry[]> = {};
+      const push = (matKey: string, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => {
+        if (!buckets[matKey]) buckets[matKey] = [];
+        buckets[matKey].push(makePositionedBox(x0, y0, z0, x1, y1, z1));
+      };
+
+      if (style === 'entranceGlass') {
+        const frameT = 0.068;
+        const botH = 0.16;
+        push('rail', 0.004, 0.01, -halfD, frameT, H - 0.006, halfD);
+        push('rail', w - frameT, 0.01, -halfD, w - 0.004, H - 0.006, halfD);
+        push('rail', frameT, 0.01, -halfD, w - frameT, botH, halfD);
+        push('rail', frameT, H - 0.078, -halfD, w - frameT, H - 0.006, halfD);
+        push('rail', frameT, 0.96, -halfD + 0.004, w - frameT, 1.03, halfD - 0.004);
+        push('glass', frameT, botH, -0.009, w - frameT, 0.96, 0.009);
+        push('glass', frameT, 1.03, -0.009, w - frameT, H - 0.078, 0.009);
+        const hx = w - 0.115;
+        push('closer', hx - 0.014, 0.84, -halfD - 0.056, hx + 0.014, 1.44, -halfD - 0.028);
+        push('closer', hx - 0.014, 0.84, halfD + 0.028, hx + 0.014, 1.44, halfD + 0.056);
+        push('closer', hx - 0.012, 0.91, -halfD - 0.032, hx + 0.012, 0.94, halfD + 0.032);
+        push('closer', hx - 0.012, 1.35, -halfD - 0.032, hx + 0.012, 1.38, halfD + 0.032);
+        push('closer', 0.1, H - 0.11, halfD, 0.34, H - 0.045, halfD + 0.042);
+      } else if (style === 'glass') {
+        push('glass', 0.008, 0.015, -halfD, w - 0.008, H - 0.01, halfD);
+        push('rail', 0.005, 0.01, -halfD - 0.008, 0.16, 0.08, halfD + 0.008);
+        push('rail', 0.005, H - 0.08, -halfD - 0.008, 0.16, H - 0.01, halfD + 0.008);
+        push('rail', w - 0.13, 0.84, -halfD - 0.055, w - 0.1, 1.38, -halfD - 0.025);
+        push('rail', w - 0.13, 0.84, halfD + 0.025, w - 0.1, 1.38, halfD + 0.055);
+        push('rail', w - 0.125, 0.9, -halfD - 0.03, w - 0.105, 0.93, halfD + 0.03);
+        push('rail', w - 0.125, 1.29, -halfD - 0.03, w - 0.105, 1.32, halfD + 0.03);
+      } else {
+        const gLo = w * 0.62;
+        const gHi = w * 0.81;
+        const gy0 = 1.08;
+        const gy1 = H - 0.18;
+
+        // Laminated wooden door leaf sections around narrow upper frosted vision slot
+        push('doorWood', 0.016, 0.008, -halfD, gLo, H - 0.014, halfD);
+        push('doorWood', gHi, 0.008, -halfD, w - 0.016, H - 0.014, halfD);
+        push('doorWood', gLo, 0.008, -halfD, gHi, gy0, halfD);
+        push('doorWood', gLo, gy1, -halfD, gHi, H - 0.014, halfD);
+
+        // Anodized aluminum perimeter trim & glazing beads
+        push('rail', 0.003, 0.006, -halfD - 0.002, 0.018, H - 0.004, halfD + 0.002);
+        push('rail', w - 0.018, 0.006, -halfD - 0.002, w - 0.003, H - 0.004, halfD + 0.002);
+        push('rail', 0.003, H - 0.018, -halfD - 0.002, w - 0.003, H - 0.004, halfD + 0.002);
+        push('rail', gLo - 0.008, gy0 - 0.014, -halfD - 0.002, gHi + 0.008, gy0 + 0.012, halfD + 0.002);
+        push('rail', gLo - 0.008, gy1 - 0.012, -halfD - 0.002, gHi + 0.008, gy1 + 0.014, halfD + 0.002);
+        push('rail', gLo - 0.01, gy0, -halfD - 0.002, gLo + 0.006, gy1, halfD + 0.002);
+        push('rail', gHi - 0.006, gy0, -halfD - 0.002, gHi + 0.01, gy1, halfD + 0.002);
+
+        // Narrow frosted vision glass
+        push('frosted', gLo, gy0, -0.007, gHi, gy1, 0.007);
+
+        // Brushed stainless kickplate, lever handle & overhead closer
+        push('closer', 0.02, 0.012, -halfD - 0.003, w - 0.02, 0.21, halfD + 0.003);
+        const hx = w - 0.095;
+        push('closer', hx - 0.022, 0.92, -halfD - 0.008, hx + 0.022, 1.06, halfD + 0.008);
+        push('closer', hx - 0.012, 0.995, -halfD - 0.052, hx + 0.012, 1.02, halfD + 0.052);
+        push('closer', hx - 0.118, 0.996, -halfD - 0.056, hx + 0.012, 1.018, -halfD - 0.036);
+        push('closer', hx - 0.118, 0.996, halfD + 0.036, hx + 0.012, 1.018, halfD + 0.056);
+
+        const cz0 = cSide > 0 ? halfD : -halfD - 0.044;
+        const cz1 = cSide > 0 ? halfD + 0.044 : -halfD;
+        push('closer', 0.08, H - 0.115, cz0, 0.3, H - 0.06, cz1);
+        push(
+          'metal',
+          0.18,
+          H - 0.062,
+          cSide > 0 ? halfD + 0.015 : -halfD - 0.032,
+          0.38,
+          H - 0.046,
+          cSide > 0 ? halfD + 0.032 : -halfD - 0.015,
+        );
+      }
+
+      const parts: Array<{ matKey: string; geo: THREE.BufferGeometry }> = [];
+      for (const matKey of Object.keys(buckets)) {
+        const merged = mergeNormalizedGeos(buckets[matKey]);
+        merged.computeBoundingBox();
+        merged.computeBoundingSphere();
+        this.disposables.push(merged);
+        parts.push({ matKey, geo: merged });
+      }
+      templateCache.set(key, parts);
+      return parts;
     };
 
     gb.doors.forEach((spec) => {
       const w = Math.max(0.65, spec.b - spec.a);
       const H = Math.max(1.9, spec.y1 - spec.y0);
-      const D = spec.style === 'glass' ? 0.028 : spec.style === 'entranceGlass' ? 0.056 : 0.048;
-      const halfD = D * 0.5;
       const pivot = new THREE.Group();
 
       const s = spec.leaf >= 0 ? 1 : -1;
@@ -496,92 +630,27 @@ export class InteractableManager {
       const leafGrp = new THREE.Group();
       leafGrp.rotation.y = baseRotY;
 
-      if (spec.style === 'entranceGlass') {
-        // Modern commercial aluminum-framed tempered glass entrance double door
-        const frameT = 0.068;
-        const botH = 0.16;
-        // Aluminum perimeter stiles & rails
-        addPart(leafGrp, 0.004, 0.01, -halfD, frameT, H - 0.006, halfD, mats.rail);
-        addPart(leafGrp, w - frameT, 0.01, -halfD, w - 0.004, H - 0.006, halfD, mats.rail);
-        addPart(leafGrp, frameT, 0.01, -halfD, w - frameT, botH, halfD, mats.rail);
-        addPart(leafGrp, frameT, H - 0.078, -halfD, w - frameT, H - 0.006, halfD, mats.rail);
-        // Mid-height architectural safety transom bar
-        addPart(leafGrp, frameT, 0.96, -halfD + 0.004, w - frameT, 1.03, halfD - 0.004, mats.rail);
-        // Clear tempered glazing panels (upper & lower)
-        addPart(leafGrp, frameT, botH, -0.009, w - frameT, 0.96, 0.009, mats.glass, false);
-        addPart(leafGrp, frameT, 1.03, -0.009, w - frameT, H - 0.078, 0.009, mats.glass, false);
-        // Tall vertical brushed stainless push/pull handles on both sides
-        const hx = w - 0.115;
-        addPart(leafGrp, hx - 0.014, 0.84, -halfD - 0.056, hx + 0.014, 1.44, -halfD - 0.028, closerMat);
-        addPart(leafGrp, hx - 0.014, 0.84, halfD + 0.028, hx + 0.014, 1.44, halfD + 0.056, closerMat);
-        addPart(leafGrp, hx - 0.012, 0.91, -halfD - 0.032, hx + 0.012, 0.94, halfD + 0.032, closerMat);
-        addPart(leafGrp, hx - 0.012, 1.35, -halfD - 0.032, hx + 0.012, 1.38, halfD + 0.032, closerMat);
-        // Overhead concealed-style hydraulic closer body
-        addPart(leafGrp, 0.1, H - 0.11, halfD, 0.34, H - 0.045, halfD + 0.042, closerMat, false);
-      } else if (spec.style === 'glass') {
-        addPart(leafGrp, 0.008, 0.015, -halfD, w - 0.008, H - 0.01, halfD, mats.glass, false);
-        addPart(leafGrp, 0.005, 0.01, -halfD - 0.008, 0.16, 0.08, halfD + 0.008, mats.rail);
-        addPart(leafGrp, 0.005, H - 0.08, -halfD - 0.008, 0.16, H - 0.01, halfD + 0.008, mats.rail);
-        addPart(leafGrp, w - 0.13, 0.84, -halfD - 0.055, w - 0.1, 1.38, -halfD - 0.025, mats.rail);
-        addPart(leafGrp, w - 0.13, 0.84, halfD + 0.025, w - 0.1, 1.38, halfD + 0.055, mats.rail);
-        addPart(leafGrp, w - 0.125, 0.9, -halfD - 0.03, w - 0.105, 0.93, halfD + 0.03, mats.rail);
-        addPart(leafGrp, w - 0.125, 1.29, -halfD - 0.03, w - 0.105, 1.32, halfD + 0.03, mats.rail);
-      } else {
-        // Modern school interior door: aluminum perimeter edge trim, narrow frosted upper vision window,
-        // stainless kickplate, L-shaped lever handle on escutcheon plate, and hydraulic overhead door closer!
-        const gLo = w * 0.62;
-        const gHi = w * 0.81;
-        const gy0 = 1.08;
-        const gy1 = H - 0.18;
-
-        // Laminated wooden door leaf sections around narrow upper frosted vision slot
-        addPart(leafGrp, 0.016, 0.008, -halfD, gLo, H - 0.014, halfD, mats.doorWood);
-        addPart(leafGrp, gHi, 0.008, -halfD, w - 0.016, H - 0.014, halfD, mats.doorWood);
-        addPart(leafGrp, gLo, 0.008, -halfD, gHi, gy0, halfD, mats.doorWood);
-        addPart(leafGrp, gLo, gy1, -halfD, gHi, H - 0.014, halfD, mats.doorWood);
-
-        // Anodized aluminum perimeter edge trim around door leaf
-        addPart(leafGrp, 0.003, 0.006, -halfD - 0.002, 0.018, H - 0.004, halfD + 0.002, mats.rail, false);
-        addPart(leafGrp, w - 0.018, 0.006, -halfD - 0.002, w - 0.003, H - 0.004, halfD + 0.002, mats.rail, false);
-        addPart(leafGrp, 0.003, H - 0.018, -halfD - 0.002, w - 0.003, H - 0.004, halfD + 0.002, mats.rail, false);
-
-        // Narrow frosted vision glass + aluminum glazing beads
-        addPart(leafGrp, gLo, gy0, -0.007, gHi, gy1, 0.007, frostedMat, false);
-        addPart(leafGrp, gLo - 0.008, gy0 - 0.014, -halfD - 0.002, gHi + 0.008, gy0 + 0.012, halfD + 0.002, mats.rail, false);
-        addPart(leafGrp, gLo - 0.008, gy1 - 0.012, -halfD - 0.002, gHi + 0.008, gy1 + 0.014, halfD + 0.002, mats.rail, false);
-        addPart(leafGrp, gLo - 0.01, gy0, -halfD - 0.002, gLo + 0.006, gy1, halfD + 0.002, mats.rail, false);
-        addPart(leafGrp, gHi - 0.006, gy0, -halfD - 0.002, gHi + 0.01, gy1, halfD + 0.002, mats.rail, false);
-
-        // Brushed stainless bottom kickplate
-        addPart(leafGrp, 0.02, 0.012, -halfD - 0.003, w - 0.02, 0.21, halfD + 0.003, closerMat, false);
-
-        // L-shaped brushed steel lever handle + keyhole escutcheon plate
-        const hx = w - 0.095;
-        addPart(leafGrp, hx - 0.022, 0.92, -halfD - 0.008, hx + 0.022, 1.06, halfD + 0.008, closerMat, false);
-        addPart(leafGrp, hx - 0.012, 0.995, -halfD - 0.052, hx + 0.012, 1.02, halfD + 0.052, closerMat, false);
-        addPart(leafGrp, hx - 0.118, 0.996, -halfD - 0.056, hx + 0.012, 1.018, -halfD - 0.036, closerMat, false);
-        addPart(leafGrp, hx - 0.118, 0.996, halfD + 0.036, hx + 0.012, 1.018, halfD + 0.056, closerMat, false);
-
-        // Overhead hydraulic door closer (cylinder box + articulated scissor arm at top-hinge side)
-        const cSide = s >= 0 ? 1 : -1;
-        const cz0 = cSide > 0 ? halfD : -halfD - 0.044;
-        const cz1 = cSide > 0 ? halfD + 0.044 : -halfD;
-        addPart(leafGrp, 0.08, H - 0.115, cz0, 0.3, H - 0.06, cz1, closerMat, false);
-        addPart(
-          leafGrp,
-          0.18,
-          H - 0.062,
-          cSide > 0 ? halfD + 0.015 : -halfD - 0.032,
-          0.38,
-          H - 0.046,
-          cSide > 0 ? halfD + 0.032 : -halfD - 0.015,
-          mats.metal,
-          false,
-        );
+      const style = spec.style ?? 'wood';
+      const templateParts = getDoorTemplate(style, w, H, s);
+      for (let p = 0; p < templateParts.length; p++) {
+        const { matKey, geo } = templateParts[p];
+        const cfg = doorMatMap[matKey];
+        if (!cfg) continue;
+        const m = new THREE.Mesh(geo, cfg.mat);
+        m.castShadow = cfg.cast;
+        m.receiveShadow = true;
+        m.frustumCulled = true;
+        leafGrp.add(m);
       }
 
       pivot.add(leafGrp);
       this.root.add(pivot);
+
+      const span = w + 0.3;
+      const worldBox = new THREE.Box3(
+        new THREE.Vector3(centerX - span, spec.y0, centerZ - span),
+        new THREE.Vector3(centerX + span, spec.y1, centerZ + span),
+      );
 
       this.doors.push({
         spec,
@@ -589,6 +658,7 @@ export class InteractableManager {
         centerX,
         centerY: spec.y0 + H * 0.5,
         centerZ,
+        worldBox,
         closedBox,
         openSign,
         open: false,
@@ -1774,6 +1844,67 @@ export class InteractableManager {
     const pc = this.pcs[this.activeTarget.index];
     const alreadyOn = this.powerOnPc(pc);
     return { kind: 'pc', pc, alreadyOn };
+  }
+
+  /**
+   * Camera-frustum + distance + floor culling for doors, water coolers & smartboards.
+   * Ensures off-camera doors/coolers behind the player cost 0 draw calls.
+   */
+  public updateCulling(
+    frustum: THREE.Frustum,
+    px: number,
+    py: number,
+    pz: number,
+    fly: boolean,
+  ): number {
+    let culled = 0;
+    const indoors = py >= 0.5 && Math.abs(px) < 68 && pz > -38 && pz < 10;
+    const farOutdoors = !fly && (pz > 22 || pz < -40 || Math.abs(px) > 68);
+    const maxDoorDistSq = fly ? 120 * 120 : 44 * 44;
+
+    this.coolersGroup.visible = fly || !farOutdoors;
+    if (!this.coolersGroup.visible) culled++;
+
+    for (let i = 0; i < this.doors.length; i++) {
+      const d = this.doors[i];
+      if (!fly) {
+        const dx = d.centerX - px;
+        const dz = d.centerZ - pz;
+        const dy = Math.abs(d.centerY - (py + 1.4));
+        const isEntrance = d.spec.style === 'entranceGlass';
+        if (
+          (!isEntrance && farOutdoors) ||
+          dx * dx + dz * dz > maxDoorDistSq ||
+          (indoors && !isEntrance && dy > 4.2 && Math.abs(d.centerX) > 10.5)
+        ) {
+          d.pivot.visible = false;
+          culled++;
+          continue;
+        }
+      }
+      const vis = frustum.intersectsBox(d.worldBox);
+      d.pivot.visible = vis;
+      if (!vis) culled++;
+    }
+
+    const maxBoardDistSq = fly ? 100 * 100 : 38 * 38;
+    for (let i = 0; i < this.smartBoards.length; i++) {
+      const sb = this.smartBoards[i];
+      const dx = sb.spec.x - px;
+      const dz = sb.spec.z - pz;
+      const dy = Math.abs(sb.spec.y - (py + 1.4));
+      let vis = true;
+      if (!fly && (farOutdoors || dx * dx + dz * dz > maxBoardDistSq || (indoors && dy > 3.8))) {
+        vis = false;
+      } else {
+        _vA.set(sb.spec.x, sb.spec.y, sb.spec.z);
+        vis = frustum.containsPoint(_vA) || dx * dx + dz * dz < 64;
+      }
+      sb.screenMesh.visible = vis;
+      if (!vis) culled++;
+    }
+
+    return culled;
   }
 
   public dispose(): void {
