@@ -11,6 +11,11 @@ import { FootstepSynth, type SurfaceType } from './footsteps';
 import { DEFAULT_POSTFX_TUNING, PostFx, type PostFxLevel, type PostFxTuning } from './postFx';
 import { DRINK_DURATION, InteractableManager, PC_BOOT_DURATION } from './interactables';
 import { buildArchitecturalDetails, type ArchDetailsHandle } from '../world/archDetails';
+import { buildClassroomFurniture, type Stage2ModuleHandle } from '../world/classroomFurniture';
+import { buildTeacherAndBoards, type TeacherBoardsHandle } from '../world/teacherAndBoards';
+import { buildComputerLabStations } from '../world/computerLab';
+import { buildCorridorFurniture } from '../world/corridorFurniture';
+import { buildRestroomFixtures } from '../world/restrooms';
 import type { PcStationSpec, WaterCoolerSpec } from './geometryBuilder';
 import type { HudSnapshot, JoystickState, PcSession, QualityPreset, RoomInfo, Spot, UserSettings } from '../types/scene';
 
@@ -167,6 +172,8 @@ export class SchoolEngine {
   private postFxTuning: PostFxTuning = { ...CALIBRATED_POSTFX_TUNING };
   private matLib!: MaterialLibrary;
   private archDetails: ArchDetailsHandle | null = null;
+  private stage2Modules: Stage2ModuleHandle[] = [];
+  private teacherBoards: TeacherBoardsHandle | null = null;
   private devZoneHandle!: { group: THREE.Group; dispose: () => void };
 
   private staticMeshes: THREE.Mesh[] = [];
@@ -403,6 +410,16 @@ export class SchoolEngine {
 
     this.archDetails = buildArchitecturalDetails(gb, this.matLib.mats, this.settings.quality);
     this.scene.add(this.archDetails.group);
+
+    // Stage 2: High-detail instanced interior furniture, equipment, corridors, restrooms & live clocks
+    const classroomFurn = buildClassroomFurniture(gb, this.matLib.mats, this.settings.quality);
+    this.teacherBoards = buildTeacherAndBoards(gb, this.matLib.mats, this.settings.quality);
+    const computerLabs = buildComputerLabStations(gb, this.matLib.mats, this.settings.quality);
+    const corridorFurn = buildCorridorFurniture(gb, this.matLib.mats, this.settings.quality);
+    const restrooms = buildRestroomFixtures(gb, this.matLib.mats, this.settings.quality);
+    this.stage2Modules = [classroomFurn, computerLabs, corridorFurn, restrooms];
+    this.scene.add(this.teacherBoards.group);
+    this.stage2Modules.forEach((m) => this.scene.add(m.group));
 
     const extras = buildExteriorDynamic(this.scene, gb, this.matLib.mats, maxAniso);
     this.flags = extras.flags;
@@ -710,6 +727,8 @@ export class SchoolEngine {
     const maxAniso = Math.min(this.renderer.capabilities.getMaxAnisotropy(), q.anisotropy);
     this.matLib.setQuality(preset, maxAniso, this.isPlayerIndoors());
     this.archDetails?.setQuality(preset);
+    this.teacherBoards?.setQuality(preset);
+    this.stage2Modules.forEach((m) => m.setQuality(preset));
     this.loadSkyHdri(preset);
     this.fog.far = q.fogFar;
     this.interiorLights.forEach((pl, idx) => {
@@ -996,6 +1015,10 @@ export class SchoolEngine {
       };
       this.paused = true;
       this.footsteps.playPcPowerOn();
+      this.emitHud();
+    } else if (res.kind === 'smartboard') {
+      if (res.isOn) this.footsteps.playPcPowerOn();
+      else this.footsteps.playPcShutdown();
       this.emitHud();
     }
   }
@@ -1548,6 +1571,7 @@ export class SchoolEngine {
         const busy = Boolean(this.drinkFocus || this.pcFocus);
         this.interactables.update(dt, this.pos.x, this.pos.y, this.pos.z, this.yaw, this.fly, this.camera, busy);
       }
+      this.teacherBoards?.update();
       if (!this.isSoftwareGl || Math.floor(this.elapsed * 12) !== Math.floor((this.elapsed - dt) * 12)) {
         this.updateFlags(this.elapsed);
       }
@@ -1628,6 +1652,10 @@ export class SchoolEngine {
     this.staticMeshes.forEach((m) => m.geometry.dispose());
     this.extraDisposables.forEach((d) => d.dispose());
     this.archDetails?.dispose();
+    this.teacherBoards?.dispose();
+    this.teacherBoards = null;
+    this.stage2Modules.forEach((m) => m.dispose());
+    this.stage2Modules = [];
     this.interactables?.dispose();
     this.devZoneHandle?.dispose();
     this.matLib?.dispose();

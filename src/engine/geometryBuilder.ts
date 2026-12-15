@@ -60,7 +60,7 @@ export interface InteractiveDoorSpec {
   y1: number;
   leaf: number;
   hinge: 'a' | 'b';
-  style?: 'wood' | 'glass';
+  style?: 'wood' | 'glass' | 'entranceGlass';
   label?: string;
 }
 
@@ -90,6 +90,127 @@ export interface PcStationSpec {
   screenW: number;
   screenH: number;
   label: string;
+}
+
+export interface PcWorkstationVisualSpec {
+  sx: number;
+  sz: number;
+  deskTopY: number;
+  floorY: number;
+  nx: number;
+  nz: number;
+  screenW: number;
+  screenH: number;
+  withTower: boolean;
+  towerOnDesk: boolean;
+  compact: boolean;
+}
+
+export interface StudentDeskSpec {
+  x: number;
+  y: number;
+  z: number;
+  /** Direction the seated students face: local +X = forward toward teacher */
+  yaw: number;
+  accentHex: number;
+  seed: number;
+}
+
+export interface StudentChairSpec {
+  x: number;
+  y: number;
+  z: number;
+  /** Direction the seated person faces */
+  yaw: number;
+  colorHex: number;
+  scale: number;
+}
+
+export interface TeacherStationSpec {
+  x: number;
+  y: number;
+  z: number;
+  /** Direction teacher faces when seated (toward students) */
+  yaw: number;
+  seed: number;
+}
+
+export interface SmartBoardSpec {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  nx: number;
+  nz: number;
+  w: number;
+  h: number;
+  label: string;
+  subject: 'math' | 'physics' | 'chemistry' | 'biology' | 'informatics' | 'robotics' | 'ielts' | 'general';
+}
+
+export interface LiveClockSpec {
+  x: number;
+  y: number;
+  z: number;
+  nx: number;
+  nz: number;
+  radius: number;
+}
+
+export interface LockerUnitSpec {
+  x: number;
+  y: number;
+  z: number;
+  faceDirZ: number;
+  doorHex: number;
+  badgeHex: number;
+  upperAjarRad: number;
+  lowerAjarRad: number;
+}
+
+export interface CorridorBinSpec {
+  x: number;
+  y: number;
+  z: number;
+  faceDirZ: number;
+}
+
+export interface CoatRackSpec {
+  x0: number;
+  x1: number;
+  wallZ: number;
+  y: number;
+  faceDirZ: number;
+}
+
+export interface CctvCameraSpec {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+}
+
+export interface FireCabinetSpec {
+  x: number;
+  y: number;
+  z: number;
+  faceDirZ: number;
+}
+
+export interface RestroomFixtureSpec {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+}
+
+export interface RestroomExtraSpec {
+  kind: 'dryer' | 'soap' | 'towel' | 'bin' | 'vent' | 'stallLatch';
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  occupied?: boolean;
 }
 
 export interface IndoorFlagSpec {
@@ -147,6 +268,21 @@ export class GeometryBuilder {
   public doors: InteractiveDoorSpec[] = [];
   public coolers: WaterCoolerSpec[] = [];
   public pcs: PcStationSpec[] = [];
+  public pcWorkstations: PcWorkstationVisualSpec[] = [];
+  public studentDesks: StudentDeskSpec[] = [];
+  public studentChairs: StudentChairSpec[] = [];
+  public teacherStations: TeacherStationSpec[] = [];
+  public smartBoards: SmartBoardSpec[] = [];
+  public liveClocks: LiveClockSpec[] = [];
+  public lockerUnits: LockerUnitSpec[] = [];
+  public corridorBins: CorridorBinSpec[] = [];
+  public corridorCoatRacks: CoatRackSpec[] = [];
+  public cctvPositions: CctvCameraSpec[] = [];
+  public fireCabinets: FireCabinetSpec[] = [];
+  public restroomToilets: RestroomFixtureSpec[] = [];
+  public restroomUrinals: RestroomFixtureSpec[] = [];
+  public restroomSinks: RestroomFixtureSpec[] = [];
+  public restroomExtras: RestroomExtraSpec[] = [];
   public indoorFlags: IndoorFlagSpec[] = [];
   public windows: WindowOpeningSpec[] = [];
   public lamps: Array<[number, number, number]> = [];

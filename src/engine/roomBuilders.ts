@@ -58,18 +58,44 @@ function addRoomCommonFixtures(
   }
 }
 
+const DESK_ACCENT_HEX = [0x16806c, 0x2d6bc4, 0xd96b2b, 0xd9a426, 0x1d438a] as const;
+
+function roomSubject(r: RoomInfo): 'math' | 'physics' | 'chemistry' | 'biology' | 'informatics' | 'robotics' | 'ielts' | 'general' {
+  if (r.kind === 'physics') return 'physics';
+  if (r.kind === 'chemistry') return 'chemistry';
+  if (r.kind === 'biology') return 'biology';
+  if (r.kind === 'informatics') return 'informatics';
+  if (r.kind === 'robotics') return 'robotics';
+  if (r.kind === 'ielts') return 'ielts';
+  return r.id % 2 === 0 ? 'math' : 'general';
+}
+
 function addTeacherBoardWall(gb: GeometryBuilder, r: RoomInfo, y: number, chartMat?: string): void {
   const bx = r.x0 + 0.025;
   const zc = (r.z0 + r.z1) / 2;
-  // White marker board + interactive smart panel
-  gb.box(bx, y + 0.9, zc - 2.15, bx + 0.04, y + 2.1, zc + 0.2, { d: 'rail', px: 'board' });
-  gb.box(bx, y + 0.85, zc - 2.15, bx + 0.1, y + 0.9, zc + 0.2, 'rail');
-  gb.box(bx, y + 0.95, zc + 0.45, bx + 0.06, y + 2.02, zc + 2.2, 'metal');
-  gb.picZ('smartBoard', bx + 0.06, zc + 0.51, zc + 2.14, y + 1.01, y + 1.96, 1, 0.005);
+  // White marker board + aluminum marker tray beside the interactive smartboard
+  gb.box(bx, y + 0.9, zc - 2.18, bx + 0.04, y + 2.1, zc + 0.16, { d: 'rail', px: 'board' });
+  gb.box(bx, y + 0.85, zc - 2.18, bx + 0.1, y + 0.9, zc + 0.16, 'rail');
 
-  // Wall clock + Uzbekistan emblem above board
-  gb.picZ('clock', bx + 0.02, zc - 0.28, zc + 0.28, y + 2.38, y + 2.94, 1, 0.01);
+  // 75-86" Interactive Electronic Smartboard (toggled ON/OFF with E in InteractableManager!)
+  gb.smartBoards.push({
+    id: `sb-${r.id}`,
+    x: bx,
+    y: y + 1.5,
+    z: zc + 1.32,
+    nx: 1,
+    nz: 0,
+    w: 1.72,
+    h: 1.02,
+    label: `${r.id}-xona Interaktiv doska`,
+    subject: roomSubject(r),
+  });
+
+  // Live Real-Time 3D Wall Clock + framed emblem above board + blank schedule frame beside door
+  gb.liveClocks.push({ x: bx + 0.015, y: y + 2.66, z: zc, nx: 1, nz: 0, radius: 0.25 });
   gb.picZ('emblem', bx + 0.02, zc - 1.35, zc - 0.75, y + 2.38, y + 2.98, 1, 0.01);
+  // Framed schedule plaque on side wall near board
+  gb.box(bx, y + 1.35, r.z0 + 0.18, bx + 0.028, y + 1.98, r.z0 + 0.68, { d: 'rail', px: 'white' });
 
   // Subject poster or general posters on back wall (x1)
   if (chartMat) {
@@ -79,34 +105,16 @@ function addTeacherBoardWall(gb: GeometryBuilder, r: RoomInfo, y: number, chartM
     gb.picZ('posters', r.x1, zc - 2.1, zc + 2.1, y + 1.25, y + 2.3, -1, 0.02);
   }
 
-  // Teacher desk with realistic laptop, mouse & grounded swivel chair
+  // Modern Instanced Teacher Station (desk with 3-drawer tumba, laptop, papers, pen cup, executive rolling chair)
   const tz = r.z1 > 0 ? r.z1 - 1.25 : r.z0 + 1.25;
-  gb.box(r.x0 + 1.05, y + 0.73, tz - 0.72, r.x0 + 1.72, y + 0.77, tz + 0.72, 'desk');
-  gb.box(r.x0 + 1.08, y, tz - 0.7, r.x0 + 1.68, y + 0.73, tz - 0.66, 'white');
-  gb.box(r.x0 + 1.08, y, tz + 0.66, r.x0 + 1.68, y + 0.73, tz + 0.7, 'white');
-  gb.box(r.x0 + 1.68, y + 0.2, tz - 0.7, r.x0 + 1.72, y + 0.73, tz + 0.7, 'white');
-  // Open laptop with keyboard deck & dark off-screen + mouse beside it
-  gb.box(r.x0 + 1.24, y + 0.77, tz - 0.18, r.x0 + 1.48, y + 0.786, tz + 0.18, 'chairPlastic');
-  gb.quad(
-    'keyboard',
-    [r.x0 + 1.26, y + 0.787, tz - 0.16],
-    [r.x0 + 1.26, y + 0.787, tz + 0.16],
-    [r.x0 + 1.46, y + 0.787, tz + 0.16],
-    [r.x0 + 1.46, y + 0.787, tz - 0.16],
-    0,
-    1,
-    0,
-    [0, 0],
-    [1, 0],
-    [1, 1],
-    [0, 1],
-  );
-  gb.box(r.x0 + 1.47, y + 0.786, tz - 0.18, r.x0 + 1.495, y + 1.02, tz + 0.18, 'chairPlastic');
-  gb.picZ('screen', r.x0 + 1.47, tz - 0.165, tz + 0.165, y + 0.805, y + 1.005, -1, 0.004);
-  gb.box(r.x0 + 1.28, y + 0.77, tz + 0.24, r.x0 + 1.46, y + 0.774, tz + 0.42, 'mousePad');
-  gb.box(r.x0 + 1.32, y + 0.774, tz + 0.3, r.x0 + 1.41, y + 0.798, tz + 0.36, 'chairPlastic');
-  // Grounded ergonomic teacher swivel chair
-  addSwivelChair(gb, r.x0 + 0.68, y, tz, 1, 0, 'chairPlastic');
+  gb.teacherStations.push({
+    x: r.x0 + 1.38,
+    y,
+    z: tz,
+    yaw: 0,
+    seed: r.id,
+  });
+  gb.addCol(r.x0 + 1.02, tz - 0.74, r.x0 + 1.74, tz + 0.74, y, y + 0.9);
 
   // Book cabinet on back wall corner
   gb.box(r.x1 - 0.46, y, r.z0 + 0.2, r.x1 - 0.03, y + 2.05, r.z0 + 1.6, { d: 'desk', nx: 'bookshelf' });
@@ -116,7 +124,9 @@ function buildModernClassroom(gb: GeometryBuilder, r: RoomInfo, y: number): void
   addRoomCommonFixtures(gb, r, y, { accentWall: true, projector: true, ac: true, blinds: true });
   addTeacherBoardWall(gb, r, y);
 
-  const chairMat = CHAIR_COLORS[r.id % CHAIR_COLORS.length];
+  const chairIdx = r.id % CHAIR_COLORS.length;
+  const chairMat = CHAIR_COLORS[chairIdx];
+  const accentHex = DESK_ACCENT_HEX[chairIdx];
   const cols = 3;
   const rows = Math.max(3, Math.min(5, Math.floor((r.x1 - r.x0 - 2.9) / 1.15)));
   const dz = (r.z1 - r.z0 - 0.5) / cols;
@@ -126,15 +136,28 @@ function buildModernClassroom(gb: GeometryBuilder, r: RoomInfo, y: number): void
       const z = r.z0 + 0.25 + dz * (i + 0.5);
       const x = r.x0 + 2.45 + j * 1.18;
       if (x + 1.05 > r.x1 - 0.55) continue;
-      // Ergonomic height-adjustable 2-student desk
-      gb.box(x, y + 0.72, z - 0.62, x + 0.52, y + 0.755, z + 0.62, 'desk');
-      gb.box(x + 0.06, y + 0.56, z - 0.58, x + 0.44, y + 0.59, z + 0.58, 'metal'); // under-desk shelf
-      gb.box(x + 0.05, y, z - 0.59, x + 0.46, y + 0.72, z - 0.56, 'rail');
-      gb.box(x + 0.05, y, z + 0.56, x + 0.46, y + 0.72, z + 0.59, 'rail');
-      gb.box(x + 0.02, y + 0.36, z - 0.56, x + 0.04, y + 0.72, z + 0.56, chairMat);
+
+      const seed = r.id * 31 + i * 7 + j * 13;
+      // Instanced rounded-edge 2-student desk with grey metallic frame & under-desk bag shelf
+      gb.studentDesks.push({
+        x: x + 0.26,
+        y,
+        z,
+        yaw: 0,
+        accentHex,
+        seed,
+      });
+      // Solid desk collision box (keeps aisles between columns/rows completely walkable!)
+      gb.addCol(x + 0.02, z - 0.6, x + 0.52, z + 0.6, y, y + 0.8);
+
+      // 2 curved student chairs per desk with subtle organic position/yaw offsets so they feel lived-in
       for (let k = -1; k <= 1; k += 2) {
-        const zz = z + k * 0.31;
-        addStudentChair(gb, x + 0.78, y, zz, -1, 0, chairMat);
+        const s2 = seed * 3.1 + k * 5.7;
+        const jX = ((Math.sin(s2 * 17.3) * 43758.5) % 1) * 0.045;
+        const jZ = ((Math.sin(s2 * 29.1) * 43758.5) % 1) * 0.032;
+        const jYaw = ((Math.sin(s2 * 41.7) * 43758.5) % 1) * 0.14;
+        const zz = z + k * 0.31 + jZ;
+        addStudentChair(gb, x + 0.76 + jX, y, zz, -1, 0, chairMat, 1, jYaw);
       }
     }
   }
@@ -159,12 +182,14 @@ function buildInformatics45(gb: GeometryBuilder, r: RoomInfo, y: number): void {
 
   for (let row = 0; row < rows; row++) {
     const x = startX + row * stepX;
-    // Continuous sleek desk runs for left-2 and right-3 clusters
+    // Continuous sleek desk runs + rear under-desk cable management trays
     gb.box(x, y + 0.72, r.z0 + 0.16, x + 0.52, y + 0.755, r.z0 + 1.72, 'white');
+    gb.box(x + 0.01, y + 0.63, r.z0 + 0.2, x + 0.09, y + 0.71, r.z0 + 1.68, 'metal'); // cable tray
     gb.box(x + 0.04, y, r.z0 + 0.18, x + 0.48, y + 0.72, r.z0 + 0.22, 'metal');
     gb.box(x + 0.04, y, r.z0 + 1.68, x + 0.48, y + 0.72, r.z0 + 1.72, 'metal');
 
     gb.box(x, y + 0.72, r.z0 + 2.46, x + 0.52, y + 0.755, r.z0 + 4.82, 'white');
+    gb.box(x + 0.01, y + 0.63, r.z0 + 2.5, x + 0.09, y + 0.71, r.z0 + 4.78, 'metal'); // cable tray
     gb.box(x + 0.04, y, r.z0 + 2.48, x + 0.48, y + 0.72, r.z0 + 2.52, 'metal');
     gb.box(x + 0.04, y, r.z0 + 3.62, x + 0.48, y + 0.72, r.z0 + 3.66, 'metal');
     gb.box(x + 0.04, y, r.z0 + 4.78, x + 0.48, y + 0.72, r.z0 + 4.82, 'metal');
@@ -201,13 +226,23 @@ function buildInformatics206(gb: GeometryBuilder, r: RoomInfo, y: number): void 
 
   // 1. Teaching Wall on West wall (r.x0, right side when entering)
   const bx = r.x0 + 0.025;
-  // White marker board + marker tray + 65" interactive smartboard (stopping clear of South PC desk at z = 6.58)
+  // White marker board + marker tray + interactive smartboard (stopping clear of South PC desk at z = 6.58)
   gb.box(bx, y + 0.9, r.z0 + 0.7, bx + 0.04, y + 2.1, r.z0 + 2.85, { d: 'rail', px: 'board' });
   gb.box(bx, y + 0.85, r.z0 + 0.7, bx + 0.1, y + 0.9, r.z0 + 2.85, 'rail');
-  gb.box(bx, y + 0.95, r.z0 + 3.05, bx + 0.06, y + 2.02, r.z0 + 4.55, 'metal');
-  gb.picZ('smartBoard', bx + 0.06, r.z0 + 3.11, r.z0 + 4.49, y + 1.01, y + 1.96, 1, 0.005);
-  // Wall clock & Uzbekistan emblem above the board
-  gb.picZ('clock', bx + 0.02, r.z0 + 2.45, r.z0 + 3.01, y + 2.38, y + 2.94, 1, 0.01);
+  gb.smartBoards.push({
+    id: `sb-${r.id}`,
+    x: bx,
+    y: y + 1.49,
+    z: r.z0 + 3.8,
+    nx: 1,
+    nz: 0,
+    w: 1.48,
+    h: 0.96,
+    label: '206-xona Interaktiv doska',
+    subject: 'informatics',
+  });
+  // Live 3D Wall Clock & emblem above the board
+  gb.liveClocks.push({ x: bx + 0.015, y: y + 2.66, z: r.z0 + 2.73, nx: 1, nz: 0, radius: 0.24 });
   gb.picZ('emblem', bx + 0.02, r.z0 + 1.45, r.z0 + 2.05, y + 2.38, y + 2.98, 1, 0.01);
 
   // Informational poster framed high on East wall above student monitors
@@ -667,35 +702,76 @@ function buildServerRoom(gb: GeometryBuilder, r: RoomInfo, y: number): void {
 }
 
 function buildRestroom(gb: GeometryBuilder, r: RoomInfo, y: number, isBoys: boolean): void {
-  // Glossy restroom ceramic tile overlay on floor (clean 12mm elevation to prevent Z-fighting)
+  // Glossy restroom 20x20cm ceramic tile overlay on floor (clean 12mm elevation to prevent Z-fighting)
   gb.quad('restroomTile', [r.x0, y + 0.012, r.z1], [r.x1, y + 0.012, r.z1], [r.x1, y + 0.012, r.z0], [r.x0, y + 0.012, r.z0], 0, 1, 0, [0, 0], [3, 0], [3, 5], [0, 5]);
   gb.lampAt((r.x0 + r.x1) / 2, (r.z0 + r.z1) / 2, y);
+  // Ceiling ventilation grille
+  gb.restroomExtras.push({ kind: 'vent', x: (r.x0 + r.x1) * 0.5, y: y + 3.23, z: r.z0 + 0.8, yaw: 0 });
 
   const stallMat = isBoys ? 'lockerBlue' : 'accentWarm';
-  // 3 toilet stalls along the west wall of the restroom
   const stallCount = 3;
-  const stallLen = (r.z1 - r.z0 - 1.3) / stallCount;
+  const stallLen = (r.z1 - r.z0 - 1.35) / stallCount;
+
+  // HPL partition cubicles on stainless steel support legs along west wall
   for (let i = 0; i < stallCount; i++) {
-    const sz0 = r.z0 + 0.2 + i * stallLen;
+    const sz0 = r.z0 + 0.22 + i * stallLen;
     const sz1 = sz0 + stallLen - 0.05;
-    // Partition dividers
-    gb.box(r.x0 + 0.04, y + 0.14, sz1, r.x0 + 1.35, y + 2.02, sz1 + 0.04, stallMat);
-    // Stall door
-    gb.box(r.x0 + 1.31, y + 0.14, sz0 + 0.12, r.x0 + 1.35, y + 2.02, sz1 - 0.06, stallMat);
-    // Ceramic toilet inside
+    // HPL divider panel + brushed aluminum top stabilizing rail + metal support legs
+    gb.box(r.x0 + 0.04, y + 0.14, sz1, r.x0 + 1.36, y + 2.02, sz1 + 0.036, stallMat);
+    gb.box(r.x0 + 0.04, y + 2.02, sz1 - 0.004, r.x0 + 1.37, y + 2.05, sz1 + 0.04, 'rail');
+    gb.box(r.x0 + 1.26, y, sz1, r.x0 + 1.31, y + 0.14, sz1 + 0.036, 'rail');
+    gb.box(r.x0 + 0.12, y, sz1, r.x0 + 0.17, y + 0.14, sz1 + 0.036, 'rail');
+
+    // HPL cubicle door + stainless hinges + occupied/vacant indicator latch
+    gb.box(r.x0 + 1.32, y + 0.14, sz0 + 0.1, r.x0 + 1.36, y + 2.0, sz1 - 0.05, stallMat);
+    gb.restroomExtras.push({
+      kind: 'stallLatch',
+      x: r.x0 + 1.35,
+      y: y + 1.04,
+      z: sz1 - 0.14,
+      yaw: Math.PI * 0.5,
+      occupied: (r.id + i) % 3 === 1,
+    });
+
+    // Sculpted ceramic toilet inside cubicle (facing +X)
     const midZ = (sz0 + sz1) / 2;
-    gb.box(r.x0 + 0.12, y, midZ - 0.2, r.x0 + 0.62, y + 0.42, midZ + 0.2, 'white');
-    gb.box(r.x0 + 0.08, y + 0.42, midZ - 0.2, r.x0 + 0.26, y + 0.84, midZ + 0.2, 'white');
+    gb.restroomToilets.push({ x: r.x0 + 0.06, y, z: midZ, yaw: Math.PI * 0.5 });
+  }
+  gb.addCol(r.x0 + 0.04, r.z0 + 0.2, r.x0 + 1.36, r.z0 + 0.22 + stallCount * stallLen, y, y + 2.05);
+
+  // Boys' restroom: 2 wall-mounted ceramic urinals + HPL privacy divider on far north/south end wall
+  if (isBoys) {
+    const ux0 = r.x0 + 1.85;
+    const uWallZ = r.z0 + 0.06;
+    gb.restroomUrinals.push({ x: ux0, y, z: uWallZ, yaw: 0 });
+    gb.box(ux0 + 0.34, y + 0.48, uWallZ, ux0 + 0.37, y + 1.48, uWallZ + 0.42, 'lockerGrey');
   }
 
-  // Vanity countertop with 3 washbasins & wide mirror along east wall
-  gb.box(r.x1 - 0.56, y + 0.72, r.z0 + 0.5, r.x1 - 0.04, y + 0.82, r.z0 + 3.5, 'white');
-  gb.box(r.x1 - 0.07, y + 1.05, r.z0 + 0.55, r.x1 - 0.04, y + 2.05, r.z0 + 3.45, 'rail'); // mirror surface
+  // Shared vanity countertop along east wall with recessed ceramic sinks, sensor faucets & large wall mirror
+  const vx0 = r.x1 - 0.56;
+  const vx1 = r.x1 - 0.04;
+  const vz0 = r.z0 + 0.52;
+  const vz1 = r.z0 + 3.48;
+  gb.box(vx0, y + 0.72, vz0, vx1, y + 0.82, vz1, 'white');
+  gb.box(vx0 + 0.04, y, vz0 + 0.04, vx1 - 0.04, y + 0.72, vz0 + 0.09, 'lockerGrey');
+  gb.box(vx0 + 0.04, y, vz1 - 0.09, vx1 - 0.04, y + 0.72, vz1 - 0.04, 'lockerGrey');
+  // Wide framed wall mirror
+  gb.box(r.x1 - 0.065, y + 1.04, vz0 + 0.04, r.x1 - 0.035, y + 2.06, vz1 - 0.04, { d: 'rail', nx: 'mirror' });
   for (let i = 0; i < 3; i++) {
-    const mz = r.z0 + 1.0 + i * 0.95;
-    gb.box(r.x1 - 0.44, y + 0.82, mz - 0.2, r.x1 - 0.14, y + 0.86, mz + 0.2, 'lockerGrey');
-    gb.box(r.x1 - 0.16, y + 0.86, mz - 0.02, r.x1 - 0.1, y + 1.02, mz + 0.02, 'rail');
+    const mz = r.z0 + 1.0 + i * 0.96;
+    // Recessed ceramic sink + curved chrome sensor faucet (facing -X toward user -> yaw = -PI/2)
+    gb.restroomSinks.push({ x: r.x1 - 0.31, y: y + 0.82, z: mz, yaw: -Math.PI * 0.5 });
+    // Liquid soap dispenser beside each sink
+    gb.restroomExtras.push({ kind: 'soap', x: r.x1 - 0.05, y: y + 1.12, z: mz + 0.34, yaw: -Math.PI * 0.5 });
   }
+  gb.addCol(vx0, vz0, vx1, vz1, y, y + 0.9);
+
+  // Wall automatic hand dryer, paper towel dispenser box, and stainless pedal trash bin
+  gb.restroomExtras.push(
+    { kind: 'dryer', x: r.x1 - 0.05, y: y + 1.16, z: vz1 + 0.38, yaw: -Math.PI * 0.5 },
+    { kind: 'towel', x: r.x1 - 0.05, y: y + 1.38, z: vz1 + 0.82, yaw: -Math.PI * 0.5 },
+    { kind: 'bin', x: r.x1 - 0.24, y, z: vz1 + 0.6, yaw: 0 },
+  );
 }
 
 function buildOfficeRoom(gb: GeometryBuilder, r: RoomInfo, y: number, isDirector: boolean): void {

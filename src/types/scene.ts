@@ -58,7 +58,7 @@ export interface UserSettings {
 }
 
 export interface InteractionPrompt {
-  kind: 'door' | 'cooler' | 'pc';
+  kind: 'door' | 'cooler' | 'pc' | 'smartboard';
   action: string;
   label: string;
 }

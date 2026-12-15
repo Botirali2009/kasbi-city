@@ -30,26 +30,12 @@ function addExitSign(gb: GeometryBuilder, x: number, z: number, y: number, align
   }
 }
 
-function addCctvDome(gb: GeometryBuilder, x: number, z: number, y: number): void {
-  const cy = y + 3.24;
-  gb.box(x - 0.09, cy - 0.04, z - 0.09, x + 0.09, cy, z + 0.09, 'white');
-  gb.box(x - 0.065, cy - 0.11, z - 0.065, x + 0.065, cy - 0.04, z + 0.065, 'cctvDark');
+function addCctvDome(gb: GeometryBuilder, x: number, z: number, y: number, yaw = 0): void {
+  gb.cctvPositions.push({ x, y: y + 3.24, z, yaw });
 }
 
 function addFireExtinguisher(gb: GeometryBuilder, x: number, z: number, y: number, faceDirZ: number): void {
-  const off = faceDirZ * 0.14;
-  const cz = z + off;
-  // Wall mounting bracket
-  gb.box(x - 0.05, y + 0.55, z, x + 0.05, y + 0.62, cz, 'metal');
-  // Glossy red extinguisher tank
-  gb.box(x - 0.08, y + 0.12, cz - 0.08, x + 0.08, y + 0.68, cz + 0.08, 'fireRed');
-  // Shoulder + brass valve + black handle & nozzle hose
-  gb.box(x - 0.055, y + 0.68, cz - 0.055, x + 0.055, y + 0.75, cz + 0.055, 'fireRed');
-  gb.box(x - 0.025, y + 0.75, cz - 0.025, x + 0.025, y + 0.83, cz + 0.025, 'metal');
-  gb.box(x + 0.02, y + 0.79, cz - 0.02, x + 0.12, y + 0.84, cz + 0.02, 'metal');
-  gb.box(x - 0.11, y + 0.34, cz - 0.02, x - 0.08, y + 0.76, cz + 0.02, 'metal');
-  // Red fire safety wall plaque above extinguisher
-  gb.box(x - 0.11, y + 1.05, z + faceDirZ * 0.006, x + 0.11, y + 1.27, z + faceDirZ * 0.024, 'fireRed');
+  gb.fireCabinets.push({ x, y, z, faceDirZ });
 }
 
 function addWaterCooler(gb: GeometryBuilder, x: number, z: number, y: number, faceDirZ: number): void {
@@ -90,36 +76,37 @@ function addCorridorBench(gb: GeometryBuilder, x0: number, x1: number, wallZ: nu
   gb.addCol(x0, zMin, x1, zMax, y, y + 0.9);
 }
 
+let lockerGlobalIdx = 0;
+
 function addLockerBank(gb: GeometryBuilder, x0: number, count: number, wallZ: number, y: number, faceDirZ: number): void {
-  const unitW = 0.42;
+  // 30cm-wide modern 2-tier metal student lockers (batched via InstancedMesh in src/world/corridorFurniture.ts)
+  const unitW = 0.3;
   const depth = 0.36;
   const x1 = x0 + count * unitW;
   const zA = wallZ;
   const zB = wallZ + faceDirZ * depth;
   const zMin = Math.min(zA, zB);
   const zMax = Math.max(zA, zB);
+  const badgeColors = [0x2563eb, 0x16a34a, 0xd97706, 0x0f766e, 0x6366f1];
 
-  // Dark steel plinth base + grey cabinet body
-  gb.box(x0, y, zMin, x1, y + 0.08, zMax, 'metal');
-  gb.box(x0, y + 0.08, zMin, x1, y + 1.82, zMax, 'lockerGrey');
-  gb.box(x0 - 0.01, y + 1.82, zMin, x1 + 0.01, y + 1.86, zMax, 'metal');
-
-  // Individual alternating powder-coated locker doors + vertical handles
-  const frontZ = zB;
   for (let i = 0; i < count; i++) {
-    const ux0 = x0 + i * unitW + 0.018;
-    const ux1 = x0 + (i + 1) * unitW - 0.018;
-    const doorMat = i % 2 === 0 ? 'lockerBlue' : 'lockerGrey';
-    const d0 = Math.min(frontZ, frontZ + faceDirZ * 0.018);
-    const d1 = Math.max(frontZ, frontZ + faceDirZ * 0.018);
-    // Upper & lower stacked student cubbies
-    gb.box(ux0, y + 0.11, d0, ux1, y + 0.94, d1, doorMat);
-    gb.box(ux0, y + 0.97, d0, ux1, y + 1.79, d1, doorMat);
-    // Brushed steel door pulls
-    const h0 = Math.min(frontZ + faceDirZ * 0.018, frontZ + faceDirZ * 0.036);
-    const h1 = Math.max(frontZ + faceDirZ * 0.018, frontZ + faceDirZ * 0.036);
-    gb.box(ux1 - 0.07, y + 0.48, h0, ux1 - 0.04, y + 0.62, h1, 'rail');
-    gb.box(ux1 - 0.07, y + 1.32, h0, ux1 - 0.04, y + 1.46, h1, 'rail');
+    const idx = lockerGlobalIdx++;
+    const ux = x0 + (i + 0.5) * unitW;
+    // Roughly 1 in 20 doors slightly ajar (10-20 degrees) for organic realism!
+    const upperDoorId = idx * 2;
+    const lowerDoorId = idx * 2 + 1;
+    const upperAjarRad = upperDoorId % 21 === 7 ? 0.24 : 0;
+    const lowerAjarRad = lowerDoorId % 23 === 13 ? 0.3 : 0;
+    gb.lockerUnits.push({
+      x: ux,
+      y,
+      z: wallZ,
+      faceDirZ,
+      doorHex: i % 2 === 0 ? 0x2b5aa0 : 0xd5dce4,
+      badgeHex: badgeColors[idx % badgeColors.length],
+      upperAjarRad,
+      lowerAjarRad,
+    });
   }
   gb.addCol(x0, zMin, x1, zMax, y, y + 1.9);
 }
@@ -178,8 +165,8 @@ export function buildCorridorAndAtriumDetails(gb: GeometryBuilder): void {
       addExitSign(gb, 0, -20.6, y, true); // Back admin wing exit
     }
 
-    // Ceiling security CCTV domes spaced along corridors
-    [-24, -11, 11, 24].forEach((cx) => addCctvDome(gb, cx, 0, y));
+    // Ceiling corner security CCTV domes spaced along corridors
+    [-24, -11, 11, 24].forEach((cx) => addCctvDome(gb, cx, 1.15, y, 0));
 
     // Notice boards & certificate frames on clear corridor wall piers (south corridor wall z = 1.49, facing north -1)
     addFramedWallBoard(gb, 'noticeBoard', -18.2, -15.4, 1.49, y + 1.15, y + 2.25, -1);
@@ -193,7 +180,7 @@ export function buildCorridorAndAtriumDetails(gb: GeometryBuilder): void {
     addFramedWallBoard(gb, 'evacPlan', 8.6, 9.8, 1.49, y + 1.25, y + 2.05, -1);
     addFramedWallBoard(gb, 'evacPlan', 29.4, 30.6, 1.49, y + 1.25, y + 2.05, -1);
 
-    // Fire extinguishers beside west, center, and east staircases
+    // Wall-mounted red glass-front fire cabinets + green evacuation icon signs
     addFireExtinguisher(gb, -26.0, 1.48, y, -1);
     addFireExtinguisher(gb, 8.15, 1.48, y, -1);
     addFireExtinguisher(gb, 28.9, 1.48, y, -1);
@@ -202,17 +189,31 @@ export function buildCorridorAndAtriumDetails(gb: GeometryBuilder): void {
     addWaterCooler(gb, -9.6, 1.48, y, -1);
     addWaterCooler(gb, 10.6, 1.48, y, -1);
 
-    // Modern student locker banks on wide door-free piers
-    addLockerBank(gb, -25.6, 5, 1.48, y, -1); // x = -25.6..-23.5
-    addLockerBank(gb, 19.6, 5, 1.48, y, -1); // x = 19.6..21.7
+    // 3-compartment color-coded sorting trash bins beside water coolers
+    gb.corridorBins.push({ x: -10.55, y, z: 1.48, faceDirZ: -1 });
+    gb.corridorBins.push({ x: 11.55, y, z: 1.48, faceDirZ: -1 });
+    gb.addCol(-11.0, 1.12, -10.1, 1.48, y, y + 0.75);
+    gb.addCol(11.1, 1.12, 12.0, 1.48, y, y + 0.75);
+
+    // Modern 30cm-wide 2-tier metal student locker runs on door-free piers (8 units = 2.4m each!)
+    addLockerBank(gb, -25.6, 8, 1.48, y, -1); // x = -25.6..-23.2
+    addLockerBank(gb, 19.6, 8, 1.48, y, -1); // x = 19.6..22.0
+
+    // Coat hook rails (kiyim ilgich) & shoe benches (oyoq kiyim skameykasi) on 1st floor coat zones
+    if (f === 1) {
+      gb.corridorCoatRacks.push({ x0: -29.0, x1: -26.7, wallZ: 1.48, y, faceDirZ: -1 });
+      gb.corridorCoatRacks.push({ x0: 24.9, x1: 26.8, wallZ: 1.48, y, faceDirZ: -1 });
+      gb.addCol(-29.0, 1.08, -26.7, 1.48, y, y + 0.55);
+      gb.addCol(24.9, 1.08, 26.8, 1.48, y, y + 0.55);
+    }
 
     // Oak corridor waiting benches beneath notice boards
     addCorridorBench(gb, -18.0, -15.6, 1.48, y, -1);
     addCorridorBench(gb, 16.0, 18.4, 1.48, y, -1);
 
-    // Corridor wall clocks facing down the main axis
-    gb.picX('clock', -1.49, -15.9, -15.3, y + 2.35, y + 2.95, 1, 0.015);
-    gb.picX('clock', -1.49, 15.3, 15.9, y + 2.35, y + 2.95, 1, 0.015);
+    // Live working real-time 3D corridor wall clocks
+    gb.liveClocks.push({ x: -15.6, y: y + 2.65, z: -1.49, nx: 0, nz: 1, radius: 0.28 });
+    gb.liveClocks.push({ x: 15.6, y: y + 2.65, z: -1.49, nx: 0, nz: 1, radius: 0.28 });
 
     if (f === 2) {
       // 2nd-floor West link (YC) exit indicator

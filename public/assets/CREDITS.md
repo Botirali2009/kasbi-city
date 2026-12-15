@@ -28,3 +28,8 @@ All external textures and HDRI environment maps used in **Kasbi City 3D** are re
 
 - `image_62a1cd91.png` — Official Agency emblem (user-supplied school asset).
 - `image_21f5601b.png` — Official Agency vertical flag banner (user-supplied school asset).
+
+## Procedural 3D Interior Geometry (`src/world/`)
+
+- All Stage 2 interior furniture, ergonomic student desks & chairs, teacher desks, interactive smartboard slides, live wall clocks, PC workstations with curved cables, corridor lockers, sorting bins, fire cabinets, CCTV domes, door hardware, and sculpted ceramic restroom fixtures are 100% procedurally generated via Three.js (`InstancedMesh`, `ExtrudeGeometry`, `LatheGeometry`, `TubeGeometry`, and HTML5 Canvas) with zero additional external asset downloads.
+

@@ -519,11 +519,11 @@ export function buildMainBuilding(gb: GeometryBuilder): void {
   const yc = floorY(3) - 0.25;
   // Dark speckled granite-terrazzo radial inlay on atrium floor (clean vertical clearance above slab)
   gb.quad('atriumFloor', [-4.6, L1 + 0.014, 6.8], [4.6, L1 + 0.014, 6.8], [4.6, L1 + 0.014, 2.0], [-4.6, L1 + 0.014, 2.0], 0, 1, 0, [0, 0], [1, 0], [1, 1], [0, 1]);
-  // Crisp white 2nd-floor balcony fascia with centered dark-walnut round wall clock & flanking gold quotes (Photo 4!)
+  // Crisp white 2nd-floor balcony fascia with centered live working 3D wall clock & flanking gold quotes
   gb.box(-6, y2 - 0.86, 1.5, 6, y2, 1.72, 'white');
   gb.picX('atriumFascia', 1.72, -5.85, -3.12, y2 - 0.82, y2 - 0.06, 1, 0.012);
   gb.picX('atriumFasciaR', 1.72, 3.12, 5.85, y2 - 0.82, y2 - 0.06, 1, 0.012);
-  gb.picX('clock', 1.72, -0.4, 0.4, y2 - 0.82, y2 - 0.02, 1, 0.022);
+  gb.liveClocks.push({ x: 0, y: y2 - 0.42, z: 1.73, nx: 0, nz: 1, radius: 0.36 });
   // Authentic stainless steel multi-bar horizontal balcony railing (matching Photo 4!)
   gb.hrailX(-5.95, 5.95, 1.78, y2);
   gb.box(-5.95, y2 + 0.34, 1.765, 5.95, y2 + 0.37, 1.795, 'rail');
@@ -545,6 +545,41 @@ export function buildMainBuilding(gb: GeometryBuilder): void {
     gb.box(x - 0.04, L1, 1.7, x + 0.64, L1 + 0.42, 2.38, 'marbleSteps');
     gb.addCol(x - 0.04, 1.7, x + 0.64, 2.38, L1, yc);
   });
+
+  // --- Stage 2: Main Entrance Glazed Double Doors + Interior Aluminum-and-Glass Vestibule (Tambur) ---
+  {
+    const tz0 = 5.66;
+    const tz1 = 7.22;
+    const tx = 1.82;
+    const tTop = L1 + 2.66;
+    // Aluminum-framed tempered glass side walls of vestibule
+    [-tx, tx].forEach((sx) => {
+      gb.box(sx - 0.035, L1, tz0, sx + 0.035, tTop, tz0 + 0.06, 'rail');
+      gb.box(sx - 0.035, L1, tz1 - 0.06, sx + 0.035, tTop, tz1, 'rail');
+      gb.box(sx - 0.035, L1, tz0, sx + 0.035, L1 + 0.14, tz1, 'rail');
+      gb.box(sx - 0.035, tTop - 0.08, tz0, sx + 0.035, tTop, tz1, 'rail');
+      gb.box(sx - 0.012, L1 + 0.14, tz0 + 0.06, sx + 0.012, tTop - 0.08, tz1 - 0.06, 'glass');
+      gb.addCol(sx - 0.05, tz0, sx + 0.05, tz1, L1, tTop);
+    });
+    // Vestibule aluminum transom header + glass skylight ceiling
+    gb.box(-tx - 0.04, tTop, tz0 - 0.04, tx + 0.04, tTop + 0.08, tz1 + 0.04, 'rail');
+    gb.box(-tx + 0.04, tTop + 0.02, tz0 + 0.04, tx - 0.04, tTop + 0.05, tz1 - 0.04, 'glass');
+    // Inner vestibule flanking sidelights beside inner double doors
+    gb.box(-tx, L1, tz0 - 0.035, -1.52, tTop, tz0 + 0.035, 'rail');
+    gb.box(1.52, L1, tz0 - 0.035, tx, tTop, tz0 + 0.035, 'rail');
+    gb.addCol(-tx, tz0 - 0.05, -1.52, tz0 + 0.05, L1, tTop);
+    gb.addCol(1.52, tz0 - 0.05, tx, tz0 + 0.05, L1, tTop);
+    // Recessed non-slip entrance dirt-trap mat inside vestibule
+    gb.box(-1.46, L1 + 0.008, tz0 + 0.18, 1.46, L1 + 0.024, tz1 - 0.18, 'rubberMat');
+    // Outer double glazed entrance doors (at z = 7.34, opening smoothly on approach or E)
+    gb.doors.push(
+      { ax: 'x', c: 7.34, h: 0.06, a: -1.54, b: -0.02, y0: L1, y1: L1 + 2.54, leaf: 1, hinge: 'a', style: 'entranceGlass', label: 'Asosiy kirish eshigi' },
+      { ax: 'x', c: 7.34, h: 0.06, a: 0.02, b: 1.54, y0: L1, y1: L1 + 2.54, leaf: 1, hinge: 'b', style: 'entranceGlass', label: 'Asosiy kirish eshigi' },
+      // Inner vestibule double glazed doors (at z = 5.66)
+      { ax: 'x', c: tz0, h: 0.06, a: -1.5, b: -0.02, y0: L1, y1: L1 + 2.54, leaf: -1, hinge: 'a', style: 'entranceGlass', label: 'Tambur eshigi' },
+      { ax: 'x', c: tz0, h: 0.06, a: 0.02, b: 1.5, y0: L1, y1: L1 + 2.54, leaf: -1, hinge: 'b', style: 'entranceGlass', label: 'Tambur eshigi' },
+    );
+  }
 
   gb.lampAt(-3, 4.4, y2);
   gb.lampAt(3, 4.4, y2);
@@ -1788,54 +1823,71 @@ function buildRearRestroomBuilding(gb: GeometryBuilder): void {
   gb.plateX("O'G'IL BOLLAR", -17.0, Z1 + 0.04, -1, y);
   gb.plateX('QIZ BOLLAR', -7.0, Z1 + 0.04, -1, y);
 
-  // LEFT SIDE (-21.7..-12.2): Boys' Restroom — 6 stalls along back wall + 5 urinals on west wall + 5 washbasins on center wall
+  // LEFT SIDE (-21.7..-12.2): Boys' Restroom — 6 HPL stalls + sculpted toilets + 5 urinals + 5 recessed sinks
   for (let i = 0; i < 6; i++) {
     const sx = -21.4 + i * 1.48;
-    gb.box(sx, y + 0.14, Z0 + 0.35, sx + 0.05, y + 2.05, Z0 + 2.25, 'lockerGrey');
-    gb.box(sx + 0.05, y + 0.14, Z0 + 2.2, sx + 1.1, y + 2.0, Z0 + 2.25, 'lockerBlue');
-    gb.box(sx + 0.55, y, Z0 + 0.55, sx + 0.95, y + 0.42, Z0 + 1.1, 'white'); // WC bowl
-    gb.box(sx + 0.53, y + 0.42, Z0 + 0.4, sx + 0.97, y + 0.95, Z0 + 0.62, 'white'); // cistern
+    gb.box(sx, y + 0.14, Z0 + 0.35, sx + 0.045, y + 2.05, Z0 + 2.25, 'lockerGrey');
+    gb.box(sx, y, Z0 + 2.1, sx + 0.045, y + 0.14, Z0 + 2.16, 'rail');
+    gb.box(sx + 0.045, y + 0.14, Z0 + 2.2, sx + 1.15, y + 2.0, Z0 + 2.25, 'lockerBlue');
+    gb.restroomExtras.push({ kind: 'stallLatch', x: sx + 1.04, y: y + 1.04, z: Z0 + 2.24, yaw: 0, occupied: i % 3 === 1 });
+    gb.restroomToilets.push({ x: sx + 0.75, y, z: Z0 + 0.36, yaw: 0 });
   }
   gb.addCol(-21.5, Z0 + 0.35, -12.4, Z0 + 2.3, y, y + 2.1);
-  // 5 Urinals along west wall
+  // 5 Sculpted Ceramic Urinals along west wall with HPL privacy dividers
   for (let i = 0; i < 5; i++) {
     const uz = -53.6 + i * 1.15;
-    gb.box(X0 + 0.32, y + 0.55, uz - 0.18, X0 + 0.62, y + 1.18, uz + 0.18, 'white');
-    gb.box(X0 + 0.32, y + 0.5, uz + 0.52, X0 + 0.8, y + 1.45, uz + 0.56, 'lockerGrey');
+    gb.restroomUrinals.push({ x: X0 + 0.32, y, z: uz, yaw: Math.PI * 0.5 });
+    gb.box(X0 + 0.32, y + 0.48, uz + 0.52, X0 + 0.8, y + 1.48, uz + 0.56, 'lockerGrey');
   }
-  // 5 Washbasins + long mirror along center dividing wall (x = XM - 0.15)
+  // 5 Recessed Sinks + curved sensor faucets + wide mirror + soap dispensers along center wall
   gb.box(XM - 0.72, y + 0.76, -53.6, XM - 0.14, y + 0.84, -48.0, 'white');
-  gb.box(XM - 0.18, y + 1.05, -53.5, XM - 0.13, y + 1.95, -48.1, 'mirror');
+  gb.box(XM - 0.18, y + 1.05, -53.5, XM - 0.13, y + 1.98, -48.1, { d: 'rail', nx: 'mirror' });
   for (let i = 0; i < 5; i++) {
     const sz = -53.1 + i * 1.1;
-    gb.box(XM - 0.62, y + 0.84, sz - 0.24, XM - 0.24, y + 0.89, sz + 0.24, 'rail');
+    gb.restroomSinks.push({ x: XM - 0.43, y: y + 0.84, z: sz, yaw: -Math.PI * 0.5 });
+    gb.restroomExtras.push({ kind: 'soap', x: XM - 0.16, y: y + 1.14, z: sz + 0.35, yaw: -Math.PI * 0.5 });
   }
+  gb.restroomExtras.push(
+    { kind: 'dryer', x: XM - 0.16, y: y + 1.18, z: -47.55, yaw: -Math.PI * 0.5 },
+    { kind: 'towel', x: XM - 0.16, y: y + 1.42, z: -47.05, yaw: -Math.PI * 0.5 },
+    { kind: 'bin', x: XM - 0.35, y, z: -47.3, yaw: 0 },
+    { kind: 'vent', x: -17.0, y: y + 3.23, z: -51.0, yaw: 0 },
+  );
   gb.addCol(XM - 0.74, -53.6, XM - 0.12, -48.0, y, y + 1.0);
 
-  // RIGHT SIDE (-11.8..-2.3): Girls' Restroom — 7 stalls along back wall + 2 extra stalls on east wall + 6 washbasins on center wall
+  // RIGHT SIDE (-11.8..-2.3): Girls' Restroom — 8 HPL stalls + sculpted toilets + 6 recessed sinks
   for (let i = 0; i < 6; i++) {
     const sx = -11.4 + i * 1.48;
-    gb.box(sx, y + 0.14, Z0 + 0.35, sx + 0.05, y + 2.05, Z0 + 2.25, 'lockerGrey');
-    gb.box(sx + 0.05, y + 0.14, Z0 + 2.2, sx + 1.1, y + 2.0, Z0 + 2.25, 'chairB');
-    gb.box(sx + 0.55, y, Z0 + 0.55, sx + 0.95, y + 0.42, Z0 + 1.1, 'white');
-    gb.box(sx + 0.53, y + 0.42, Z0 + 0.4, sx + 0.97, y + 0.95, Z0 + 0.62, 'white');
+    gb.box(sx, y + 0.14, Z0 + 0.35, sx + 0.045, y + 2.05, Z0 + 2.25, 'lockerGrey');
+    gb.box(sx, y, Z0 + 2.1, sx + 0.045, y + 0.14, Z0 + 2.16, 'rail');
+    gb.box(sx + 0.045, y + 0.14, Z0 + 2.2, sx + 1.15, y + 2.0, Z0 + 2.25, 'accentWarm');
+    gb.restroomExtras.push({ kind: 'stallLatch', x: sx + 1.04, y: y + 1.04, z: Z0 + 2.24, yaw: 0, occupied: i % 4 === 2 });
+    gb.restroomToilets.push({ x: sx + 0.75, y, z: Z0 + 0.36, yaw: 0 });
   }
   gb.addCol(-11.5, Z0 + 0.35, -2.5, Z0 + 2.3, y, y + 2.1);
   // 2 extra stalls along east wall (total 8 stalls!)
   for (let i = 0; i < 2; i++) {
     const sz = -53.4 + i * 1.5;
-    gb.box(X1 - 2.15, y + 0.14, sz, X1 - 0.32, y + 2.05, sz + 0.05, 'lockerGrey');
-    gb.box(X1 - 2.15, y + 0.14, sz + 0.05, X1 - 2.1, y + 2.0, sz + 1.15, 'chairB');
-    gb.box(X1 - 0.95, y, sz + 0.45, X1 - 0.42, y + 0.42, sz + 0.95, 'white');
+    gb.box(X1 - 2.15, y + 0.14, sz, X1 - 0.32, y + 2.05, sz + 0.045, 'lockerGrey');
+    gb.box(X1 - 2.15, y + 0.14, sz + 0.045, X1 - 2.1, y + 2.0, sz + 1.15, 'accentWarm');
+    gb.restroomExtras.push({ kind: 'stallLatch', x: X1 - 2.14, y: y + 1.04, z: sz + 1.04, yaw: -Math.PI * 0.5, occupied: i === 1 });
+    gb.restroomToilets.push({ x: X1 - 0.35, y, z: sz + 0.72, yaw: -Math.PI * 0.5 });
   }
   gb.addCol(X1 - 2.2, -53.5, X1 - 0.3, -50.3, y, y + 2.1);
-  // 6 Washbasins + long mirror along center dividing wall (x = XM + 0.15)
+  // 6 Recessed Sinks + curved sensor faucets + long mirror along center dividing wall
   gb.box(XM + 0.14, y + 0.76, -53.8, XM + 0.72, y + 0.84, -47.8, 'white');
-  gb.box(XM + 0.13, y + 1.05, -53.7, XM + 0.18, y + 1.95, -47.9, 'mirror');
+  gb.box(XM + 0.13, y + 1.05, -53.7, XM + 0.18, y + 1.98, -47.9, { d: 'rail', px: 'mirror' });
   for (let i = 0; i < 6; i++) {
     const sz = -53.3 + i * 0.98;
-    gb.box(XM + 0.24, y + 0.84, sz - 0.22, XM + 0.62, y + 0.89, sz + 0.22, 'rail');
+    gb.restroomSinks.push({ x: XM + 0.43, y: y + 0.84, z: sz, yaw: Math.PI * 0.5 });
+    gb.restroomExtras.push({ kind: 'soap', x: XM + 0.16, y: y + 1.14, z: sz + 0.32, yaw: Math.PI * 0.5 });
   }
+  gb.restroomExtras.push(
+    { kind: 'dryer', x: XM + 0.16, y: y + 1.18, z: -47.45, yaw: Math.PI * 0.5 },
+    { kind: 'towel', x: XM + 0.16, y: y + 1.42, z: -46.95, yaw: Math.PI * 0.5 },
+    { kind: 'bin', x: XM + 0.35, y, z: -47.2, yaw: 0 },
+    { kind: 'vent', x: -7.0, y: y + 3.23, z: -51.0, yaw: 0 },
+  );
   gb.addCol(XM + 0.12, -53.8, XM + 0.74, -47.8, y, y + 1.0);
 
   // Bright interior ceiling lights
@@ -1887,40 +1939,148 @@ export function buildRoomPlateAtlas(
   g.textAlign = 'center';
   g.textBaseline = 'middle';
 
+  const roomKindMap = new Map<number, RoomKind>();
+  gb.rooms.forEach((r) => roomKindMap.set(r.id, r.kind));
+
+  const drawPlaqueIcon = (ctx: CanvasRenderingContext2D, cx: number, cy: number, kind?: RoomKind, rawLabel?: string) => {
+    ctx.save();
+    ctx.strokeStyle = '#ffffff';
+    ctx.fillStyle = '#ffffff';
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const upper = (rawLabel ?? '').toUpperCase();
+
+    if (kind === 'informatics' || kind === 'server' || upper.includes('INFORMATIKA')) {
+      // Minimal monitor icon
+      ctx.strokeRect(cx - 18, cy - 14, 36, 23);
+      ctx.beginPath();
+      ctx.moveTo(cx, cy + 9);
+      ctx.lineTo(cx, cy + 16);
+      ctx.moveTo(cx - 11, cy + 16);
+      ctx.lineTo(cx + 11, cy + 16);
+      ctx.stroke();
+    } else if (kind === 'chemistry') {
+      // Minimal Erlenmeyer flask icon
+      ctx.beginPath();
+      ctx.moveTo(cx - 6, cy - 16);
+      ctx.lineTo(cx + 6, cy - 16);
+      ctx.moveTo(cx - 4, cy - 16);
+      ctx.lineTo(cx - 4, cy - 4);
+      ctx.lineTo(cx - 15, cy + 15);
+      ctx.lineTo(cx + 15, cy + 15);
+      ctx.lineTo(cx + 4, cy - 4);
+      ctx.lineTo(cx + 4, cy - 16);
+      ctx.stroke();
+    } else if (kind === 'physics' || kind === 'robotics') {
+      // Minimal atom / orbit icon
+      ctx.beginPath();
+      ctx.arc(cx, cy, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 17, 7, Math.PI / 4, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 17, 7, -Math.PI / 4, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (kind === 'biology') {
+      // Minimal leaf icon
+      ctx.beginPath();
+      ctx.moveTo(cx - 13, cy + 14);
+      ctx.quadraticCurveTo(cx - 14, cy - 12, cx + 14, cy - 14);
+      ctx.quadraticCurveTo(cx + 12, cy + 12, cx - 13, cy + 14);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx - 13, cy + 14);
+      ctx.lineTo(cx + 7, cy - 6);
+      ctx.stroke();
+    } else if (kind === 'medical') {
+      // Medical cross
+      ctx.fillRect(cx - 4, cy - 14, 8, 28);
+      ctx.fillRect(cx - 14, cy - 4, 28, 8);
+    } else if (kind === 'toiletBoys' || kind === 'toiletGirls' || upper.includes('BOLLAR')) {
+      // Minimal WC person icon
+      ctx.beginPath();
+      ctx.arc(cx, cy - 11, 5, 0, Math.PI * 2);
+      ctx.fill();
+      if (kind === 'toiletGirls' || upper.includes('QIZ')) {
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - 4);
+        ctx.lineTo(cx - 11, cy + 15);
+        ctx.lineTo(cx + 11, cy + 15);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        ctx.fillRect(cx - 7, cy - 4, 14, 19);
+      }
+    } else if (kind === 'library') {
+      // Open book icon
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 10);
+      ctx.lineTo(cx - 16, cy - 13);
+      ctx.lineTo(cx - 16, cy + 11);
+      ctx.lineTo(cx, cy + 14);
+      ctx.lineTo(cx + 16, cy + 11);
+      ctx.lineTo(cx + 16, cy - 13);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 10);
+      ctx.lineTo(cx, cy + 14);
+      ctx.stroke();
+    } else {
+      // Minimal classroom board icon
+      ctx.strokeRect(cx - 16, cy - 12, 32, 21);
+      ctx.beginPath();
+      ctx.moveTo(cx - 10, cy + 14);
+      ctx.lineTo(cx + 10, cy + 14);
+      ctx.stroke();
+    }
+    ctx.restore();
+  };
+
   gb.labels.forEach((key, i) => {
     if (i >= COLS * ROWS) return;
     const x = (i % COLS) * CW;
     const y = Math.floor(i / COLS) * CH;
     const isRoom = typeof key === 'number';
     const nm = isRoom ? ROOM_NAMES[key] : String(key);
+    const kind = isRoom ? roomKindMap.get(key) : undefined;
 
-    g.fillStyle = '#1b47ad';
+    // Sleek modern architectural door plaque with colored icon badge on left
+    g.fillStyle = '#1e3a6e';
     g.fillRect(x, y, CW, CH);
-    g.fillStyle = '#ffffff';
-    g.fillRect(x + 8, y + 8, CW - 16, CH - 16);
-    g.fillStyle = '#1b47ad';
+    g.fillStyle = '#f8fafc';
+    g.fillRect(x + 6, y + 6, CW - 12, CH - 12);
+    // Left icon band
+    g.fillStyle = kind === 'toiletGirls' ? '#be185d' : kind === 'medical' ? '#dc2626' : '#1b47ad';
+    g.fillRect(x + 6, y + 6, 66, CH - 12);
+    drawPlaqueIcon(g, x + 39, y + CH / 2, kind, nm);
 
+    g.fillStyle = '#1e293b';
+    const tx = x + 72 + (CW - 78) / 2;
+    const maxW = CW - 92;
     if (isRoom && nm) {
-      g.font = '700 48px "Plus Jakarta Sans", Arial, sans-serif';
-      g.fillText(String(key), x + CW / 2, y + 44);
-      let fs = 24;
+      g.font = '700 44px "Plus Jakarta Sans", Arial, sans-serif';
+      g.fillText(String(key), tx, y + 44);
+      let fs = 21;
       g.font = `700 ${fs}px "Plus Jakarta Sans", Arial, sans-serif`;
-      while (g.measureText(nm).width > CW - 28 && fs > 12) {
+      while (g.measureText(nm).width > maxW && fs > 11) {
         fs -= 2;
         g.font = `700 ${fs}px "Plus Jakarta Sans", Arial, sans-serif`;
       }
-      g.fillText(nm, x + CW / 2, y + 94);
+      g.fillText(nm, tx, y + 92);
     } else if (isRoom) {
-      g.font = '700 74px "Plus Jakarta Sans", Arial, sans-serif';
-      g.fillText(String(key), x + CW / 2, y + CH / 2 + 4);
+      g.font = '700 62px "Plus Jakarta Sans", Arial, sans-serif';
+      g.fillText(String(key), tx, y + CH / 2 + 4);
     } else {
-      let fs = 42;
+      let fs = 32;
       g.font = `700 ${fs}px "Plus Jakarta Sans", Arial, sans-serif`;
-      while (g.measureText(nm).width > CW - 30 && fs > 14) {
+      while (g.measureText(nm).width > maxW && fs > 12) {
         fs -= 2;
         g.font = `700 ${fs}px "Plus Jakarta Sans", Arial, sans-serif`;
       }
-      g.fillText(nm, x + CW / 2, y + CH / 2 + 3);
+      g.fillText(nm, tx, y + CH / 2 + 3);
     }
     cell[String(key)] = i;
   });

@@ -5,6 +5,7 @@ import type {
   GeometryBuilder,
   InteractiveDoorSpec,
   PcStationSpec,
+  SmartBoardSpec,
   WaterCoolerSpec,
 } from './geometryBuilder';
 import type { InteractionPrompt, MonitorScreenRect } from '../types/scene';
@@ -18,8 +19,18 @@ interface DynamicDoor {
   closedBox: CollisionBox;
   openSign: number;
   open: boolean;
+  autoOpened: boolean;
+  manualCooldown: number;
   progress: number;
   label: string;
+}
+
+interface InteractiveSmartBoard {
+  spec: SmartBoardSpec;
+  screenMesh: THREE.Mesh;
+  ledMat: THREE.MeshBasicMaterial;
+  onMat: THREE.MeshStandardMaterial;
+  isOn: boolean;
 }
 
 interface PoweredMonitor {
@@ -39,6 +50,7 @@ export type TriggerResult =
   | { kind: 'door'; opening: boolean; label: string }
   | { kind: 'cooler'; cooler: WaterCoolerSpec }
   | { kind: 'pc'; pc: PcStationSpec; alreadyOn: boolean }
+  | { kind: 'smartboard'; isOn: boolean; label: string }
   | null;
 
 const MAX_SWING_RAD = (96 * Math.PI) / 180;
@@ -68,6 +80,8 @@ export class InteractableManager {
   private doors: DynamicDoor[] = [];
   private coolers: WaterCoolerSpec[] = [];
   private pcs: PcStationSpec[] = [];
+  private smartBoards: InteractiveSmartBoard[] = [];
+  private smartBoardOffMat!: THREE.MeshStandardMaterial;
   private root = new THREE.Group();
   private disposables: Array<{ dispose: () => void }> = [];
 
@@ -88,6 +102,7 @@ export class InteractableManager {
     | { kind: 'door'; index: number; prompt: InteractionPrompt }
     | { kind: 'cooler'; index: number; prompt: InteractionPrompt }
     | { kind: 'pc'; index: number; prompt: InteractionPrompt }
+    | { kind: 'smartboard'; index: number; prompt: InteractionPrompt }
     | null = null;
 
   constructor(scene: THREE.Scene, gb: GeometryBuilder, mats: Record<string, THREE.Material>) {
@@ -95,6 +110,7 @@ export class InteractableManager {
     this.pcs = gb.pcs.slice();
 
     this.buildDoors(gb, mats);
+    this.buildSmartBoards(gb);
     this.buildCoolers();
     this.buildDrinkRig();
     this.initMonitorSystem();
@@ -389,7 +405,16 @@ export class InteractableManager {
 
   private buildDoors(gb: GeometryBuilder, mats: Record<string, THREE.Material>): void {
     const unitBox = new THREE.BoxGeometry(1, 1, 1);
-    this.disposables.push(unitBox);
+    const closerMat = new THREE.MeshStandardMaterial({ color: 0xb9c2cd, roughness: 0.28, metalness: 0.76 });
+    const frostedMat = new THREE.MeshPhysicalMaterial({
+      color: 0xe6f0fa,
+      roughness: 0.42,
+      metalness: 0.05,
+      transparent: true,
+      opacity: 0.56,
+      depthWrite: false,
+    });
+    this.disposables.push(unitBox, closerMat, frostedMat);
 
     const addPart = (
       parent: THREE.Group,
@@ -413,7 +438,7 @@ export class InteractableManager {
     gb.doors.forEach((spec) => {
       const w = Math.max(0.65, spec.b - spec.a);
       const H = Math.max(1.9, spec.y1 - spec.y0);
-      const D = spec.style === 'glass' ? 0.028 : 0.052;
+      const D = spec.style === 'glass' ? 0.028 : spec.style === 'entranceGlass' ? 0.056 : 0.048;
       const halfD = D * 0.5;
       const pivot = new THREE.Group();
 
@@ -447,7 +472,29 @@ export class InteractableManager {
       const leafGrp = new THREE.Group();
       leafGrp.rotation.y = baseRotY;
 
-      if (spec.style === 'glass') {
+      if (spec.style === 'entranceGlass') {
+        // Modern commercial aluminum-framed tempered glass entrance double door
+        const frameT = 0.068;
+        const botH = 0.16;
+        // Aluminum perimeter stiles & rails
+        addPart(leafGrp, 0.004, 0.01, -halfD, frameT, H - 0.006, halfD, mats.rail);
+        addPart(leafGrp, w - frameT, 0.01, -halfD, w - 0.004, H - 0.006, halfD, mats.rail);
+        addPart(leafGrp, frameT, 0.01, -halfD, w - frameT, botH, halfD, mats.rail);
+        addPart(leafGrp, frameT, H - 0.078, -halfD, w - frameT, H - 0.006, halfD, mats.rail);
+        // Mid-height architectural safety transom bar
+        addPart(leafGrp, frameT, 0.96, -halfD + 0.004, w - frameT, 1.03, halfD - 0.004, mats.rail);
+        // Clear tempered glazing panels (upper & lower)
+        addPart(leafGrp, frameT, botH, -0.009, w - frameT, 0.96, 0.009, mats.glass, false);
+        addPart(leafGrp, frameT, 1.03, -0.009, w - frameT, H - 0.078, 0.009, mats.glass, false);
+        // Tall vertical brushed stainless push/pull handles on both sides
+        const hx = w - 0.115;
+        addPart(leafGrp, hx - 0.014, 0.84, -halfD - 0.056, hx + 0.014, 1.44, -halfD - 0.028, closerMat);
+        addPart(leafGrp, hx - 0.014, 0.84, halfD + 0.028, hx + 0.014, 1.44, halfD + 0.056, closerMat);
+        addPart(leafGrp, hx - 0.012, 0.91, -halfD - 0.032, hx + 0.012, 0.94, halfD + 0.032, closerMat);
+        addPart(leafGrp, hx - 0.012, 1.35, -halfD - 0.032, hx + 0.012, 1.38, halfD + 0.032, closerMat);
+        // Overhead concealed-style hydraulic closer body
+        addPart(leafGrp, 0.1, H - 0.11, halfD, 0.34, H - 0.045, halfD + 0.042, closerMat, false);
+      } else if (spec.style === 'glass') {
         addPart(leafGrp, 0.008, 0.015, -halfD, w - 0.008, H - 0.01, halfD, mats.glass, false);
         addPart(leafGrp, 0.005, 0.01, -halfD - 0.008, 0.16, 0.08, halfD + 0.008, mats.rail);
         addPart(leafGrp, 0.005, H - 0.08, -halfD - 0.008, 0.16, H - 0.01, halfD + 0.008, mats.rail);
@@ -456,26 +503,57 @@ export class InteractableManager {
         addPart(leafGrp, w - 0.125, 0.9, -halfD - 0.03, w - 0.105, 0.93, halfD + 0.03, mats.rail);
         addPart(leafGrp, w - 0.125, 1.29, -halfD - 0.03, w - 0.105, 1.32, halfD + 0.03, mats.rail);
       } else {
-        const gLo = w * 0.56;
-        const gHi = w * 0.82;
-        const gy0 = 0.92;
+        // Modern school interior door: aluminum perimeter edge trim, narrow frosted upper vision window,
+        // stainless kickplate, L-shaped lever handle on escutcheon plate, and hydraulic overhead door closer!
+        const gLo = w * 0.62;
+        const gHi = w * 0.81;
+        const gy0 = 1.08;
         const gy1 = H - 0.18;
 
-        addPart(leafGrp, 0.004, 0.006, -halfD, gLo, H, halfD, mats.doorWood);
-        addPart(leafGrp, gHi, 0.006, -halfD, w - 0.004, H, halfD, mats.doorWood);
-        addPart(leafGrp, gLo, 0.006, -halfD, gHi, gy0, halfD, mats.doorWood);
-        addPart(leafGrp, gLo, gy1, -halfD, gHi, H, halfD, mats.doorWood);
+        // Laminated wooden door leaf sections around narrow upper frosted vision slot
+        addPart(leafGrp, 0.016, 0.008, -halfD, gLo, H - 0.014, halfD, mats.doorWood);
+        addPart(leafGrp, gHi, 0.008, -halfD, w - 0.016, H - 0.014, halfD, mats.doorWood);
+        addPart(leafGrp, gLo, 0.008, -halfD, gHi, gy0, halfD, mats.doorWood);
+        addPart(leafGrp, gLo, gy1, -halfD, gHi, H - 0.014, halfD, mats.doorWood);
 
-        addPart(leafGrp, gLo, gy0, -0.007, gHi, gy1, 0.007, mats.glass, false);
-        addPart(leafGrp, gLo, gy0 - 0.016, -halfD + 0.006, gHi, gy0 + 0.014, halfD - 0.006, mats.rail);
-        addPart(leafGrp, gLo, gy1 - 0.014, -halfD + 0.006, gHi, gy1 + 0.016, halfD - 0.006, mats.rail);
+        // Anodized aluminum perimeter edge trim around door leaf
+        addPart(leafGrp, 0.003, 0.006, -halfD - 0.002, 0.018, H - 0.004, halfD + 0.002, mats.rail, false);
+        addPart(leafGrp, w - 0.018, 0.006, -halfD - 0.002, w - 0.003, H - 0.004, halfD + 0.002, mats.rail, false);
+        addPart(leafGrp, 0.003, H - 0.018, -halfD - 0.002, w - 0.003, H - 0.004, halfD + 0.002, mats.rail, false);
 
-        addPart(leafGrp, 0.02, 0.012, -halfD - 0.003, w - 0.02, 0.22, halfD + 0.003, mats.rail);
+        // Narrow frosted vision glass + aluminum glazing beads
+        addPart(leafGrp, gLo, gy0, -0.007, gHi, gy1, 0.007, frostedMat, false);
+        addPart(leafGrp, gLo - 0.008, gy0 - 0.014, -halfD - 0.002, gHi + 0.008, gy0 + 0.012, halfD + 0.002, mats.rail, false);
+        addPart(leafGrp, gLo - 0.008, gy1 - 0.012, -halfD - 0.002, gHi + 0.008, gy1 + 0.014, halfD + 0.002, mats.rail, false);
+        addPart(leafGrp, gLo - 0.01, gy0, -halfD - 0.002, gLo + 0.006, gy1, halfD + 0.002, mats.rail, false);
+        addPart(leafGrp, gHi - 0.006, gy0, -halfD - 0.002, gHi + 0.01, gy1, halfD + 0.002, mats.rail, false);
 
-        const hx = w - 0.11;
-        addPart(leafGrp, hx - 0.025, 0.96, -halfD - 0.045, hx + 0.025, 1.04, halfD + 0.045, mats.rail);
-        addPart(leafGrp, hx - 0.11, 0.985, -halfD - 0.055, hx + 0.02, 1.015, -halfD - 0.032, mats.rail);
-        addPart(leafGrp, hx - 0.11, 0.985, halfD + 0.032, hx + 0.02, 1.015, halfD + 0.055, mats.rail);
+        // Brushed stainless bottom kickplate
+        addPart(leafGrp, 0.02, 0.012, -halfD - 0.003, w - 0.02, 0.21, halfD + 0.003, closerMat, false);
+
+        // L-shaped brushed steel lever handle + keyhole escutcheon plate
+        const hx = w - 0.095;
+        addPart(leafGrp, hx - 0.022, 0.92, -halfD - 0.008, hx + 0.022, 1.06, halfD + 0.008, closerMat, false);
+        addPart(leafGrp, hx - 0.012, 0.995, -halfD - 0.052, hx + 0.012, 1.02, halfD + 0.052, closerMat, false);
+        addPart(leafGrp, hx - 0.118, 0.996, -halfD - 0.056, hx + 0.012, 1.018, -halfD - 0.036, closerMat, false);
+        addPart(leafGrp, hx - 0.118, 0.996, halfD + 0.036, hx + 0.012, 1.018, halfD + 0.056, closerMat, false);
+
+        // Overhead hydraulic door closer (cylinder box + articulated scissor arm at top-hinge side)
+        const cSide = s >= 0 ? 1 : -1;
+        const cz0 = cSide > 0 ? halfD : -halfD - 0.044;
+        const cz1 = cSide > 0 ? halfD + 0.044 : -halfD;
+        addPart(leafGrp, 0.08, H - 0.115, cz0, 0.3, H - 0.06, cz1, closerMat, false);
+        addPart(
+          leafGrp,
+          0.18,
+          H - 0.062,
+          cSide > 0 ? halfD + 0.015 : -halfD - 0.032,
+          0.38,
+          H - 0.046,
+          cSide > 0 ? halfD + 0.032 : -halfD - 0.015,
+          mats.metal,
+          false,
+        );
       }
 
       pivot.add(leafGrp);
@@ -490,8 +568,288 @@ export class InteractableManager {
         closedBox,
         openSign,
         open: false,
+        autoOpened: false,
+        manualCooldown: 0,
         progress: 0,
         label: spec.label ?? 'Eshik',
+      });
+    });
+  }
+
+  /**
+   * Generates crisp, commercial-logo-free subject lesson slides for interactive smartboards.
+   */
+  private createSmartBoardSlideMaterial(subject: SmartBoardSpec['subject']): THREE.MeshStandardMaterial {
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 288;
+    const g = c.getContext('2d')!;
+
+    // Clean modern dark-slate or crisp classroom slide theme
+    const themes: Record<SmartBoardSpec['subject'], { bg0: string; bg1: string; accent: string; title: string; sub: string }> = {
+      math: { bg0: '#0f1f3a', bg1: '#173056', accent: '#38bdf8', title: 'MATEMATIKA · FUNKSIYALAR', sub: 'y = sin(x) · f\'(x) = cos(x) · ∫₀^π sin(x)dx = 2' },
+      physics: { bg0: '#101d35', bg1: '#1a2f52', accent: '#f59e0b', title: 'FIZIKA · ELEKTROMAGNITIZM', sub: 'F = m·a · U = I·R · E = h·ν · λ = v / f' },
+      chemistry: { bg0: '#0d2629', bg1: '#143c40', accent: '#2dd4bf', title: 'KIMYO · ELEMENTLAR DAVRIY JADVALI', sub: '2H₂ + O₂ → 2H₂O · NaCl · CH₄ · pH = 7.0' },
+      biology: { bg0: '#10291e', bg1: '#19402e', accent: '#4ade80', title: 'BIOLOGIYA · HUJAYRA VA DNK', sub: 'Adenin–Timin · Guanin–Sitozin · Fotosintez' },
+      informatics: { bg0: '#0d1526', bg1: '#152238', accent: '#60a5fa', title: 'INFORMATIKA · ALGORITMLAR', sub: 'for i in range(n): dp[i] = dp[i-1] + dp[i-2]' },
+      robotics: { bg0: '#1a1b2e', bg1: '#262945', accent: '#a78bfa', title: 'ROBOTOTEXNIKA · SENSOR TIZIMI', sub: 'PID Control · PWM 50Hz · Servo 0°–180°' },
+      ielts: { bg0: '#1f1933', bg1: '#2f254d', accent: '#f472b6', title: 'INGLIZ TILI · ACADEMIC MODULE', sub: 'Reading · Listening · Writing · Speaking Band 8.0' },
+      general: { bg0: '#11223a', bg1: '#1a3456', accent: '#38bdf8', title: 'INTERAKTIV DARS DOSKASI', sub: 'Kasbi Ixtisoslashtirilgan Maktabi · Dars materiallari' },
+    };
+    const th = themes[subject] ?? themes.general;
+
+    const grad = g.createLinearGradient(0, 0, 512, 288);
+    grad.addColorStop(0, th.bg0);
+    grad.addColorStop(1, th.bg1);
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 512, 288);
+
+    // Subtle presentation grid
+    g.strokeStyle = 'rgba(255,255,255,0.06)';
+    g.lineWidth = 1;
+    for (let x = 24; x < 512; x += 28) {
+      g.beginPath();
+      g.moveTo(x, 0);
+      g.lineTo(x, 288);
+      g.stroke();
+    }
+    for (let y = 24; y < 288; y += 28) {
+      g.beginPath();
+      g.moveTo(0, y);
+      g.lineTo(512, y);
+      g.stroke();
+    }
+
+    // Header bar
+    g.fillStyle = 'rgba(255,255,255,0.08)';
+    g.fillRect(0, 0, 512, 46);
+    g.fillStyle = th.accent;
+    g.fillRect(0, 44, 512, 3);
+    g.fillStyle = '#f8fafc';
+    g.font = 'bold 17px sans-serif';
+    g.fillText(th.title, 20, 29);
+
+    // Subject-specific vector diagram
+    g.save();
+    if (subject === 'math' || subject === 'physics') {
+      // Coordinate axes + clean sine/parabola plot
+      g.strokeStyle = 'rgba(226,232,240,0.45)';
+      g.lineWidth = 1.6;
+      g.beginPath();
+      g.moveTo(46, 215);
+      g.lineTo(310, 215);
+      g.moveTo(64, 72);
+      g.lineTo(64, 230);
+      g.stroke();
+
+      g.strokeStyle = th.accent;
+      g.lineWidth = 3;
+      g.beginPath();
+      for (let i = 0; i <= 90; i++) {
+        const px = 64 + i * 2.6;
+        const py = 148 - Math.sin(i * 0.14) * 52;
+        if (i === 0) g.moveTo(px, py);
+        else g.lineTo(px, py);
+      }
+      g.stroke();
+
+      // Right-hand formula card
+      g.fillStyle = 'rgba(15,23,42,0.55)';
+      g.fillRect(334, 78, 152, 134);
+      g.strokeStyle = th.accent;
+      g.lineWidth = 1.5;
+      g.strokeRect(334, 78, 152, 134);
+      g.fillStyle = '#e2e8f0';
+      g.font = 'bold 15px monospace';
+      g.fillText(subject === 'math' ? 'a² + b² = c²' : 'E = mc²', 350, 114);
+      g.fillText(subject === 'math' ? 'Δ = b² - 4ac' : 'F = q(E + v×B)', 350, 148);
+      g.fillText(subject === 'math' ? 'lim (1+1/n)ⁿ' : 'PV = nRT', 350, 182);
+    } else if (subject === 'chemistry') {
+      // Clean miniature periodic tiles + molecule hexagons
+      const cellCols = ['#ef4444', '#f59e0b', '#38bdf8', '#2dd4bf', '#a78bfa'];
+      for (let r = 0; r < 4; r++) {
+        for (let k = 0; k < 8; k++) {
+          if (r === 0 && k > 0 && k < 7) continue;
+          g.fillStyle = cellCols[(k + r) % cellCols.length];
+          g.globalAlpha = 0.78;
+          g.fillRect(32 + k * 34, 82 + r * 32, 28, 26);
+        }
+      }
+      g.globalAlpha = 1;
+      // Benzene ring diagram on right
+      g.strokeStyle = '#2dd4bf';
+      g.lineWidth = 3;
+      g.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = (i * Math.PI) / 3 - Math.PI / 6;
+        const hx = 408 + Math.cos(a) * 44;
+        const hy = 148 + Math.sin(a) * 44;
+        if (i === 0) g.moveTo(hx, hy);
+        else g.lineTo(hx, hy);
+      }
+      g.closePath();
+      g.stroke();
+      g.beginPath();
+      g.arc(408, 148, 22, 0, Math.PI * 2);
+      g.stroke();
+    } else if (subject === 'biology') {
+      // Double helix DNA diagram
+      for (let i = 0; i < 18; i++) {
+        const px = 44 + i * 24;
+        const y1 = 148 + Math.sin(i * 0.55) * 46;
+        const y2 = 148 - Math.sin(i * 0.55) * 46;
+        g.strokeStyle = 'rgba(255,255,255,0.45)';
+        g.lineWidth = 2;
+        g.beginPath();
+        g.moveTo(px, y1);
+        g.lineTo(px, y2);
+        g.stroke();
+        g.fillStyle = '#4ade80';
+        g.beginPath();
+        g.arc(px, y1, 5.5, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = '#38bdf8';
+        g.beginPath();
+        g.arc(px, y2, 5.5, 0, Math.PI * 2);
+        g.fill();
+      }
+    } else if (subject === 'informatics' || subject === 'robotics') {
+      // Clean code editor + flowchart blocks
+      g.fillStyle = 'rgba(8,13,24,0.72)';
+      g.fillRect(28, 72, 250, 152);
+      g.font = '13px monospace';
+      g.fillStyle = '#60a5fa';
+      g.fillText('function solve(arr) {', 42, 100);
+      g.fillStyle = '#e2e8f0';
+      g.fillText('  let sum = 0;', 42, 124);
+      g.fillText('  for (const x of arr)', 42, 148);
+      g.fillStyle = '#4ade80';
+      g.fillText('    sum += x * 2;', 42, 172);
+      g.fillStyle = '#f59e0b';
+      g.fillText('  return sum;', 42, 196);
+      g.fillStyle = '#60a5fa';
+      g.fillText('}', 42, 214);
+
+      // Node flowchart on right
+      const nodes: Array<[number, number, string]> = [
+        [330, 82, 'INPUT'],
+        [330, 134, 'PROCESS'],
+        [330, 186, 'OUTPUT'],
+      ];
+      nodes.forEach(([nx, ny, lbl], idx) => {
+        g.fillStyle = 'rgba(56,189,248,0.18)';
+        g.fillRect(nx, ny, 140, 32);
+        g.strokeStyle = th.accent;
+        g.lineWidth = 1.6;
+        g.strokeRect(nx, ny, 140, 32);
+        g.fillStyle = '#f8fafc';
+        g.font = 'bold 13px sans-serif';
+        g.fillText(lbl, nx + 38, ny + 21);
+        if (idx < 2) {
+          g.beginPath();
+          g.moveTo(nx + 70, ny + 32);
+          g.lineTo(nx + 70, ny + 52);
+          g.stroke();
+        }
+      });
+    } else {
+      // Structured lesson columns
+      for (let col = 0; col < 3; col++) {
+        const bx = 28 + col * 158;
+        g.fillStyle = 'rgba(255,255,255,0.08)';
+        g.fillRect(bx, 78, 142, 140);
+        g.fillStyle = th.accent;
+        g.fillRect(bx, 78, 142, 8);
+        g.fillStyle = 'rgba(248,250,252,0.82)';
+        g.fillRect(bx + 14, 106, 98, 9);
+        g.fillStyle = 'rgba(203,213,225,0.52)';
+        g.fillRect(bx + 14, 128, 112, 7);
+        g.fillRect(bx + 14, 146, 94, 7);
+        g.fillRect(bx + 14, 164, 108, 7);
+        g.fillRect(bx + 14, 182, 78, 7);
+      }
+    }
+    g.restore();
+
+    // Footer status strip
+    g.fillStyle = 'rgba(8,13,24,0.72)';
+    g.fillRect(0, 248, 512, 40);
+    g.fillStyle = '#cbd5e1';
+    g.font = '13px monospace';
+    g.fillText(th.sub, 20, 273);
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.minFilter = THREE.LinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    const mat = new THREE.MeshStandardMaterial({
+      map: tex,
+      emissiveMap: tex,
+      emissive: new THREE.Color(0xffffff),
+      emissiveIntensity: 0.52,
+      roughness: 0.22,
+      metalness: 0.05,
+    });
+    this.disposables.push(tex, mat);
+    return mat;
+  }
+
+  private buildSmartBoards(gb: GeometryBuilder): void {
+    if (gb.smartBoards.length === 0) return;
+
+    this.smartBoardOffMat = new THREE.MeshStandardMaterial({
+      color: 0x0b1018,
+      roughness: 0.14,
+      metalness: 0.12,
+    });
+    const planeGeo = new THREE.PlaneGeometry(1, 1);
+    const ledGeo = new THREE.BoxGeometry(0.028, 0.012, 0.012);
+    this.disposables.push(this.smartBoardOffMat, planeGeo, ledGeo);
+
+    const slideMats = new Map<SmartBoardSpec['subject'], THREE.MeshStandardMaterial>();
+    const getSlideMat = (subj: SmartBoardSpec['subject']) => {
+      let m = slideMats.get(subj);
+      if (!m) {
+        m = this.createSmartBoardSlideMaterial(subj);
+        slideMats.set(subj, m);
+      }
+      return m;
+    };
+
+    gb.smartBoards.forEach((spec) => {
+      const onMat = getSlideMat(spec.subject);
+      const yaw = Math.atan2(spec.nx, spec.nz);
+      const rx = spec.nz;
+      const rz = -spec.nx;
+
+      const screenMesh = new THREE.Mesh(planeGeo, this.smartBoardOffMat);
+      screenMesh.scale.set(spec.w, spec.h, 1);
+      // Positioned cleanly 2.5mm in front of smartboard bezel housing (front at 0.0555)
+      screenMesh.position.set(
+        spec.x + spec.nx * 0.058,
+        spec.y,
+        spec.z + spec.nz * 0.058,
+      );
+      screenMesh.rotation.y = yaw;
+      this.root.add(screenMesh);
+
+      const ledMat = new THREE.MeshBasicMaterial({ color: 0xf59e0b });
+      const ledMesh = new THREE.Mesh(ledGeo, ledMat);
+      ledMesh.position.set(
+        spec.x + spec.nx * 0.06 + rx * (spec.w * 0.45),
+        spec.y - spec.h * 0.5 - 0.022,
+        spec.z + spec.nz * 0.06 + rz * (spec.w * 0.45),
+      );
+      ledMesh.rotation.y = yaw;
+      this.root.add(ledMesh);
+      this.disposables.push(ledMat);
+
+      this.smartBoards.push({
+        spec,
+        screenMesh,
+        ledMat,
+        onMat,
+        isOn: false,
       });
     });
   }
@@ -687,7 +1045,7 @@ export class InteractableManager {
         ctx.fillText('KASBI-UEFI BIOS v3.4  [Kasbi Ixtisoslashtirilgan Maktabi]', 20, 32);
         ctx.fillStyle = '#94a3b8';
         ctx.font = '13px monospace';
-        ctx.fillText('CPU : Intel Core i5-12400 @ 4.40 GHz (6 Cores)', 20, 62);
+        ctx.fillText('CPU : School-CPU 6-Core @ 4.20 GHz', 20, 62);
         if (p > 0.1) ctx.fillText('RAM : 16384 MB DDR4-3200  [OK]', 20, 84);
         if (p > 0.2) ctx.fillText('NVMe: 512 GB School-SSD   [OK]', 20, 106);
         if (p > 0.3) ctx.fillText(`HOST: ${spec.label}`, 20, 128);
@@ -894,10 +1252,27 @@ export class InteractableManager {
     camera: THREE.PerspectiveCamera,
     busy: boolean,
   ): void {
-    // 1. Animate hinged swinging doors
+    // 1. Proximity auto-open & smooth ~0.4s animated swing for hinged doors
     const speed = 1 - Math.exp(-9.5 * dt);
     for (let i = 0; i < this.doors.length; i++) {
       const d = this.doors[i];
+      if (d.manualCooldown > 0) d.manualCooldown = Math.max(0, d.manualCooldown - dt);
+
+      if (!fly && !busy && Math.abs(d.spec.y0 - py) < 1.35) {
+        const dist = Math.hypot(d.centerX - px, d.centerZ - pz);
+        const isEntrance = d.spec.style === 'entranceGlass';
+        const openRadius = isEntrance ? 2.25 : 1.32;
+        const closeRadius = isEntrance ? 3.15 : 2.35;
+
+        if (!d.open && d.manualCooldown <= 0 && dist < openRadius) {
+          d.open = true;
+          d.autoOpened = true;
+        } else if (d.open && d.autoOpened && dist > closeRadius) {
+          d.open = false;
+          d.autoOpened = false;
+        }
+      }
+
       const target = d.open ? 1 : 0;
       if (Math.abs(target - d.progress) > 0.001) {
         d.progress += (target - d.progress) * speed;
@@ -1108,6 +1483,31 @@ export class InteractableManager {
       }
     }
 
+    // Check interactive smartboards (toggle ON/OFF with E)
+    for (let i = 0; i < this.smartBoards.length; i++) {
+      const sb = this.smartBoards[i];
+      if (Math.abs(sb.spec.y - (py + 1.5)) > 1.8) continue;
+      const dx = sb.spec.x - px;
+      const dz = sb.spec.z - pz;
+      const dist = Math.hypot(dx, dz);
+      if (dist > 3.6) continue;
+      const dot = dist > 0.05 ? (dx * fwdX + dz * fwdZ) / dist : 1;
+      if (dot < 0.32) continue;
+      const score = dist - dot * 0.75;
+      if (score < bestScore) {
+        bestScore = score;
+        nextTarget = {
+          kind: 'smartboard',
+          index: i,
+          prompt: {
+            kind: 'smartboard',
+            action: sb.isOn ? "Doskani o'chirish" : 'Doskani yoqish',
+            label: sb.spec.label,
+          },
+        };
+      }
+    }
+
     this.activeTarget = nextTarget;
   }
 
@@ -1152,7 +1552,17 @@ export class InteractableManager {
         }
       }
       d.open = !d.open;
+      d.autoOpened = false;
+      d.manualCooldown = d.open ? 0 : 2.6;
       return { kind: 'door', opening: d.open, label: d.label };
+    }
+
+    if (this.activeTarget.kind === 'smartboard') {
+      const sb = this.smartBoards[this.activeTarget.index];
+      sb.isOn = !sb.isOn;
+      sb.screenMesh.material = sb.isOn ? sb.onMat : this.smartBoardOffMat;
+      sb.ledMat.color.setHex(sb.isOn ? 0x22c55e : 0xf59e0b);
+      return { kind: 'smartboard', isOn: sb.isOn, label: sb.spec.label };
     }
 
     if (this.activeTarget.kind === 'cooler') {
@@ -1176,5 +1586,6 @@ export class InteractableManager {
     this.disposables.forEach((d) => d.dispose());
     this.disposables = [];
     this.doors = [];
+    this.smartBoards = [];
   }
 }
