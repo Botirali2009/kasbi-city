@@ -16,86 +16,173 @@ export type ExternalPbrKey =
   | 'grass';
 
 export interface ExternalPbrConfig {
-  /** Folder under /textures/<folder>/ */
   folder: string;
-  /** Physical world-space size (in meters) covered by one full texture tile */
   tileMeters: number;
-  /** Optional channels (defaults to albedo + normal + roughness + ao) */
   hasMetalness?: boolean;
 }
 
-export interface LoadedPbrSet {
-  map?: THREE.Texture;
-  normalMap?: THREE.Texture;
-  roughnessMap?: THREE.Texture;
-  aoMap?: THREE.Texture;
-  metalnessMap?: THREE.Texture;
-}
-
 export interface MaterialBindOptions {
-  /** Override tile scale (meters per repeat) if different from preset default */
   tileMeters?: number;
-  /** Apply tint color when external albedo loads (useful for facade terracotta/grey/ivory variants) */
   tintHex?: number;
-  /** Calibrated roughness multiplier (multiplied with roughnessMap) */
   roughness?: number;
-  /** Calibrated normal map intensity */
   normalScale?: number;
-  /** Calibrated ambient occlusion map intensity */
   aoMapIntensity?: number;
-  /** Optional metalness value */
   metalness?: number;
-  /** Optional envMapIntensity value */
   envMapIntensity?: number;
-  /** Skip overriding albedo map (keep procedural albedo, e.g. wainscoting or painted line pattern, while using real PBR normal/rough/ao) */
   keepProceduralAlbedo?: boolean;
 }
 
-/**
- * Physical meter-scale configuration for all 10 CC0 Poly Haven PBR texture sets
- * stored in public/textures/<folder>/{albedo,normal,roughness,ao}_{1k|2k}.webp.
- */
 export const EXTERNAL_PBR_CATALOG: Record<ExternalPbrKey, ExternalPbrConfig> = {
   plaster: { folder: 'plaster', tileMeters: 1.8 },
-  terrazzo: { folder: 'terrazzo', tileMeters: 1.8 }, // 3x3 60cm terrazzo tiles per 1.8m
+  terrazzo: { folder: 'terrazzo', tileMeters: 1.8 },
   laminate: { folder: 'laminate', tileMeters: 1.6 },
-  restroom: { folder: 'restroom', tileMeters: 1.0 }, // 20x20cm ceramic tiles (5x5 per 1m)
-  ceiling: { folder: 'ceiling', tileMeters: 1.8 }, // 60x60cm Armstrong acoustic ceiling panels
+  restroom: { folder: 'restroom', tileMeters: 1.0 },
+  ceiling: { folder: 'ceiling', tileMeters: 1.8 },
   facade: { folder: 'facade', tileMeters: 2.0 },
   concrete: { folder: 'concrete', tileMeters: 2.0 },
   asphalt: { folder: 'asphalt', tileMeters: 2.6 },
-  paving: { folder: 'paving', tileMeters: 1.6 }, // Interlocking courtyard bruschatka pavers
+  paving: { folder: 'paving', tileMeters: 1.6 },
   grass: { folder: 'grass', tileMeters: 2.4 },
 };
 
-export function resolutionForQuality(quality: QualityPreset): TextureResolution {
-  return quality === 'high' ? '2k' : '1k';
+const OUTDOOR_PRIORITY: ExternalPbrKey[] = [
+  'paving',
+  'facade',
+  'grass',
+  'asphalt',
+  'concrete',
+  'terrazzo',
+  'plaster',
+  'laminate',
+  'ceiling',
+  'restroom',
+];
+
+const INDOOR_PRIORITY: ExternalPbrKey[] = [
+  'plaster',
+  'terrazzo',
+  'laminate',
+  'ceiling',
+  'restroom',
+  'concrete',
+  'facade',
+  'paving',
+  'grass',
+  'asphalt',
+];
+
+type ChannelKind = 'albedo' | 'normal' | 'roughness' | 'ao' | 'metalness';
+
+interface MaterialSnapshot {
+  map: THREE.Texture | null;
+  normalMap: THREE.Texture | null;
+  roughnessMap: THREE.Texture | null;
+  aoMap: THREE.Texture | null;
+  metalnessMap: THREE.Texture | null;
+  colorHex: number;
+  roughness: number;
+  metalness: number;
+  normalScaleX: number;
+  normalScaleY: number;
+  aoMapIntensity: number;
+  envMapIntensity: number;
 }
 
 interface BindingRecord {
   key: ExternalPbrKey;
   material: THREE.MeshStandardMaterial;
   opts: MaterialBindOptions;
+  snapshot: MaterialSnapshot;
+}
+
+interface DownloadTask {
+  gen: number;
+  key: ExternalPbrKey;
+  channel: ChannelKind;
+  url: string;
+  isColor: boolean;
+  tileMeters: number;
+  priority: number;
+}
+
+interface PendingGpuUpload {
+  gen: number;
+  key: ExternalPbrKey;
+  channel: ChannelKind;
+  tileMeters: number;
+  texture: THREE.Texture;
+}
+
+export function resolutionForQuality(quality: QualityPreset): TextureResolution | null {
+  if (quality === 'low') return null;
+  return quality === 'high' ? '2k' : '1k';
 }
 
 /**
- * Manages asynchronous loading, caching, resolution switching (1k/2k),
- * anisotropy scaling, and automatic canvas-fallback preservation for PBR texture sets.
+ * Progressive, memory-safe PBR texture manager:
+ * - Low quality: loads 0 external textures (keeps instant procedural canvas maps).
+ * - Medium quality: loads 1k WebP PBR maps in a priority queue (max 2 concurrent fetches).
+ * - High quality: loads 2k WebP PBR maps in a priority queue (max 2 concurrent fetches).
+ * - GPU uploads are staggered via tickUploads(renderer) at max 2 textures/frame (renderer.initTexture)
+ *   to eliminate frame freezes on integrated laptop GPUs.
+ * - Switching quality cleanly disposes previous external GPU textures and restores procedural
+ *   fallbacks when downgrading to Low.
  */
 export class PbrTextureManager {
   private loader = new THREE.TextureLoader();
-  private resolution: TextureResolution;
+  private quality: QualityPreset;
+  private resolution: TextureResolution | null;
   private anisotropy: number;
+  private isIndoors = false;
   private disposed = false;
   private generation = 0;
 
+  private readonly MAX_CONCURRENT = 2;
+  private activeDownloads = 0;
+  private downloadQueue: DownloadTask[] = [];
+  private uploadQueue: PendingGpuUpload[] = [];
   private loadedTextures: THREE.Texture[] = [];
+  private appliedCache = new Map<string, THREE.Texture>();
+  private queuedKeys = new Set<string>();
   private bindings: BindingRecord[] = [];
-  private cache = new Map<string, Promise<LoadedPbrSet>>();
 
   constructor(quality: QualityPreset, anisotropy: number) {
+    this.quality = quality;
     this.resolution = resolutionForQuality(quality);
     this.anisotropy = anisotropy;
+  }
+
+  private captureSnapshot(material: THREE.MeshStandardMaterial): MaterialSnapshot {
+    return {
+      map: material.map,
+      normalMap: material.normalMap,
+      roughnessMap: material.roughnessMap,
+      aoMap: material.aoMap,
+      metalnessMap: material.metalnessMap,
+      colorHex: material.color.getHex(),
+      roughness: material.roughness,
+      metalness: material.metalness,
+      normalScaleX: material.normalScale.x,
+      normalScaleY: material.normalScale.y,
+      aoMapIntensity: material.aoMapIntensity,
+      envMapIntensity: material.envMapIntensity,
+    };
+  }
+
+  private restoreSnapshot(record: BindingRecord): void {
+    const { material, snapshot } = record;
+    material.map = snapshot.map;
+    material.normalMap = snapshot.normalMap;
+    material.roughnessMap = snapshot.roughnessMap;
+    material.aoMap = snapshot.aoMap;
+    material.metalnessMap = snapshot.metalnessMap;
+    material.color.setHex(snapshot.colorHex);
+    material.roughness = snapshot.roughness;
+    material.metalness = snapshot.metalness;
+    material.normalScale.set(snapshot.normalScaleX, snapshot.normalScaleY);
+    material.aoMapIntensity = snapshot.aoMapIntensity;
+    material.envMapIntensity = snapshot.envMapIntensity;
+    material.needsUpdate = true;
   }
 
   private configureTexture(tex: THREE.Texture, isColor: boolean, tileMeters: number): THREE.Texture {
@@ -112,118 +199,170 @@ export class PbrTextureManager {
     return tex;
   }
 
-  private loadSingle(url: string, isColor: boolean, tileMeters: number): Promise<THREE.Texture | undefined> {
-    return new Promise((resolve) => {
+  private priorityOf(key: ExternalPbrKey, channel: ChannelKind): number {
+    const order = this.isIndoors ? INDOOR_PRIORITY : OUTDOOR_PRIORITY;
+    const idx = order.indexOf(key);
+    const base = (idx === -1 ? 20 : idx) * 10;
+    // Load albedo & normal first so surfaces visually sharpen immediately, then roughness & ao
+    const chOff =
+      channel === 'albedo' ? 0 : channel === 'normal' ? 1 : channel === 'roughness' ? 2 : channel === 'ao' ? 3 : 4;
+    return base + chOff;
+  }
+
+  /**
+   * Registers a material for external PBR enhancement.
+   * On Low quality, nothing is downloaded and the existing canvas fallback stays active.
+   */
+  public bindMaterial(key: ExternalPbrKey, material: THREE.MeshStandardMaterial, opts: MaterialBindOptions = {}): void {
+    const record: BindingRecord = {
+      key,
+      material,
+      opts,
+      snapshot: this.captureSnapshot(material),
+    };
+    this.bindings.push(record);
+    if (this.resolution) {
+      this.enqueueForRecord(record, this.generation);
+      this.pumpDownloads();
+    }
+  }
+
+  /** Updates location hint so nearby materials (outdoor vs indoor) download first. */
+  public setLocationHint(isIndoors: boolean): void {
+    if (this.isIndoors === isIndoors) return;
+    this.isIndoors = isIndoors;
+    if (this.downloadQueue.length > 1) {
+      for (let i = 0; i < this.downloadQueue.length; i++) {
+        const t = this.downloadQueue[i];
+        t.priority = this.priorityOf(t.key, t.channel);
+      }
+      this.downloadQueue.sort((a, b) => a.priority - b.priority);
+    }
+  }
+
+  private enqueueForRecord(record: BindingRecord, gen: number): void {
+    const res = this.resolution;
+    if (!res) return;
+    const cfg = EXTERNAL_PBR_CATALOG[record.key];
+    const tileMeters = record.opts.tileMeters ?? cfg.tileMeters;
+    const base = `/textures/${cfg.folder}`;
+    const channels: Array<{ ch: ChannelKind; isColor: boolean }> = [
+      ...(record.opts.keepProceduralAlbedo ? [] : [{ ch: 'albedo' as const, isColor: true }]),
+      { ch: 'normal', isColor: false },
+      { ch: 'roughness', isColor: false },
+      { ch: 'ao', isColor: false },
+      ...(cfg.hasMetalness ? [{ ch: 'metalness' as const, isColor: false }] : []),
+    ];
+
+    for (let i = 0; i < channels.length; i++) {
+      const { ch, isColor } = channels[i];
+      const cacheKey = `${record.key}|${ch}|${tileMeters.toFixed(2)}`;
+      const existing = this.appliedCache.get(cacheKey);
+      if (existing) {
+        this.applyChannelToBinding(record, ch, existing);
+        continue;
+      }
+      if (this.queuedKeys.has(cacheKey)) continue;
+      this.queuedKeys.add(cacheKey);
+      this.downloadQueue.push({
+        gen,
+        key: record.key,
+        channel: ch,
+        url: `${base}/${ch}_${res}.webp`,
+        isColor,
+        tileMeters,
+        priority: this.priorityOf(record.key, ch),
+      });
+    }
+    this.downloadQueue.sort((a, b) => a.priority - b.priority);
+  }
+
+  private pumpDownloads(): void {
+    while (!this.disposed && this.activeDownloads < this.MAX_CONCURRENT && this.downloadQueue.length > 0) {
+      const task = this.downloadQueue.shift()!;
+      if (task.gen !== this.generation) continue;
+      this.activeDownloads++;
       this.loader.load(
-        url,
+        task.url,
         (tex) => {
-          if (this.disposed) {
+          this.activeDownloads = Math.max(0, this.activeDownloads - 1);
+          if (this.disposed || task.gen !== this.generation) {
             tex.dispose();
-            resolve(undefined);
+            this.pumpDownloads();
             return;
           }
-          this.configureTexture(tex, isColor, tileMeters);
-          this.loadedTextures.push(tex);
-          resolve(tex);
+          this.configureTexture(tex, task.isColor, task.tileMeters);
+          this.uploadQueue.push({
+            gen: task.gen,
+            key: task.key,
+            channel: task.channel,
+            tileMeters: task.tileMeters,
+            texture: tex,
+          });
+          this.pumpDownloads();
         },
         undefined,
         () => {
-          // Graceful fallback: leave existing procedural canvas texture intact
-          resolve(undefined);
+          this.activeDownloads = Math.max(0, this.activeDownloads - 1);
+          // Graceful fallback: procedural canvas texture remains active
+          this.pumpDownloads();
         },
       );
-    });
+    }
+  }
+
+  private applyChannelToBinding(record: BindingRecord, ch: ChannelKind, tex: THREE.Texture): void {
+    const { material, opts } = record;
+    if (ch === 'albedo') {
+      if (opts.keepProceduralAlbedo) return;
+      material.map = tex;
+      if (opts.tintHex !== undefined) material.color.setHex(opts.tintHex);
+    } else if (ch === 'normal') {
+      material.normalMap = tex;
+      if (opts.normalScale !== undefined) material.normalScale.set(opts.normalScale, opts.normalScale);
+    } else if (ch === 'roughness') {
+      material.roughnessMap = tex;
+      material.roughness = opts.roughness ?? 1.0;
+    } else if (ch === 'ao') {
+      material.aoMap = tex;
+      material.aoMapIntensity = opts.aoMapIntensity ?? 0.6;
+    } else if (ch === 'metalness') {
+      material.metalnessMap = tex;
+    }
+    if (opts.metalness !== undefined) material.metalness = opts.metalness;
+    if (opts.envMapIntensity !== undefined) material.envMapIntensity = opts.envMapIntensity;
+    material.needsUpdate = true;
   }
 
   /**
-   * Loads (or returns cached) a full PBR set (albedo, normal, roughness, ao, optional metalness)
-   * for the given surface key and resolution.
+   * Call once per animation frame: uploads at most maxPerFrame (default 2) decoded textures
+   * to the GPU via renderer.initTexture so frame pacing stays silky-smooth.
    */
-  public loadSet(key: ExternalPbrKey, tileMetersOverride?: number): Promise<LoadedPbrSet> {
-    const cfg = EXTERNAL_PBR_CATALOG[key];
-    const tileMeters = tileMetersOverride ?? cfg.tileMeters;
-    const cacheKey = `${key}@${this.resolution}@${tileMeters.toFixed(2)}`;
-    const existing = this.cache.get(cacheKey);
-    if (existing) return existing;
+  public tickUploads(renderer: THREE.WebGLRenderer, maxPerFrame = 2): void {
+    if (this.disposed || this.uploadQueue.length === 0) return;
+    let uploaded = 0;
+    while (uploaded < maxPerFrame && this.uploadQueue.length > 0) {
+      const item = this.uploadQueue.shift()!;
+      if (item.gen !== this.generation) {
+        item.texture.dispose();
+        continue;
+      }
+      renderer.initTexture(item.texture);
+      this.loadedTextures.push(item.texture);
+      const cacheKey = `${item.key}|${item.channel}|${item.tileMeters.toFixed(2)}`;
+      this.appliedCache.set(cacheKey, item.texture);
 
-    const base = `/textures/${cfg.folder}`;
-    const res = this.resolution;
-
-    const promise = Promise.all([
-      this.loadSingle(`${base}/albedo_${res}.webp`, true, tileMeters),
-      this.loadSingle(`${base}/normal_${res}.webp`, false, tileMeters),
-      this.loadSingle(`${base}/roughness_${res}.webp`, false, tileMeters),
-      this.loadSingle(`${base}/ao_${res}.webp`, false, tileMeters),
-      cfg.hasMetalness ? this.loadSingle(`${base}/metalness_${res}.webp`, false, tileMeters) : Promise.resolve(undefined),
-    ]).then(([map, normalMap, roughnessMap, aoMap, metalnessMap]) => ({
-      map,
-      normalMap,
-      roughnessMap,
-      aoMap,
-      metalnessMap,
-    }));
-
-    this.cache.set(cacheKey, promise);
-    return promise;
-  }
-
-  /**
-   * Binds an external CC0 PBR texture set onto an existing MeshStandardMaterial.
-   * The material renders immediately with its procedural fallback until WebP maps finish loading.
-   */
-  public bindMaterial(key: ExternalPbrKey, material: THREE.MeshStandardMaterial, opts: MaterialBindOptions = {}): void {
-    const record: BindingRecord = { key, material, opts };
-    this.bindings.push(record);
-    this.applyBinding(record, this.generation);
-  }
-
-  private applyBinding(record: BindingRecord, gen: number): void {
-    const { key, material, opts } = record;
-    this.loadSet(key, opts.tileMeters).then((set) => {
-      if (this.disposed || gen !== this.generation) return;
-      let changed = false;
-
-      if (!opts.keepProceduralAlbedo && set.map) {
-        material.map = set.map;
-        if (opts.tintHex !== undefined) {
-          material.color.setHex(opts.tintHex);
+      for (let i = 0; i < this.bindings.length; i++) {
+        const rec = this.bindings[i];
+        const recTile = rec.opts.tileMeters ?? EXTERNAL_PBR_CATALOG[rec.key].tileMeters;
+        if (rec.key === item.key && Math.abs(recTile - item.tileMeters) < 0.005) {
+          this.applyChannelToBinding(rec, item.channel, item.texture);
         }
-        changed = true;
       }
-      if (set.normalMap) {
-        material.normalMap = set.normalMap;
-        if (opts.normalScale !== undefined) {
-          material.normalScale.set(opts.normalScale, opts.normalScale);
-        }
-        changed = true;
-      }
-      if (set.roughnessMap) {
-        material.roughnessMap = set.roughnessMap;
-        material.roughness = opts.roughness ?? 1.0;
-        changed = true;
-      }
-      if (set.aoMap) {
-        material.aoMap = set.aoMap;
-        material.aoMapIntensity = opts.aoMapIntensity ?? 0.65;
-        changed = true;
-      }
-      if (set.metalnessMap) {
-        material.metalnessMap = set.metalnessMap;
-        changed = true;
-      }
-      if (opts.metalness !== undefined) {
-        material.metalness = opts.metalness;
-      }
-      if (opts.envMapIntensity !== undefined) {
-        material.envMapIntensity = opts.envMapIntensity;
-      }
-      if (changed) {
-        material.needsUpdate = true;
-      }
-    });
+      uploaded++;
+    }
   }
 
-  /** Updates texture anisotropy across all loaded PBR maps. */
   public setAnisotropy(level: number): void {
     this.anisotropy = level;
     for (let i = 0; i < this.loadedTextures.length; i++) {
@@ -232,43 +371,55 @@ export class PbrTextureManager {
     }
   }
 
-  /** Switches texture resolution (1k <-> 2k) when quality preset changes. */
-  public setQuality(quality: QualityPreset, anisotropy: number): void {
+  private clearQueuesAndDisposeTextures(): void {
+    this.downloadQueue = [];
+    for (let i = 0; i < this.uploadQueue.length; i++) {
+      this.uploadQueue[i].texture.dispose();
+    }
+    this.uploadQueue = [];
+    this.queuedKeys.clear();
+    this.appliedCache.clear();
+    for (let i = 0; i < this.loadedTextures.length; i++) {
+      this.loadedTextures[i].dispose();
+    }
+    this.loadedTextures = [];
+  }
+
+  /**
+   * Switches between Low (0 external textures), Medium (1k WebP), and High (2k WebP),
+   * cleanly disposing old GPU textures and restoring canvas fallbacks on Low.
+   */
+  public setQuality(quality: QualityPreset, anisotropy: number, isIndoors = this.isIndoors): void {
     this.anisotropy = anisotropy;
+    this.isIndoors = isIndoors;
     const nextRes = resolutionForQuality(quality);
-    if (nextRes === this.resolution) {
+    if (quality === this.quality && nextRes === this.resolution) {
       this.setAnisotropy(anisotropy);
       return;
     }
 
-    const oldTextures = this.loadedTextures;
-    this.loadedTextures = [];
-    this.cache.clear();
+    this.quality = quality;
     this.resolution = nextRes;
     this.generation++;
-    const gen = this.generation;
 
+    // Restore every material to its instant procedural canvas fallback before disposing old external textures
     for (let i = 0; i < this.bindings.length; i++) {
-      this.applyBinding(this.bindings[i], gen);
+      this.restoreSnapshot(this.bindings[i]);
     }
+    this.clearQueuesAndDisposeTextures();
 
-    // Dispose old GPU textures shortly after replacement sets start binding
-    window.setTimeout(() => {
-      if (this.disposed) return;
-      for (let i = 0; i < oldTextures.length; i++) {
-        oldTextures[i].dispose();
+    if (this.resolution) {
+      for (let i = 0; i < this.bindings.length; i++) {
+        this.enqueueForRecord(this.bindings[i], this.generation);
       }
-    }, 1500);
+      this.pumpDownloads();
+    }
   }
 
   public dispose(): void {
     this.disposed = true;
     this.generation++;
-    this.cache.clear();
+    this.clearQueuesAndDisposeTextures();
     this.bindings = [];
-    for (let i = 0; i < this.loadedTextures.length; i++) {
-      this.loadedTextures[i].dispose();
-    }
-    this.loadedTextures = [];
   }
 }

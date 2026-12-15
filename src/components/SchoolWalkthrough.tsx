@@ -15,7 +15,7 @@ const INITIAL_HUD: HudSnapshot = {
   fly: false,
   run: false,
   devMode: false,
-  quality: 'high',
+  quality: 'low',
   rendererLabel: 'WebGL2 PBR',
   inElevator: false,
   currentFloor: 1,
@@ -25,7 +25,7 @@ const INITIAL_HUD: HudSnapshot = {
 };
 
 const INITIAL_SETTINGS: UserSettings = {
-  quality: 'high',
+  quality: 'low',
   sensitivity: 1.0,
   invertY: false,
   headBob: true,

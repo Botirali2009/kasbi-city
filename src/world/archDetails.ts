@@ -113,22 +113,22 @@ export function buildArchitecturalDetails(
     envMapIntensity: 0.35,
   });
   const pvcSillMat = new THREE.MeshStandardMaterial({
-    color: 0xf5f5f2,
-    roughness: 0.36,
+    color: 0xe8e9e6,
+    roughness: 0.42,
     metalness: 0.02,
-    envMapIntensity: 0.5,
+    envMapIntensity: 0.35,
   });
   const radiatorMat = new THREE.MeshStandardMaterial({
-    color: 0xf0f1ee,
-    roughness: 0.32,
-    metalness: 0.22,
-    envMapIntensity: 0.65,
+    color: 0xe6e7e4,
+    roughness: 0.38,
+    metalness: 0.2,
+    envMapIntensity: 0.42,
   });
   const switchPlateMat = new THREE.MeshStandardMaterial({
-    color: 0xf7f7f5,
-    roughness: 0.38,
+    color: 0xeaeae7,
+    roughness: 0.44,
     metalness: 0.02,
-    envMapIntensity: 0.45,
+    envMapIntensity: 0.32,
   });
   const socketHoleMat = new THREE.MeshStandardMaterial({
     color: 0x22262c,
@@ -142,16 +142,16 @@ export function buildArchitecturalDetails(
     envMapIntensity: 0.18,
   });
   const ledBezelMat = new THREE.MeshStandardMaterial({
-    color: 0xf1f2f0,
-    roughness: 0.4,
-    metalness: 0.25,
-    envMapIntensity: 0.5,
+    color: 0xe4e5e2,
+    roughness: 0.44,
+    metalness: 0.22,
+    envMapIntensity: 0.35,
   });
   const ledPanelMat = new THREE.MeshStandardMaterial({
-    color: 0xfffaf0,
+    color: 0xf8f3e8,
     emissive: 0xfff3dc,
-    emissiveIntensity: 1.55,
-    roughness: 0.2,
+    emissiveIntensity: 1.05,
+    roughness: 0.24,
     metalness: 0.0,
   });
   ownedMaterials.push(

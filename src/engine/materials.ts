@@ -7,7 +7,9 @@ export interface MaterialLibrary {
   mats: Record<string, THREE.Material>;
   textures: TextureBundle;
   setAnisotropy: (level: number) => void;
-  setQuality: (quality: QualityPreset, anisotropy: number) => void;
+  setQuality: (quality: QualityPreset, anisotropy: number, isIndoors?: boolean) => void;
+  setLocationHint: (isIndoors: boolean) => void;
+  tickTextureUploads: (renderer: THREE.WebGLRenderer, maxPerFrame?: number) => void;
   dispose: () => void;
 }
 
@@ -58,7 +60,7 @@ function applyWashableDado(
 export function createMaterialLibrary(
   anisotropy: number,
   isSoftwareGl: boolean,
-  quality: QualityPreset = 'high',
+  quality: QualityPreset = 'low',
 ): MaterialLibrary {
   const textures = createTextureBundle(anisotropy);
   const { sets } = textures;
@@ -103,7 +105,7 @@ export function createMaterialLibrary(
     terracotta: pbr('terracotta', { normalScale: 0.58, envMapIntensity: 0.5 }),
     facadeGrey: pbr('facadeGrey', { normalScale: 0.58, envMapIntensity: 0.48 }),
     facadeTile: pbr('facadeTile', { metalness: 0.14, normalScale: 0.85, envMapIntensity: 0.9 }),
-    cladding: pbr('cladding', { metalness: 0.22, normalScale: 0.7, envMapIntensity: 1.05 }),
+    cladding: pbr('cladding', { metalness: 0.18, normalScale: 0.7, envMapIntensity: 0.55 }),
     plinth: pbr('plinth', { metalness: 0.08, normalScale: 0.75, envMapIntensity: 0.65 }),
     paving: pbr('paving', { normalScale: 0.85, envMapIntensity: 0.4 }),
     pavingRed: pbr('pavingRed', { normalScale: 0.85, envMapIntensity: 0.45, polygonOffset: true }),
@@ -181,12 +183,13 @@ export function createMaterialLibrary(
       metalness: 0.6,
     }),
 
-    // Solid calibrated PBR materials
-    white: new THREE.MeshStandardMaterial({ color: 0xf4f4f1, roughness: 0.52, metalness: 0.04, envMapIntensity: 0.6 }),
+    // Solid calibrated PBR materials (albedo capped below pure white to prevent sunlit bloom halos)
+    white: new THREE.MeshStandardMaterial({ color: 0xe2e4e0, roughness: 0.64, metalness: 0.03, envMapIntensity: 0.36 }),
     whiteLine: new THREE.MeshStandardMaterial({
-      color: 0xf9fafb,
-      roughness: 0.75,
+      color: 0xd6dadf,
+      roughness: 0.86,
       metalness: 0.0,
+      envMapIntensity: 0.25,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
@@ -238,16 +241,16 @@ export function createMaterialLibrary(
     chairB: new THREE.MeshStandardMaterial({ color: 0x16806c, roughness: 0.68, metalness: 0.04 }), // emerald-teal chairs matching real assembly hall
     chairG: new THREE.MeshStandardMaterial({ color: 0x2d6bc4, roughness: 0.64, metalness: 0.04 }),
     lamp: new THREE.MeshStandardMaterial({
-      color: 0xffffff,
+      color: 0xf8f6f0,
       emissive: 0xfff8ea,
-      emissiveIntensity: 1.45,
-      roughness: 0.2,
+      emissiveIntensity: 1.05,
+      roughness: 0.24,
     }),
     lampWarm: new THREE.MeshStandardMaterial({
-      color: 0xfff6e0,
+      color: 0xf8f1e0,
       emissive: 0xffe6b3,
-      emissiveIntensity: 1.6,
-      roughness: 0.18,
+      emissiveIntensity: 1.1,
+      roughness: 0.22,
     }),
     exitSign: new THREE.MeshStandardMaterial({
       map: sets.exitSign.map,
@@ -316,8 +319,8 @@ export function createMaterialLibrary(
       metalness: 0.12,
       clearcoat: isSoftwareGl ? 0.4 : 1.0,
       clearcoatRoughness: 0.06,
-      reflectivity: 0.95,
-      envMapIntensity: 1.85,
+      reflectivity: 0.9,
+      envMapIntensity: 0.95,
       transparent: true,
       opacity: 0.62,
       depthWrite: false,
@@ -331,7 +334,7 @@ export function createMaterialLibrary(
       metalness: 0.08,
       clearcoat: isSoftwareGl ? 0.35 : 0.9,
       clearcoatRoughness: 0.05,
-      envMapIntensity: 1.5,
+      envMapIntensity: 0.85,
       transparent: true,
       opacity: 0.36,
       depthWrite: false,
@@ -691,13 +694,19 @@ export function createMaterialLibrary(
         t.needsUpdate = true;
       });
     },
-    setQuality(nextQuality: QualityPreset, level: number) {
+    setQuality(nextQuality: QualityPreset, level: number, isIndoors?: boolean) {
       textures.setAnisotropy(level);
-      externalPbr.setQuality(nextQuality, level);
+      externalPbr.setQuality(nextQuality, level, isIndoors);
       dynamicTextures.forEach((t) => {
         t.anisotropy = level;
         t.needsUpdate = true;
       });
+    },
+    setLocationHint(isIndoors: boolean) {
+      externalPbr.setLocationHint(isIndoors);
+    },
+    tickTextureUploads(renderer: THREE.WebGLRenderer, maxPerFrame = 2) {
+      externalPbr.tickUploads(renderer, maxPerFrame);
     },
     dispose() {
       externalPbr.dispose();

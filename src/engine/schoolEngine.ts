@@ -8,7 +8,7 @@ import { buildMainBuilding, buildRoomPlateAtlas, buildSideBlocks } from './inter
 import { buildExteriorDynamic, buildExteriorStatic, type AnimatedFlag } from './exteriorBuilder';
 import { createDevZoneGroup, formatDevInfo, resolveLocationName } from './devZones';
 import { FootstepSynth, type SurfaceType } from './footsteps';
-import { PostFx, type PostFxLevel, type PostFxTuning } from './postFx';
+import { DEFAULT_POSTFX_TUNING, PostFx, type PostFxLevel, type PostFxTuning } from './postFx';
 import { DRINK_DURATION, InteractableManager, PC_BOOT_DURATION } from './interactables';
 import { buildArchitecturalDetails, type ArchDetailsHandle } from '../world/archDetails';
 import type { PcStationSpec, WaterCoolerSpec } from './geometryBuilder';
@@ -29,7 +29,7 @@ interface QualitySettings {
   shadowMapSize: number;
   anisotropy: number;
   fogFar: number;
-  atriumLight: boolean;
+  interiorLightCount: number;
   /** Post-processing level (AO + bloom + colour grade); null = render directly */
   postFx: PostFxLevel | null;
 }
@@ -41,30 +41,43 @@ const QUALITY_CONFIG: Record<QualityPreset, QualitySettings> = {
     shadowMapSize: 512,
     anisotropy: 2,
     fogFar: 320,
-    atriumLight: false,
+    interiorLightCount: 0,
     postFx: null,
   },
   medium: {
-    pixelRatioMax: 1.5,
+    pixelRatioMax: 1.25,
     shadows: true,
     shadowMapSize: 1024,
     anisotropy: 4,
     fogFar: 440,
-    atriumLight: true,
+    interiorLightCount: 3,
     postFx: 'medium',
   },
   high: {
-    pixelRatioMax: 2.0,
+    pixelRatioMax: 1.75,
     shadows: true,
     shadowMapSize: 2048,
     anisotropy: 8,
     fogFar: 560,
-    atriumLight: true,
+    interiorLightCount: 7,
     postFx: 'high',
   },
 };
 
-const SETTINGS_KEY = 'kasbi3d_settings_v1';
+const CALIBRATED_POSTFX_TUNING: PostFxTuning = {
+  ...DEFAULT_POSTFX_TUNING,
+  bloom: 0.07,
+  bloomThreshold: 1.35,
+  bloomRadius: 0.24,
+  saturation: 0.93,
+  contrast: 1.04,
+  vignette: 0.28,
+  grain: 0.016,
+  highlightTint: [0.014, 0.008, -0.008],
+};
+
+// Version bumped from v1 -> v2 so previously auto-saved 'high' defaults reset once to 'low'.
+const SETTINGS_KEY = 'kasbi3d_settings_v2';
 
 function detectSoftwareWebGL(): boolean {
   try {
@@ -80,13 +93,8 @@ function detectSoftwareWebGL(): boolean {
   }
 }
 
-function detectInitialQuality(isSoftwareGl: boolean): QualityPreset {
-  if (isSoftwareGl) return 'low';
-  const coarsePointer = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
-  const smallViewport = typeof window !== 'undefined' && window.innerWidth < 820;
-  if (coarsePointer && smallViewport) return 'low';
-  if (coarsePointer || smallViewport) return 'medium';
-  return 'high';
+function detectInitialQuality(): QualityPreset {
+  return 'low';
 }
 
 function loadSavedSettings(defaultQuality: QualityPreset): UserSettings {
@@ -151,11 +159,12 @@ export class SchoolEngine {
   private fog!: THREE.Fog;
   private skyMesh!: THREE.Mesh;
   private envRenderTarget: THREE.WebGLRenderTarget | null = null;
+  private envIsRoom = false;
   private hdrTexture: THREE.DataTexture | null = null;
   private hdrLoadedUrl: string | null = null;
   private hdrRequestId = 0;
   private postFx: PostFx | null = null;
-  private postFxTuning: PostFxTuning | null = null;
+  private postFxTuning: PostFxTuning = { ...CALIBRATED_POSTFX_TUNING };
   private matLib!: MaterialLibrary;
   private archDetails: ArchDetailsHandle | null = null;
   private devZoneHandle!: { group: THREE.Group; dispose: () => void };
@@ -247,6 +256,9 @@ export class SchoolEngine {
   private elapsed = 0;
   private hudTimer = 0;
   private contextLost = false;
+  private fpsGuardActive = false;
+  private fpsGuardElapsed = 0;
+  private fpsGuardFrames = 0;
 
   // Constants
   private readonly PLAYER_R = 0.32;
@@ -258,7 +270,7 @@ export class SchoolEngine {
     this.container = container;
     this.callbacks = callbacks;
     this.isSoftwareGl = detectSoftwareWebGL();
-    this.settings = loadSavedSettings(detectInitialQuality(this.isSoftwareGl));
+    this.settings = loadSavedSettings(detectInitialQuality());
     this.rendererLabel = 'WebGL2 PBR';
     this.footsteps = new FootstepSynth();
     this.footsteps.setEnabled(this.settings.sound);
@@ -288,7 +300,7 @@ export class SchoolEngine {
     });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.94;
+    this.renderer.toneMappingExposure = 0.92;
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && q.shadows;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -316,23 +328,17 @@ export class SchoolEngine {
     this.fog = new THREE.Fog(0xd4e3f0, 140, q.fogFar);
     this.scene.fog = this.fog;
 
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const roomEnv = new RoomEnvironment();
-    this.envRenderTarget = pmrem.fromScene(roomEnv, 0.04);
-    this.scene.environment = this.envRenderTarget.texture;
-    this.scene.environmentIntensity = 0.78;
-    roomEnv.dispose();
-    pmrem.dispose();
+    this.installRoomEnvironment();
 
-    const hemi = new THREE.HemisphereLight(0xc9e0ff, 0x877f6b, 0.54);
+    const hemi = new THREE.HemisphereLight(0xc9e0ff, 0x877f6b, 0.4);
     hemi.position.set(0, 60, 0);
     this.scene.add(hemi);
 
-    const amb = new THREE.AmbientLight(0xffffff, 0.14);
+    const amb = new THREE.AmbientLight(0xffffff, 0.09);
     this.scene.add(amb);
 
     // Sun direction aligned directly with Poly Haven kloofendal_43d_clear_puresky HDRI sun peak (elev ~50 deg, az ~30 deg)
-    this.sunLight = new THREE.DirectionalLight(0xfff1d6, 2.05);
+    this.sunLight = new THREE.DirectionalLight(0xfff3de, 1.45);
     this.sunLight.position.set(70, 96, 41);
     this.sunLight.castShadow = !this.isSoftwareGl && q.shadows;
     this.sunLight.shadow.mapSize.set(q.shadowMapSize, q.shadowMapSize);
@@ -347,24 +353,24 @@ export class SchoolEngine {
     this.sunLight.shadow.radius = 2.5;
     this.scene.add(this.sunLight);
 
-    const fillLight = new THREE.DirectionalLight(0xcfe2ff, 0.34);
+    const fillLight = new THREE.DirectionalLight(0xcfe2ff, 0.22);
     fillLight.position.set(-55, 45, -60);
     this.scene.add(fillLight);
 
-    // Warm-white interior ceiling bounce lights (active on Medium/High; off on Low for mobile FPS)
+    // Warm-white interior ceiling bounce lights (Low: 0, Medium: 3, High: 7)
     const lightSpecs: Array<[number, number, number, number, number]> = [
-      [0, 6.8, 4.5, 4.6, 24],
-      [-18, 3.7, 0, 2.5, 22],
-      [18, 3.7, 0, 2.5, 22],
-      [-18, 7.2, 0, 2.3, 22],
-      [18, 7.2, 0, 2.3, 22],
-      [-18, 10.7, 0, 2.1, 22],
-      [18, 10.7, 0, 2.1, 22],
+      [0, 6.8, 4.5, 3.4, 24],
+      [-18, 3.7, 0, 2.0, 22],
+      [18, 3.7, 0, 2.0, 22],
+      [-18, 7.2, 0, 1.9, 22],
+      [18, 7.2, 0, 1.9, 22],
+      [-18, 10.7, 0, 1.8, 22],
+      [18, 10.7, 0, 1.8, 22],
     ];
-    this.interiorLights = lightSpecs.map(([lx, ly, lz, intensity, dist]) => {
+    this.interiorLights = lightSpecs.map(([lx, ly, lz, intensity, dist], idx) => {
       const pl = new THREE.PointLight(0xfff1d8, intensity, dist, 1.5);
       pl.position.set(lx, ly, lz);
-      pl.visible = q.atriumLight;
+      pl.visible = idx < q.interiorLightCount;
       this.scene.add(pl);
       return pl;
     });
@@ -413,16 +419,65 @@ export class SchoolEngine {
 
     const startSpot = SPOTS.find((s) => s.id === 'facade') ?? SPOTS[0];
     this.applySpot(startSpot);
+    this.matLib.setLocationHint(this.isPlayerIndoors());
 
     this.loadSkyHdri(this.settings.quality);
     this.rebuildPostFx();
+    this.startFpsGuard(this.settings.quality);
+  }
+
+  private installRoomEnvironment(): void {
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const roomEnv = new RoomEnvironment();
+    const nextEnvRT = pmrem.fromScene(roomEnv, 0.04);
+    roomEnv.dispose();
+    pmrem.dispose();
+
+    const prevEnvRT = this.envRenderTarget;
+    this.envRenderTarget = nextEnvRT;
+    this.envIsRoom = true;
+    this.scene.environment = nextEnvRT.texture;
+    this.scene.environmentIntensity = 0.48;
+    prevEnvRT?.dispose();
+  }
+
+  private isPlayerIndoors(): boolean {
+    return this.pos.y >= 0.5 && Math.abs(this.pos.x) < 68 && this.pos.z > -38 && this.pos.z < 9;
+  }
+
+  private startFpsGuard(preset: QualityPreset): void {
+    if (this.isSoftwareGl || preset === 'low') {
+      this.fpsGuardActive = false;
+      this.fpsGuardElapsed = 0;
+      this.fpsGuardFrames = 0;
+      return;
+    }
+    this.fpsGuardActive = true;
+    this.fpsGuardElapsed = 0;
+    this.fpsGuardFrames = 0;
   }
 
   /**
-   * Loads the CC0 Poly Haven daylight pure-sky HDRI for scene.environment & scene.background.
-   * Falls back cleanly to RoomEnvironment + procedural skyMesh if loading fails.
+   * Loads the CC0 Poly Haven daylight pure-sky HDRI on Medium (1k) and High (2k).
+   * On Low, loads 0 external HDRI files and restores procedural skyMesh + RoomEnvironment.
    */
   private loadSkyHdri(quality: QualityPreset): void {
+    if (quality === 'low') {
+      this.hdrRequestId++;
+      if (this.hdrTexture) {
+        this.hdrTexture.dispose();
+        this.hdrTexture = null;
+      }
+      this.hdrLoadedUrl = null;
+      if (!this.envIsRoom) {
+        this.installRoomEnvironment();
+      }
+      this.scene.background = new THREE.Color(0xc8dcf0);
+      this.scene.backgroundIntensity = 1.0;
+      this.skyMesh.visible = true;
+      return;
+    }
+
     const url = quality === 'high' ? '/hdr/sky_2k.hdr' : '/hdr/sky_1k.hdr';
     if (this.hdrLoadedUrl === url) return;
     const reqId = ++this.hdrRequestId;
@@ -444,13 +499,14 @@ export class SchoolEngine {
         const prevHdr = this.hdrTexture;
 
         this.envRenderTarget = nextEnvRT;
+        this.envIsRoom = false;
         this.hdrTexture = tex;
         this.hdrLoadedUrl = url;
 
         this.scene.environment = nextEnvRT.texture;
-        this.scene.environmentIntensity = 0.78;
+        this.scene.environmentIntensity = 0.48;
         this.scene.background = tex;
-        this.scene.backgroundIntensity = 0.92;
+        this.scene.backgroundIntensity = 0.86;
         this.skyMesh.visible = false;
 
         prevEnvRT?.dispose();
@@ -461,6 +517,18 @@ export class SchoolEngine {
         // Fallback: keep procedural skyMesh + RoomEnvironment active
       },
     );
+  }
+
+  /** Runs GTAO at half drawing-buffer resolution on Medium without modifying postFx.ts. */
+  private applyMediumHalfResGtao(level: PostFxLevel | null, width: number, height: number): void {
+    if (level !== 'medium' || !this.postFx) return;
+    const gtao = (this.postFx as unknown as { gtao?: { setSize?: (w: number, h: number) => void } }).gtao;
+    if (gtao && typeof gtao.setSize === 'function') {
+      const pr = this.renderer.getPixelRatio();
+      const halfW = Math.max(1, Math.floor(width * pr * 0.5));
+      const halfH = Math.max(1, Math.floor(height * pr * 0.5));
+      gtao.setSize(halfW, halfH);
+    }
   }
 
   /** (Re)creates the post-processing chain for the current quality preset. */
@@ -475,7 +543,8 @@ export class SchoolEngine {
     try {
       const width = Math.max(1, this.container.clientWidth || window.innerWidth);
       const height = Math.max(1, this.container.clientHeight || window.innerHeight);
-      this.postFx = new PostFx(this.renderer, this.scene, this.camera, level, width, height, this.postFxTuning ?? undefined);
+      this.postFx = new PostFx(this.renderer, this.scene, this.camera, level, width, height, this.postFxTuning);
+      this.applyMediumHalfResGtao(level, width, height);
     } catch (err) {
       console.warn('PostFx disabled:', err);
       this.postFx = null;
@@ -628,7 +697,10 @@ export class SchoolEngine {
     const shadowsOn = !this.isSoftwareGl && q.shadows;
     this.renderer.shadowMap.enabled = shadowsOn;
     this.sunLight.castShadow = shadowsOn;
-    if (shadowsOn && this.sunLight.shadow.mapSize.width !== q.shadowMapSize) {
+    if (!shadowsOn && this.sunLight.shadow.map) {
+      this.sunLight.shadow.map.dispose();
+      this.sunLight.shadow.map = null;
+    } else if (shadowsOn && this.sunLight.shadow.mapSize.width !== q.shadowMapSize) {
       this.sunLight.shadow.mapSize.set(q.shadowMapSize, q.shadowMapSize);
       this.sunLight.shadow.map?.dispose();
       this.sunLight.shadow.map = null;
@@ -636,14 +708,15 @@ export class SchoolEngine {
     this.renderer.shadowMap.needsUpdate = true;
 
     const maxAniso = Math.min(this.renderer.capabilities.getMaxAnisotropy(), q.anisotropy);
-    this.matLib.setQuality(preset, maxAniso);
+    this.matLib.setQuality(preset, maxAniso, this.isPlayerIndoors());
     this.archDetails?.setQuality(preset);
     this.loadSkyHdri(preset);
     this.fog.far = q.fogFar;
-    this.interiorLights.forEach((pl) => {
-      pl.visible = q.atriumLight;
+    this.interiorLights.forEach((pl, idx) => {
+      pl.visible = idx < q.interiorLightCount;
     });
     this.rebuildPostFx();
+    this.startFpsGuard(preset);
   }
 
   public goToElevatorFloor(floorNum: number): void {
@@ -940,6 +1013,7 @@ export class SchoolEngine {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPR));
     this.renderer.setSize(width, height);
     this.postFx?.setSize(width, height);
+    this.applyMediumHalfResGtao(q.postFx, width, height);
     if (this.pcFocus && this.pcFocus.phase === 'active') {
       this.pcFocus.targetPos = this.computePcCameraTarget(this.pcFocus.pc);
       this.camera.position.copy(this.pcFocus.targetPos);
@@ -1117,6 +1191,8 @@ export class SchoolEngine {
   private onContextRestored = (): void => {
     this.contextLost = false;
     this.lastTime = performance.now();
+    this.renderer.shadowMap.needsUpdate = true;
+    this.rebuildPostFx();
   };
 
   // --- Frame Update & Realistic Walking Physics ---
@@ -1450,7 +1526,8 @@ export class SchoolEngine {
     if (this.disposed) return;
 
     const now = performance.now();
-    const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTime) / 1000));
+    const rawDt = Math.max(0.001, (now - this.lastTime) / 1000);
+    const dt = Math.min(0.05, rawDt);
     this.lastTime = now;
     this.elapsed += dt;
 
@@ -1463,6 +1540,9 @@ export class SchoolEngine {
     }
 
     if (!this.contextLost) {
+      // Stagger GPU texture uploads (max 2 textures/frame) so weak GPUs never stutter
+      this.matLib.tickTextureUploads(this.renderer, 2);
+
       this.updatePlayer(dt);
       if (this.interactables) {
         const busy = Boolean(this.drinkFocus || this.pcFocus);
@@ -1473,11 +1553,28 @@ export class SchoolEngine {
       }
       if (this.postFx) this.postFx.render(dt);
       else this.renderer.render(this.scene, this.camera);
+
+      // 5-second FPS guard: auto-drop quality by 1 tier if average FPS stays below 25
+      if (this.fpsGuardActive && !document.hidden && rawDt < 0.5) {
+        this.fpsGuardElapsed += rawDt;
+        this.fpsGuardFrames += 1;
+        if (this.fpsGuardElapsed >= 5.0) {
+          const avgFps = this.fpsGuardFrames / this.fpsGuardElapsed;
+          this.fpsGuardActive = false;
+          if (avgFps < 25 && this.settings.quality !== 'low') {
+            const nextQuality: QualityPreset = this.settings.quality === 'high' ? 'medium' : 'low';
+            this.updateSettings({ quality: nextQuality });
+            const label = nextQuality === 'medium' ? "O'rta" : 'Past';
+            this.showToast(`FPS past (${Math.round(avgFps)}), sifat ${label} ga tushirildi`);
+          }
+        }
+      }
     }
 
     this.hudTimer += dt;
     if (this.hudTimer >= 0.14) {
       this.hudTimer = 0;
+      this.matLib.setLocationHint(this.isPlayerIndoors());
       this.emitHud();
     }
 
