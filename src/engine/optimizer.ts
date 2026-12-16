@@ -42,12 +42,17 @@ interface StaticChunkRecord {
 
 const ATRIUM_CROSS_FLOOR_MATS = new Set([
   'corWall',
+  'intWall',
   'corTile',
+  'floorRoom',
+  'canteenFloor',
+  'restroomTile',
   'ceiling',
   'rail',
   'glassBalustrade',
   'stairStep',
   'stairRiser',
+  'stairTread',
   'colWhite',
   'white',
   'metal',
@@ -61,6 +66,15 @@ const ATRIUM_CROSS_FLOOR_MATS = new Set([
   'gymWall',
   'court',
   'hoopBoard',
+  'rubberMat',
+  'ringCanvas',
+  'pingPongBlue',
+  'chessBoard',
+  'mirror',
+  'desk',
+  'chairB',
+  'noticeBoard',
+  'evacPlan',
   'facadeWhite',
   'facadeOrange',
   'facadeGrey',
@@ -136,10 +150,12 @@ export class SceneOptimizer {
       const wing = meta.wing ?? 'M';
       // Only architecture/atrium/stair/gym materials are visible across floors; classroom interiors stay floor-bound
       const canSpanFloors = ATRIUM_CROSS_FLOOR_MATS.has(meta.matKey);
-      const overlapsAtrium = b.max.x >= -11.5 && b.min.x <= 11.5 && b.max.z >= -6.5 && b.min.z <= 9.5;
+      const overlapsAtrium = b.max.x >= -12.0 && b.min.x <= 12.0 && b.max.z >= -8.0 && b.min.z <= 9.5;
       const overlapsStairs =
-        (b.max.x >= -28.5 && b.min.x <= -21.5) ||
-        (b.max.x >= 21.5 && b.min.x <= 28.5) ||
+        (b.max.x >= -33.5 && b.min.x <= -26.5) ||
+        (b.max.x >= 26.5 && b.min.x <= 33.5) ||
+        (b.max.x >= 1.0 && b.min.x <= 7.5 && b.min.z <= 0) ||
+        (b.min.x <= -39.5 && b.max.x >= -47.5 && b.min.z <= -29.5) ||
         wing === 'R';
       this.staticChunks.push({
         mesh,
@@ -284,8 +300,10 @@ export class SceneOptimizer {
 
     const indoors = !fly && py >= 0.5 && Math.abs(px) < 68 && pz > -38 && pz < 10;
     const curFloor = clamp(Math.round((py - 0.75) / 3.5) + 1, 1, 3);
-    const inLeftWing = px < -22;
-    const inRightWing = px > 24;
+    const inLeftWing = px < -33.2;
+    const inRightWing = px > 33.2;
+    const nearLeftWing = px < -25;
+    const nearRightWing = px > 25;
     const farOutdoors = pz > 22 || pz < -40 || px > 70 || px < -70;
     const veryFarOutdoors = pz > 42 || pz < -48 || Math.abs(px) > 74;
     const outdoorsFromMain = pz > 17 || pz < -33 || Math.abs(px) > 42;
@@ -316,8 +334,13 @@ export class SceneOptimizer {
         }
       }
     }
-    const nearAtrium = Math.abs(px) < 13.5 && pz > -6.5 && pz < 12.5;
-    const nearStairs = (px >= -28.5 && px <= -21.5) || (px >= 21.5 && px <= 28.5);
+    const nearAtrium = Math.abs(px) < 16.5 && pz > -9.0 && pz < 12.5;
+    const nearLeftStairs = px >= -48.5 && px <= -39.5 && pz < -28.0;
+    const nearStairs =
+      (px >= -33.5 && px <= -25.0) ||
+      (px >= 25.0 && px <= 33.5) ||
+      (px >= 0.5 && px <= 8.0 && pz < 1.5) ||
+      nearLeftStairs;
 
     // 1. Static chunked building geometry: strict view-cone + vertical floor-band + wing occlusion culling
     for (let i = 0; i < this.staticChunks.length; i++) {
@@ -330,33 +353,50 @@ export class SceneOptimizer {
       // Vertical floor, off-wing interior & far-outdoor occlusion
       if (!fly) {
         if (indoors) {
-          if (ch.floorBand === 4 && curFloor <= 2) {
+          // Never hide Right Wing (Sport zali) roof/walls, nor Left Wing 2F roof above Faollar zali
+          if (ch.floorBand === 4 && curFloor <= 2 && ch.wing !== 'R' && !(inLeftWing && curFloor >= 2 && ch.wing === 'L')) {
             ch.mesh.visible = false;
             culled++;
             continue;
           }
-          // Wing isolation for enclosed interior chunks (left wing C and right wing D)
-          if (ch.interiorOnly && ch.wing === 'L' && !inLeftWing) {
+          // Wing isolation: hide enclosed side-wing interiors, and inside main-building rooms/deep corridor hide off-wing shells too
+          if (ch.wing === 'L' && !inLeftWing && (ch.interiorOnly || playerRoom !== null || px > -22)) {
             ch.mesh.visible = false;
             culled++;
             continue;
           }
-          if (ch.interiorOnly && ch.wing === 'R' && !inRightWing) {
+          if (ch.wing === 'R' && !inRightWing && (ch.interiorOnly || playerRoom !== null || px < 22)) {
             ch.mesh.visible = false;
             culled++;
             continue;
           }
-          // Floor-band culling: hide other floors unless player is actually in atrium/stairs/gym viewing open shaft
+          // Floor-band culling:
+          // - Inside a closed main-building room (playerRoom !== null), ceilings/walls hide other floors completely
+          // - In corridors/stairs/atrium (!playerRoom), keep !interiorOnly shell solid and keep open-shaft/atrium cross-floor meshes
           if (ch.floorBand >= 1 && ch.floorBand <= 3 && ch.floorBand !== curFloor) {
-            const canSeeAcrossFloors =
-              !playerRoom && ch.overlapsOpenShaft && (nearAtrium || nearStairs || (inRightWing && ch.wing === 'R'));
-            if (!canSeeAcrossFloors) {
+            const closedMainRoom = playerRoom !== null && !inRightWing && !inLeftWing;
+            if (closedMainRoom) {
               ch.mesh.visible = false;
               culled++;
               continue;
             }
+            if (ch.interiorOnly) {
+              const keepRightWing = inRightWing && ch.wing === 'R'; // 8.6m double-height Sports Hall
+              const keepLeftUpper = inLeftWing && ch.wing === 'L' && curFloor >= 2 && (ch.floorBand === 2 || ch.floorBand === 3); // 8.4m Faollar zali
+              const keepLeftStairs = nearLeftStairs && ch.wing === 'L';
+              const canSeeAcrossFloors =
+                keepRightWing ||
+                keepLeftUpper ||
+                keepLeftStairs ||
+                (!playerRoom && ch.overlapsOpenShaft && (nearAtrium || nearStairs));
+              if (!canSeeAcrossFloors) {
+                ch.mesh.visible = false;
+                culled++;
+                continue;
+              }
+            }
           }
-        } else if (ch.interiorOnly && (veryFarOutdoors || (quality === 'low' && farOutdoors))) {
+        } else if (ch.interiorOnly && (veryFarOutdoors || (quality === 'low' && (pz > 38 || pz < -44 || Math.abs(px) > 74)))) {
           ch.mesh.visible = false;
           culled++;
           continue;
@@ -392,9 +432,9 @@ export class SceneOptimizer {
     };
 
     // Wing-isolated heavy modules (Library, Assembly Hall, Basketball Court)
-    setVis(targets.library, fly || inLeftWing, true);
-    setVis(targets.assemblyHall, fly || inLeftWing, true);
-    setVis(targets.basketball, fly || inRightWing, true);
+    setVis(targets.library, fly || nearLeftWing, true);
+    setVis(targets.assemblyHall, fly || nearLeftWing, true);
+    setVis(targets.basketball, fly || nearRightWing, true);
 
     // Interior-only modules behind opaque walls (restrooms, PC labs, corridor lockers, elevator)
     setVis(targets.restrooms, fly || !farOutdoors, true);
@@ -432,7 +472,7 @@ export class SceneOptimizer {
     if (this.roomChunks.length > 0) {
       this.tmpPlayerVec.set(px, py + 1.5, pz);
       const playerRoomSuffix = playerRoom ? `room-${playerRoom.id}` : '';
-      const CORRIDOR_ROOM_DIST_SQ = 7.5 * 7.5;
+      const CORRIDOR_ROOM_DIST_SQ = quality === 'low' ? 4.5 * 4.5 : 7.5 * 7.5;
 
       for (let i = 0; i < this.roomChunks.length; i++) {
         const chunk = this.roomChunks[i];
@@ -445,30 +485,44 @@ export class SceneOptimizer {
         }
 
         if (!fly && indoors) {
-          // Floor-band culling (open atrium / stairwells stay visible across floors)
+          // Floor-band culling (open atrium / stairwells stay visible across floors when in corridor/atrium)
           if (chunk.floorBand >= 1 && chunk.floorBand <= 3 && chunk.floorBand !== curFloor && !chunk.isOpenArea) {
+            chunk.group.visible = false;
+            culled++;
+            continue;
+          }
+          // Wing & behind-building outdoor restroom isolation
+          if (chunk.floorBand === 0) {
+            chunk.group.visible = false;
+            culled++;
+            continue;
+          }
+          if (chunk.id.includes('leftwing') && !inLeftWing) {
+            chunk.group.visible = false;
+            culled++;
+            continue;
+          }
+          if (chunk.id.includes('rightwing') && !inRightWing) {
             chunk.group.visible = false;
             culled++;
             continue;
           }
 
           // Closed-room wall occlusion: opaque classroom/lab/restroom walls hide furniture in other closed rooms
-          if (!chunk.isOpenArea && chunk.id.includes('room-')) {
+          if (playerRoom) {
             const isOwnRoom = playerRoomSuffix !== '' && chunk.id.endsWith(playerRoomSuffix);
             if (!isOwnRoom) {
-              if (playerRoom) {
-                // Inside an enclosed room: solid walls separate all other closed rooms
-                chunk.group.visible = false;
-                culled++;
-                continue;
-              }
-              chunk.box.clampPoint(this.tmpPlayerVec, this.tmpVec);
-              const dSq = this.tmpVec.distanceToSquared(this.tmpPlayerVec);
-              if (dSq > CORRIDOR_ROOM_DIST_SQ) {
-                chunk.group.visible = false;
-                culled++;
-                continue;
-              }
+              chunk.group.visible = false;
+              culled++;
+              continue;
+            }
+          } else if (!chunk.isOpenArea && chunk.id.includes('room-')) {
+            chunk.box.clampPoint(this.tmpPlayerVec, this.tmpVec);
+            const dSq = this.tmpVec.distanceToSquared(this.tmpPlayerVec);
+            if (dSq > CORRIDOR_ROOM_DIST_SQ) {
+              chunk.group.visible = false;
+              culled++;
+              continue;
             }
           }
         }

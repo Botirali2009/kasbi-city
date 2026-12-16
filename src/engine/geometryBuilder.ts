@@ -366,32 +366,8 @@ export class GeometryBuilder {
       if (cy < 4.2) floorBand = 1;
       else if (cy < 7.7) floorBand = 2;
       else if (cy < 11.4) floorBand = 3;
-      if (floorBand === 4) {
-        return `${m}|R|4`;
-      }
-      // Keep structural architecture & major room surfaces split by L/M/R wing;
-      // merge sparse/specialty accent, chart & prop materials per floor so total chunks stay ~250-300.
-      const wingSplit =
-        m === 'wall' ||
-        m === 'corWall' ||
-        m === 'intWall' ||
-        m === 'ceiling' ||
-        m === 'corTile' ||
-        m === 'floorRoom' ||
-        m === 'facadeWhite' ||
-        m === 'facadeOrange' ||
-        m === 'facadeGrey' ||
-        m === 'facadeDark' ||
-        m === 'frame' ||
-        m === 'glass' ||
-        m === 'blueGlass' ||
-        m === 'rail' ||
-        m === 'metal' ||
-        m === 'lamp' ||
-        m === 'lampWarm' ||
-        m === 'white' ||
-        m === 'colWhite';
-      const wing = wingSplit ? (cx < -35 ? 'L' : cx > 35 ? 'R' : 'M') : 'A';
+
+      const wing = cx < -35 ? 'L' : cx > 35 ? 'R' : 'M';
       return `${m}|${wing}|${floorBand}`;
     }
 

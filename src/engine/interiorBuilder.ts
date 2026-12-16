@@ -2088,9 +2088,15 @@ export function buildSideBlocks(gb: GeometryBuilder): void {
 
   // North-South elongated Right Block (x: 40..66, z: -32..9) — offset facade trim 0.008m proud (ZERO Z-fighting!)
   gb.box(39.95, 0, -32.05, 66.05, L1 - 0.04, 9.05, { d: 'plinth', py: null });
-  gb.box(40, 0.75, 9.008, 66, 2.25, 9.042, 'facadeGrey');
+  // South wall cladding: skirt below sills (y=1.65), plus pillars between the two lower room windows (41.6..44.2 & 47.4..50.0)
+  gb.box(40, 0.75, 9.008, 66, 1.63, 9.042, 'facadeGrey');
+  gb.box(40, 1.63, 9.008, 41.56, 2.25, 9.042, 'facadeGrey');
+  gb.box(44.24, 1.63, 9.008, 47.36, 2.25, 9.042, 'facadeGrey');
+  gb.box(50.04, 1.63, 9.008, 66, 2.25, 9.042, 'facadeGrey');
   gb.box(66.008, 0.75, -32, 66.042, 2.25, 9, 'facadeGrey');
-  gb.box(40, 0.75, -32.042, 66, 2.25, -32.008, 'facadeGrey');
+  // North wall cladding split cleanly around the rear gym exit door (x=52.0..54.0)
+  gb.box(40, 0.75, -32.042, 51.96, 2.25, -32.008, 'facadeGrey');
+  gb.box(54.04, 0.75, -32.042, 66, 2.25, -32.008, 'facadeGrey');
   gb.box(39.7, 8.6, -32.3, 66.3, 9.0, 9.3, { d: 'white', ny: 'ceiling' });
   gb.hip(39.4, -32.6, 66.6, 9.6, 9.0, 3.0, 'roof');
   buildGym(gb);
