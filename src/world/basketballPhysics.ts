@@ -50,6 +50,8 @@ export interface BasketballCourtHandle {
   isHolding: () => boolean;
   /** Returns true when player can pick up the loose basketball. */
   canPickupBall: () => boolean;
+  /** Returns live world-space ball mesh position for InteractionRegistry. */
+  getBallPosition: () => THREE.Vector3;
   /** Returns lightweight HUD snapshot for score badge, power ring, and touch controls. */
   getHudState: () => BasketballHudState;
   setQuality: (quality: QualityPreset) => void;
@@ -812,6 +814,7 @@ export function buildBasketballPhysics(
     dribble,
     isHolding: () => holding,
     canPickupBall: () => canPickup,
+    getBallPosition: () => ballMesh.position,
     getHudState: () => ({
       nearCourt,
       canPickup,

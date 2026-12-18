@@ -29,6 +29,9 @@ export function classifyRoomBucket(
   y: number,
   z: number,
 ): RoomBucketInfo {
+  if (y < 3.8 && x >= -22.2 && x <= -1.8 && z >= -57.2 && z <= -46.8) {
+    return { id: x < -12 ? 'rear-boys' : 'rear-girls', floorBand: 0, isOpenArea: true };
+  }
   if (y < 0.45) {
     return { id: 'outdoor', floorBand: 0, isOpenArea: true };
   }

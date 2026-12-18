@@ -11,11 +11,22 @@ import type {
   WaterCoolerSpec,
 } from './geometryBuilder';
 import type { AssemblyHallHandle } from '../world/assemblyHall';
-import type { InteractionPrompt, MonitorScreenRect } from '../types/scene';
+import type { BasketballCourtHandle } from '../world/basketballPhysics';
+import type { MonitorScreenRect, PlayerGender } from '../types/scene';
+import {
+  resolveArchitecturalZone,
+  resolveSpatialBucketId,
+  resolveWallMountBuckets,
+  type ArchitecturalZone,
+  type Interactable,
+  type InteractionRegistry,
+} from './interaction';
 
 interface DynamicDoor {
   spec: InteractiveDoorSpec;
   pivot: THREE.Group;
+  handlePivot: THREE.Group | null;
+  handleTilt: number;
   centerX: number;
   centerY: number;
   centerZ: number;
@@ -27,6 +38,7 @@ interface DynamicDoor {
   manualCooldown: number;
   progress: number;
   label: string;
+  item: Interactable | null;
 }
 
 interface InteractiveSmartBoard {
@@ -51,14 +63,15 @@ interface PoweredMonitor {
   bootTime: number;
 }
 
-export type TriggerResult =
-  | { kind: 'door'; opening: boolean; label: string }
-  | { kind: 'cooler'; cooler: WaterCoolerSpec; mode: 'cold' | 'hot'; spoutX: number; spoutZ: number }
-  | { kind: 'pc'; pc: PcStationSpec; alreadyOn: boolean }
-  | { kind: 'smartboard'; isOn: boolean; label: string }
-  | { kind: 'stageScreen'; isOn: boolean }
-  | { kind: 'stageLights'; isOn: boolean }
-  | null;
+export interface InteractableCallbacks {
+  onDoor: (opening: boolean, blockedToast?: string) => void;
+  onCooler: (cooler: WaterCoolerSpec, mode: 'cold' | 'hot', spoutX: number, spoutZ: number) => void;
+  onPc: (pc: PcStationSpec, alreadyOn: boolean) => void;
+  onSmartBoard: (isOn: boolean) => void;
+  onStageScreen: (isOn: boolean) => void;
+  onStageLights: (isOn: boolean) => void;
+  onBasketball: () => void;
+}
 
 const MAX_SWING_RAD = (96 * Math.PI) / 180;
 export const DRINK_DURATION = 3.45;
@@ -149,21 +162,14 @@ export class InteractableManager {
 
   // Physical 3D Powered PC Monitors
   private monitors = new Map<string, PoweredMonitor>();
+  private pcItems = new Map<string, Interactable>();
   private pcLight!: THREE.PointLight;
   private screenPlaneGeo!: THREE.PlaneGeometry;
   private ledGeo!: THREE.BoxGeometry;
 
   private assemblyHall: AssemblyHallHandle | null = null;
   private assemblySpec: AssemblyHallZoneSpec | null = null;
-
-  private activeTarget:
-    | { kind: 'door'; index: number; prompt: InteractionPrompt }
-    | { kind: 'cooler'; index: number; mode: 'cold' | 'hot'; spoutX: number; spoutZ: number; prompt: InteractionPrompt }
-    | { kind: 'pc'; index: number; prompt: InteractionPrompt }
-    | { kind: 'smartboard'; index: number; prompt: InteractionPrompt }
-    | { kind: 'stageScreen'; prompt: InteractionPrompt }
-    | { kind: 'stageLights'; prompt: InteractionPrompt }
-    | null = null;
+  private getPlayerGender: () => PlayerGender = () => 'boy';
 
   constructor(scene: THREE.Scene, gb: GeometryBuilder, mats: Record<string, THREE.Material>) {
     this.coolers = gb.coolers.slice();
@@ -181,6 +187,14 @@ export class InteractableManager {
 
   public attachAssemblyHall(hall: AssemblyHallHandle): void {
     this.assemblyHall = hall;
+  }
+
+  public setPlayerGenderGetter(getter: () => PlayerGender): void {
+    this.getPlayerGender = getter;
+  }
+
+  private isDoorGenderLocked(d: DynamicDoor): boolean {
+    return Boolean(d.spec.genderAccess && this.getPlayerGender() !== d.spec.genderAccess);
   }
 
   /**
@@ -481,7 +495,26 @@ export class InteractableManager {
       opacity: 0.56,
       depthWrite: false,
     });
-    this.disposables.push(closerMat, frostedMat);
+    // Sculpted shared curved stainless lever handle for wood classroom/office doors
+    const halfWoodD = 0.024;
+    const leverSpindle = new THREE.CylinderGeometry(0.0085, 0.0085, halfWoodD * 2 + 0.096, 10);
+    leverSpindle.rotateX(Math.PI * 0.5);
+    const frontCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, halfWoodD + 0.036),
+      new THREE.Vector3(-0.012, 0, halfWoodD + 0.048),
+      new THREE.Vector3(-0.115, 0, halfWoodD + 0.046),
+    ]);
+    const backCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0, -halfWoodD - 0.036),
+      new THREE.Vector3(-0.012, 0, -halfWoodD - 0.048),
+      new THREE.Vector3(-0.115, 0, -halfWoodD - 0.046),
+    ]);
+    const woodLeverGeo = mergeNormalizedGeos([
+      leverSpindle,
+      new THREE.TubeGeometry(frontCurve, 8, 0.0095, 8, false),
+      new THREE.TubeGeometry(backCurve, 8, 0.0095, 8, false),
+    ]);
+    this.disposables.push(closerMat, frostedMat, woodLeverGeo);
 
     const doorMatMap: Record<string, { mat: THREE.Material; cast: boolean }> = {
       doorWood: { mat: mats.doorWood, cast: true },
@@ -562,13 +595,11 @@ export class InteractableManager {
         // Narrow frosted vision glass
         push('frosted', gLo, gy0, -0.007, gHi, gy1, 0.007);
 
-        // Brushed stainless kickplate, lever handle & overhead closer
+        // Brushed stainless kickplate, backplate & overhead closer (lever animated separately!)
         push('closer', 0.02, 0.012, -halfD - 0.003, w - 0.02, 0.21, halfD + 0.003);
         const hx = w - 0.095;
         push('closer', hx - 0.022, 0.92, -halfD - 0.008, hx + 0.022, 1.06, halfD + 0.008);
-        push('closer', hx - 0.012, 0.995, -halfD - 0.052, hx + 0.012, 1.02, halfD + 0.052);
-        push('closer', hx - 0.118, 0.996, -halfD - 0.056, hx + 0.012, 1.018, -halfD - 0.036);
-        push('closer', hx - 0.118, 0.996, halfD + 0.036, hx + 0.012, 1.018, halfD + 0.056);
+        push('closer', hx - 0.014, 0.992, -halfD - 0.024, hx + 0.014, 1.022, halfD + 0.024);
 
         const cz0 = cSide > 0 ? halfD : -halfD - 0.044;
         const cz1 = cSide > 0 ? halfD + 0.044 : -halfD;
@@ -644,6 +675,16 @@ export class InteractableManager {
         leafGrp.add(m);
       }
 
+      let handlePivot: THREE.Group | null = null;
+      if (style === 'wood') {
+        handlePivot = new THREE.Group();
+        handlePivot.position.set(w - 0.095, 1.007, 0);
+        const leverMesh = new THREE.Mesh(woodLeverGeo, closerMat);
+        leverMesh.receiveShadow = true;
+        handlePivot.add(leverMesh);
+        leafGrp.add(handlePivot);
+      }
+
       pivot.add(leafGrp);
       this.root.add(pivot);
 
@@ -656,6 +697,8 @@ export class InteractableManager {
       this.doors.push({
         spec,
         pivot,
+        handlePivot,
+        handleTilt: 0,
         centerX,
         centerY: spec.y0 + H * 0.5,
         centerZ,
@@ -667,6 +710,7 @@ export class InteractableManager {
         manualCooldown: 0,
         progress: 0,
         label: spec.label ?? 'Eshik',
+        item: null,
       });
     });
   }
@@ -1287,6 +1331,11 @@ export class InteractableManager {
       mon.ledMat.color.setHex(0xd97706);
       this.drawMonitorCanvas(mon);
     }
+    const item = this.pcItems.get(pcId);
+    if (item) {
+      item.state = 'off';
+      item.action = 'Kompyuterni yoqish';
+    }
     this.pcLight.visible = false;
   }
 
@@ -1383,24 +1432,53 @@ export class InteractableManager {
     camera: THREE.PerspectiveCamera,
     busy: boolean,
   ): void {
-    // 1. Proximity auto-open & smooth ~0.4s animated swing for hinged doors
+    // 1. Proximity auto-open, sculpted lever tilt & smooth ~0.4s animated swing for hinged doors
     const speed = 1 - Math.exp(-9.5 * dt);
     for (let i = 0; i < this.doors.length; i++) {
       const d = this.doors[i];
       if (d.manualCooldown > 0) d.manualCooldown = Math.max(0, d.manualCooldown - dt);
+      const genderLocked = this.isDoorGenderLocked(d);
 
-      if (!fly && !busy && Math.abs(d.spec.y0 - py) < 1.35) {
-        const dist = Math.hypot(d.centerX - px, d.centerZ - pz);
-        const isEntrance = d.spec.style === 'entranceGlass';
-        const openRadius = isEntrance ? 2.25 : 1.32;
-        const closeRadius = isEntrance ? 3.15 : 2.35;
-
-        if (!d.open && d.manualCooldown <= 0 && dist < openRadius) {
-          d.open = true;
-          d.autoOpened = true;
-        } else if (d.open && d.autoOpened && dist > closeRadius) {
+      if (genderLocked) {
+        if (d.open) {
           d.open = false;
           d.autoOpened = false;
+        }
+        if (d.item && d.item.state !== 'locked') {
+          d.item.icon = 'lock';
+          d.item.state = 'locked';
+          d.item.action = "Kirib bo'lmaydi";
+        }
+      } else {
+        if (d.item && d.item.state === 'locked') {
+          d.item.icon = d.open ? 'door-open' : 'door-closed';
+          d.item.state = d.open ? 'open' : 'closed';
+          d.item.action = d.open ? 'Eshikni yopish' : 'Eshikni ochish';
+        }
+        if (!fly && !busy && Math.abs(d.spec.y0 - py) < 1.35) {
+          const dist = Math.hypot(d.centerX - px, d.centerZ - pz);
+          const isEntrance = d.spec.style === 'entranceGlass';
+          const openRadius = isEntrance ? 2.25 : 1.32;
+          const closeRadius = isEntrance ? 3.15 : 2.35;
+
+          if (!d.open && d.manualCooldown <= 0 && dist < openRadius) {
+            d.open = true;
+            d.autoOpened = true;
+            d.handleTilt = 1.0;
+            if (d.item) {
+              d.item.icon = 'door-open';
+              d.item.state = 'open';
+              d.item.action = 'Eshikni yopish';
+            }
+          } else if (d.open && d.autoOpened && dist > closeRadius) {
+            d.open = false;
+            d.autoOpened = false;
+            if (d.item) {
+              d.item.icon = 'door-closed';
+              d.item.state = 'closed';
+              d.item.action = 'Eshikni ochish';
+            }
+          }
         }
       }
 
@@ -1408,7 +1486,14 @@ export class InteractableManager {
       if (Math.abs(target - d.progress) > 0.001) {
         d.progress += (target - d.progress) * speed;
         if (Math.abs(target - d.progress) <= 0.002) d.progress = target;
-        d.pivot.rotation.y = d.openSign * d.progress * MAX_SWING_RAD;
+        const eased = d.progress * d.progress * (3 - 2 * d.progress);
+        d.pivot.rotation.y = d.openSign * eased * MAX_SWING_RAD;
+      }
+
+      if (d.handlePivot && d.handleTilt > 0) {
+        d.handleTilt = Math.max(0, d.handleTilt - dt * 3.0);
+        const press = d.handleTilt > 0.7 ? (1 - d.handleTilt) / 0.3 : d.handleTilt / 0.7;
+        d.handlePivot.rotation.z = press * 0.4;
       }
     }
 
@@ -1418,6 +1503,11 @@ export class InteractableManager {
         mon.bootTime += dt;
         if (mon.bootTime >= PC_BOOT_DURATION) {
           mon.state = 'on';
+          const item = this.pcItems.get(mon.spec.id);
+          if (item) {
+            item.state = 'on';
+            item.action = "Kompyuterga o'tirish";
+          }
         }
         this.drawMonitorCanvas(mon);
       }
@@ -1578,198 +1668,241 @@ export class InteractableManager {
       }
     }
 
-    // 4. Detect best nearby interactable in front of player (disabled while flying or busy)
-    if (fly || busy) {
-      this.activeTarget = null;
-      return;
-    }
-
-    const fwdX = -Math.sin(yaw);
-    const fwdZ = -Math.cos(yaw);
-    let bestScore = Infinity;
-    let nextTarget: typeof this.activeTarget = null;
-
-    // Check water coolers (detect whether player is aiming at Red HOT tap or Blue COLD tap!)
-    for (let i = 0; i < this.coolers.length; i++) {
-      const c = this.coolers[i];
-      if (Math.abs(c.y - py) > 1.4) continue;
-      const dx = c.x - px;
-      const dz = c.z - pz;
-      const dist = Math.hypot(dx, dz);
-      if (dist > 2.2) continue;
-      const dot = dist > 0.05 ? (dx * fwdX + dz * fwdZ) / dist : 1;
-      if (dot < 0.05) continue;
-      const score = dist - dot * 0.65;
-      if (score < bestScore) {
-        bestScore = score;
-        // Cold (blue) tap is at local +0.055 -> world (jugX + faceDirZ * 0.055)
-        // Hot (red) tap is at local -0.055 -> world (jugX - faceDirZ * 0.055)
-        const coldX = c.jugX + c.faceDirZ * 0.055;
-        const hotX = c.jugX - c.faceDirZ * 0.055;
-        const tapZ = c.spoutZ;
-        // Compare look alignment toward hot vs cold tap
-        const cdx = coldX - px;
-        const cdz = tapZ - pz;
-        const cLen = Math.hypot(cdx, cdz) || 1;
-        const cDot = (cdx * fwdX + cdz * fwdZ) / cLen;
-
-        const hdx = hotX - px;
-        const hdz = tapZ - pz;
-        const hLen = Math.hypot(hdx, hdz) || 1;
-        const hDot = (hdx * fwdX + hdz * fwdZ) / hLen;
-
-        const mode: 'cold' | 'hot' = hDot > cDot ? 'hot' : 'cold';
-        nextTarget = {
-          kind: 'cooler',
-          index: i,
-          mode,
-          spoutX: mode === 'hot' ? hotX : coldX,
-          spoutZ: tapZ,
-          prompt: {
-            kind: 'cooler',
-            action: mode === 'hot' ? 'Issiq suv quyib ichish' : 'Sovuq suv quyib ichish',
-            label: mode === 'hot' ? 'Suv kuleri · Issiq (qizil)' : 'Suv kuleri · Sovuq (ko\'k)',
-          },
-        };
-      }
-    }
-
-    // Check usable school PCs (look-weighted toward exact monitor screen center!)
-    for (let i = 0; i < this.pcs.length; i++) {
-      const pc = this.pcs[i];
-      if (Math.abs(pc.y - py) > 1.4) continue;
-      const dx = pc.screenX - px;
-      const dz = pc.screenZ - pz;
-      const dist = Math.hypot(dx, dz);
-      if (dist > 2.15) continue;
-      const dot = dist > 0.05 ? (dx * fwdX + dz * fwdZ) / dist : 1;
-      if (dot < 0.25) continue;
-      const score = dist - dot * 0.85;
-      if (score < bestScore) {
-        bestScore = score;
-        const mon = this.monitors.get(pc.id);
-        const isOn = mon?.state === 'on';
-        nextTarget = {
-          kind: 'pc',
-          index: i,
-          prompt: {
-            kind: 'pc',
-            action: isOn ? 'Kompyuterga o\'tirish' : 'Kompyuterni yoqish',
-            label: pc.label,
-          },
-        };
-      }
-    }
-
-    // Check interactive doors
-    for (let i = 0; i < this.doors.length; i++) {
-      const d = this.doors[i];
-      if (Math.abs(d.spec.y0 - py) > 1.4) continue;
-      const dx = d.centerX - px;
-      const dz = d.centerZ - pz;
-      const dist = Math.hypot(dx, dz);
-      if (dist > 2.45) continue;
-      const dot = dist > 0.05 ? (dx * fwdX + dz * fwdZ) / dist : 1;
-      if (dot < -0.15) continue;
-      const score = dist - dot * 0.5;
-      if (score < bestScore) {
-        bestScore = score;
-        nextTarget = {
-          kind: 'door',
-          index: i,
-          prompt: {
-            kind: 'door',
-            action: d.open ? 'Eshikni yopish' : 'Eshikni ochish',
-            label: d.label,
-          },
-        };
-      }
-    }
-
-    // Check interactive smartboards (toggle ON/OFF with E)
-    for (let i = 0; i < this.smartBoards.length; i++) {
-      const sb = this.smartBoards[i];
-      if (Math.abs(sb.spec.y - (py + 1.5)) > 1.8) continue;
-      const dx = sb.spec.x - px;
-      const dz = sb.spec.z - pz;
-      const dist = Math.hypot(dx, dz);
-      if (dist > 3.6) continue;
-      const dot = dist > 0.05 ? (dx * fwdX + dz * fwdZ) / dist : 1;
-      if (dot < 0.32) continue;
-      const score = dist - dot * 0.75;
-      if (score < bestScore) {
-        bestScore = score;
-        nextTarget = {
-          kind: 'smartboard',
-          index: i,
-          prompt: {
-            kind: 'smartboard',
-            action: sb.isOn ? "Doskani o'chirish" : 'Doskani yoqish',
-            label: sb.spec.label,
-          },
-        };
-      }
-    }
-
-    // Check Assembly Hall wall lighting panel (pult) & giant stage screen
-    if (this.assemblyHall && this.assemblySpec) {
-      const az = this.assemblySpec;
-      if (Math.abs(py - az.floorY) < 1.8) {
-        // 1) Wall-mounted stage lighting control panel
-        const pdx = az.panelX - px;
-        const pdz = az.panelZ - pz;
-        const pdist = Math.hypot(pdx, pdz);
-        if (pdist < 2.65) {
-          const pdot = pdist > 0.05 ? (pdx * fwdX + pdz * fwdZ) / pdist : 1;
-          if (pdot > 0.1) {
-            const score = pdist - pdot * 0.75;
-            if (score < bestScore) {
-              bestScore = score;
-              const lightsOn = this.assemblyHall.areStageLightsOn();
-              nextTarget = {
-                kind: 'stageLights',
-                prompt: {
-                  kind: 'stageLights',
-                  action: lightsOn ? "Sahna chiroqlarini o'chirish" : 'Sahna chiroqlarini yoqish',
-                  label: 'Sahna yoritish pulti',
-                },
-              };
-            }
-          }
-        }
-
-        // 2) Giant stage LED / projection screen (toggleable from stage or front auditorium area)
-        if (px > az.x0 && px < az.x1 && pz > az.z0 && pz < az.z1) {
-          const sdx = az.screenX - px;
-          const sdz = az.screenZ - pz;
-          const sdist = Math.hypot(sdx, sdz);
-          if (sdist < 7.6) {
-            const sdot = sdist > 0.05 ? (sdx * fwdX + sdz * fwdZ) / sdist : 1;
-            if (sdot > 0.42) {
-              const score = sdist * 0.45 - sdot * 0.75;
-              if (score < bestScore) {
-                bestScore = score;
-                const scrOn = this.assemblyHall.isScreenOn();
-                nextTarget = {
-                  kind: 'stageScreen',
-                  prompt: {
-                    kind: 'stageScreen',
-                    action: scrOn ? "Ekranni o'chirish" : 'Ekranni yoqish',
-                    label: 'Faollar zali ekrani',
-                  },
-                };
-              }
-            }
-          }
-        }
-      }
-    }
-
-    this.activeTarget = nextTarget;
+    void yaw;
   }
 
-  public getPrompt(): InteractionPrompt | null {
-    return this.activeTarget ? this.activeTarget.prompt : null;
+  public registerIntoRegistry(
+    registry: InteractionRegistry,
+    zones: ArchitecturalZone[],
+    basketball: BasketballCourtHandle | null,
+    callbacks: InteractableCallbacks,
+  ): void {
+    // 1. Interactive doors (spans both sides of doorway wall)
+    for (let i = 0; i < this.doors.length; i++) {
+      const d = this.doors[i];
+      const nx = d.spec.ax === 'z' ? 1 : 0;
+      const nz = d.spec.ax === 'x' ? 1 : 0;
+      const pos = new THREE.Vector3(d.centerX, d.spec.y0 + 1.08, d.centerZ);
+      const buckets = resolveWallMountBuckets(zones, pos.x, d.spec.y0 + 0.8, pos.z, nx, nz);
+      const genderLocked = this.isDoorGenderLocked(d);
+      const item: Interactable = {
+        id: `door-${i}`,
+        kind: 'door',
+        position: pos,
+        radius: 2.1,
+        icon: genderLocked ? 'lock' : d.open ? 'door-open' : 'door-closed',
+        state: genderLocked ? 'locked' : d.open ? 'open' : 'closed',
+        action: genderLocked ? "Kirib bo'lmaydi" : d.open ? 'Eshikni yopish' : 'Eshikni ochish',
+        label: d.label,
+        minDot: 0.66,
+        wallMountIgnoreRadius: 0.16,
+        canUse: () => true,
+        isDisabled: () => this.isDoorGenderLocked(d),
+        use: (ctx) => {
+          if (this.isDoorGenderLocked(d)) {
+            callbacks.onDoor(false, "Kirib bo'lmaydi");
+            return;
+          }
+          if (d.open) {
+            const c = d.closedBox;
+            if (
+              ctx.playerPos.x > c[0] - 0.28 &&
+              ctx.playerPos.x < c[2] + 0.28 &&
+              ctx.playerPos.z > c[1] - 0.28 &&
+              ctx.playerPos.z < c[3] + 0.28
+            ) {
+              callbacks.onDoor(true, 'Eshikdan biroz chetlaning');
+              return;
+            }
+          }
+          d.open = !d.open;
+          d.autoOpened = false;
+          d.manualCooldown = d.open ? 0 : 2.6;
+          d.handleTilt = 1.0;
+          item.icon = d.open ? 'door-open' : 'door-closed';
+          item.state = d.open ? 'open' : 'closed';
+          item.action = d.open ? 'Eshikni yopish' : 'Eshikni ochish';
+          callbacks.onDoor(d.open);
+        },
+      };
+      d.item = item;
+      registry.register(item, buckets);
+    }
+
+    // 2. Water coolers (separate aimable Cold & Hot taps)
+    for (let i = 0; i < this.coolers.length; i++) {
+      const c = this.coolers[i];
+      const zone = resolveArchitecturalZone(zones, c.x, c.y + 0.8, c.z);
+      const bucketId = zone ? zone.id : resolveSpatialBucketId(zones, c.x, c.y, c.z);
+      const taps: Array<{ mode: 'cold' | 'hot'; spoutX: number }> = [
+        { mode: 'cold', spoutX: c.jugX + c.faceDirZ * 0.055 },
+        { mode: 'hot', spoutX: c.jugX - c.faceDirZ * 0.055 },
+      ];
+      for (const tap of taps) {
+        const tapPos = new THREE.Vector3(tap.spoutX, c.spoutY, c.spoutZ);
+        registry.register(
+          {
+            id: `cooler-${i}-${tap.mode}`,
+            kind: 'cooler',
+            position: tapPos,
+            radius: 1.95,
+            icon: 'cup-soda',
+            state: tap.mode,
+            action: tap.mode === 'hot' ? 'Issiq suv quyib ichish' : 'Sovuq suv quyib ichish',
+            label: tap.mode === 'hot' ? 'Suv kuleri · Issiq' : 'Suv kuleri · Sovuq',
+            minDot: 0.74,
+            wallMountIgnoreRadius: 0.08,
+            facingX: 0,
+            facingZ: c.faceDirZ,
+            canUse: () => true,
+            use: () => {
+              this.startDrink(c, tap.mode, tap.spoutX, c.spoutZ);
+              callbacks.onCooler(c, tap.mode, tap.spoutX, c.spoutZ);
+            },
+          },
+          [bucketId],
+        );
+      }
+    }
+
+    // 3. School PC workstations
+    for (let i = 0; i < this.pcs.length; i++) {
+      const pc = this.pcs[i];
+      const zone = resolveArchitecturalZone(zones, pc.screenX, pc.y + 0.8, pc.screenZ);
+      const bucketId = zone ? zone.id : resolveSpatialBucketId(zones, pc.screenX, pc.y, pc.screenZ);
+      const mon = this.monitors.get(pc.id);
+      const isOn = mon?.state === 'on';
+      const item: Interactable = {
+        id: `pc-${pc.id}`,
+        kind: 'pc',
+        position: new THREE.Vector3(pc.screenX, pc.screenY, pc.screenZ),
+        radius: 1.95,
+        icon: 'monitor',
+        state: isOn ? 'on' : 'off',
+        action: isOn ? "Kompyuterga o'tirish" : 'Kompyuterni yoqish',
+        label: pc.label,
+        minDot: 0.72,
+        wallMountIgnoreRadius: 0.08,
+        facingX: pc.nx,
+        facingZ: pc.nz,
+        canUse: () => true,
+        use: () => {
+          const alreadyOn = this.powerOnPc(pc);
+          item.state = alreadyOn ? 'on' : 'booting';
+          item.action = "Kompyuterga o'tirish";
+          callbacks.onPc(pc, alreadyOn);
+        },
+      };
+      this.pcItems.set(pc.id, item);
+      registry.register(item, [bucketId]);
+    }
+
+    // 4. Classroom smartboards
+    for (let i = 0; i < this.smartBoards.length; i++) {
+      const sb = this.smartBoards[i];
+      const zone = resolveArchitecturalZone(zones, sb.spec.x, sb.spec.y, sb.spec.z);
+      const bucketId = zone ? zone.id : resolveSpatialBucketId(zones, sb.spec.x, sb.spec.y - 1.4, sb.spec.z);
+      const item: Interactable = {
+        id: `smartboard-${i}`,
+        kind: 'smartboard',
+        position: new THREE.Vector3(sb.spec.x, sb.spec.y, sb.spec.z),
+        radius: 3.2,
+        icon: 'tv',
+        state: sb.isOn ? 'on' : 'off',
+        action: sb.isOn ? "Doskani o'chirish" : 'Doskani yoqish',
+        label: sb.spec.label,
+        minDot: 0.7,
+        wallMountIgnoreRadius: 0.08,
+        facingX: sb.spec.nx,
+        facingZ: sb.spec.nz,
+        canUse: () => true,
+        use: () => {
+          sb.isOn = !sb.isOn;
+          sb.screenMesh.material = sb.isOn ? sb.onMat : this.smartBoardOffMat;
+          sb.ledMat.color.setHex(sb.isOn ? 0x22c55e : 0xf59e0b);
+          item.state = sb.isOn ? 'on' : 'off';
+          item.action = sb.isOn ? "Doskani o'chirish" : 'Doskani yoqish';
+          callbacks.onSmartBoard(sb.isOn);
+        },
+      };
+      registry.register(item, [bucketId]);
+    }
+
+    // 5. Assembly Hall lighting panel & giant stage screen
+    if (this.assemblyHall && this.assemblySpec) {
+      const az = this.assemblySpec;
+      const bucketId = 'leftwing-2-hall';
+      const panelInit = this.assemblyHall.areStageLightsOn();
+      const panelItem: Interactable = {
+        id: 'assembly-stage-lights',
+        kind: 'stageLights',
+        position: new THREE.Vector3(az.panelX, az.floorY + 1.35, az.panelZ),
+        radius: 2.25,
+        icon: panelInit ? 'lightbulb' : 'lightbulb-off',
+        state: panelInit ? 'on' : 'off',
+        action: panelInit ? "Sahna chiroqlarini o'chirish" : 'Sahna chiroqlarini yoqish',
+        label: 'Sahna yoritish pulti',
+        minDot: 0.72,
+        wallMountIgnoreRadius: 0.08,
+        canUse: () => Boolean(this.assemblyHall),
+        use: () => {
+          if (!this.assemblyHall) return;
+          const next = !this.assemblyHall.areStageLightsOn();
+          this.assemblyHall.setStageLightsOn(next);
+          panelItem.icon = next ? 'lightbulb' : 'lightbulb-off';
+          panelItem.state = next ? 'on' : 'off';
+          panelItem.action = next ? "Sahna chiroqlarini o'chirish" : 'Sahna chiroqlarini yoqish';
+          callbacks.onStageLights(next);
+        },
+      };
+      registry.register(panelItem, [bucketId]);
+
+      const scrInit = this.assemblyHall.isScreenOn();
+      const scrItem: Interactable = {
+        id: 'assembly-stage-screen',
+        kind: 'stageScreen',
+        position: new THREE.Vector3(az.screenX, az.screenY, az.screenZ),
+        radius: 6.8,
+        icon: 'tv',
+        state: scrInit ? 'on' : 'off',
+        action: scrInit ? "Ekranni o'chirish" : 'Ekranni yoqish',
+        label: 'Faollar zali ekrani',
+        minDot: 0.68,
+        wallMountIgnoreRadius: 0.08,
+        canUse: () => Boolean(this.assemblyHall),
+        use: () => {
+          if (!this.assemblyHall) return;
+          const next = !this.assemblyHall.isScreenOn();
+          this.assemblyHall.setScreenOn(next);
+          scrItem.state = next ? 'on' : 'off';
+          scrItem.action = next ? "Ekranni o'chirish" : 'Ekranni yoqish';
+          callbacks.onStageScreen(next);
+        },
+      };
+      registry.register(scrItem, [bucketId]);
+    }
+
+    // 6. Basketball ball pickup via central InteractionRegistry
+    if (basketball) {
+      const fallbackPos = new THREE.Vector3(58.5, 0.9, -8.4);
+      registry.register(
+        {
+          id: 'basketball-ball',
+          kind: 'basketball',
+          position: fallbackPos,
+          radius: 2.35,
+          icon: 'circle-dot',
+          action: "To'pni olish",
+          label: 'Basketbol',
+          minDot: 0.62,
+          wallMountIgnoreRadius: 0.08,
+          getPosition: () => basketball.getBallPosition(),
+          canUse: (ctx) => !ctx.basketballHolding && basketball.canPickupBall(),
+          use: () => callbacks.onBasketball(),
+        },
+        ['rightwing'],
+      );
+    }
   }
 
   public resolveDoorCollisions(x: number, z: number, py: number, r: number, eyeH: number): [number, number] {
@@ -1797,57 +1930,6 @@ export class InteractableManager {
     return [clamp(rx, -155, 155), clamp(rz, -155, 155)];
   }
 
-  public trigger(px: number, pz: number): TriggerResult {
-    if (!this.activeTarget) return null;
-
-    if (this.activeTarget.kind === 'door') {
-      const d = this.doors[this.activeTarget.index];
-      if (d.open) {
-        const c = d.closedBox;
-        if (px > c[0] - 0.28 && px < c[2] + 0.28 && pz > c[1] - 0.28 && pz < c[3] + 0.28) {
-          return { kind: 'door', opening: true, label: 'Eshikdan biroz chetlaning' };
-        }
-      }
-      d.open = !d.open;
-      d.autoOpened = false;
-      d.manualCooldown = d.open ? 0 : 2.6;
-      return { kind: 'door', opening: d.open, label: d.label };
-    }
-
-    if (this.activeTarget.kind === 'smartboard') {
-      const sb = this.smartBoards[this.activeTarget.index];
-      sb.isOn = !sb.isOn;
-      sb.screenMesh.material = sb.isOn ? sb.onMat : this.smartBoardOffMat;
-      sb.ledMat.color.setHex(sb.isOn ? 0x22c55e : 0xf59e0b);
-      return { kind: 'smartboard', isOn: sb.isOn, label: sb.spec.label };
-    }
-
-    if (this.activeTarget.kind === 'stageScreen') {
-      if (!this.assemblyHall) return null;
-      const next = !this.assemblyHall.isScreenOn();
-      this.assemblyHall.setScreenOn(next);
-      return { kind: 'stageScreen', isOn: next };
-    }
-
-    if (this.activeTarget.kind === 'stageLights') {
-      if (!this.assemblyHall) return null;
-      const next = !this.assemblyHall.areStageLightsOn();
-      this.assemblyHall.setStageLightsOn(next);
-      return { kind: 'stageLights', isOn: next };
-    }
-
-    if (this.activeTarget.kind === 'cooler') {
-      const cooler = this.coolers[this.activeTarget.index];
-      const { mode, spoutX, spoutZ } = this.activeTarget;
-      this.startDrink(cooler, mode, spoutX, spoutZ);
-      return { kind: 'cooler', cooler, mode, spoutX, spoutZ };
-    }
-
-    const pc = this.pcs[this.activeTarget.index];
-    const alreadyOn = this.powerOnPc(pc);
-    return { kind: 'pc', pc, alreadyOn };
-  }
-
   /**
    * Camera-frustum + distance + floor culling for doors, water coolers & smartboards.
    * Ensures off-camera doors/coolers behind the player cost 0 draw calls.
@@ -1858,11 +1940,13 @@ export class InteractableManager {
     py: number,
     pz: number,
     fly: boolean,
+    chunkDistance = 1.0,
   ): number {
     let culled = 0;
+    const distScaleSq = chunkDistance * chunkDistance;
     const indoors = py >= 0.5 && Math.abs(px) < 68 && pz > -38 && pz < 10;
     const farOutdoors = !fly && (pz > 22 || pz < -40 || Math.abs(px) > 68);
-    const maxDoorDistSq = fly ? 120 * 120 : indoors ? 14 * 14 : 34 * 34;
+    const maxDoorDistSq = (fly ? 120 * 120 : indoors ? 14 * 14 : 34 * 34) * distScaleSq;
 
     this.coolersGroup.visible = fly || !farOutdoors;
     if (!this.coolersGroup.visible) culled++;
@@ -1889,7 +1973,7 @@ export class InteractableManager {
       if (!vis) culled++;
     }
 
-    const maxBoardDistSq = fly ? 100 * 100 : indoors ? 16 * 16 : 26 * 26;
+    const maxBoardDistSq = (fly ? 100 * 100 : indoors ? 16 * 16 : 26 * 26) * distScaleSq;
     for (let i = 0; i < this.smartBoards.length; i++) {
       const sb = this.smartBoards[i];
       const dx = sb.spec.x - px;
@@ -1900,7 +1984,7 @@ export class InteractableManager {
         vis = false;
       } else {
         _vA.set(sb.spec.x, sb.spec.y, sb.spec.z);
-        vis = frustum.containsPoint(_vA) || dx * dx + dz * dz < 49;
+        vis = frustum.containsPoint(_vA) || dx * dx + dz * dz < 49 * distScaleSq;
       }
       sb.screenMesh.visible = vis;
       sb.ledMesh.visible = vis;
@@ -1917,6 +2001,7 @@ export class InteractableManager {
       m.ledMat.dispose();
     });
     this.monitors.clear();
+    this.pcItems.clear();
     this.disposables.forEach((d) => d.dispose());
     this.disposables = [];
     this.doors = [];

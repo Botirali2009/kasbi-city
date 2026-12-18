@@ -25,6 +25,7 @@ export interface CullingInteractables {
     py: number,
     pz: number,
     fly: boolean,
+    chunkDistance?: number,
   ) => number;
 }
 
@@ -44,10 +45,11 @@ const ATRIUM_CROSS_FLOOR_MATS = new Set([
   'corWall',
   'intWall',
   'corTile',
-  'floorRoom',
-  'canteenFloor',
-  'restroomTile',
+  'atriumFloor',
   'ceiling',
+  'roof',
+  'plinth',
+  'darkSlate',
   'rail',
   'glassBalustrade',
   'stairStep',
@@ -71,8 +73,6 @@ const ATRIUM_CROSS_FLOOR_MATS = new Set([
   'pingPongBlue',
   'chessBoard',
   'mirror',
-  'desk',
-  'chairB',
   'noticeBoard',
   'evacPlan',
   'facadeWhite',
@@ -150,13 +150,14 @@ export class SceneOptimizer {
       const wing = meta.wing ?? 'M';
       // Only architecture/atrium/stair/gym materials are visible across floors; classroom interiors stay floor-bound
       const canSpanFloors = ATRIUM_CROSS_FLOOR_MATS.has(meta.matKey);
-      const overlapsAtrium = b.max.x >= -12.0 && b.min.x <= 12.0 && b.max.z >= -8.0 && b.min.z <= 9.5;
+      const overlapsAtrium = b.max.x >= -12.5 && b.min.x <= 12.5 && b.max.z >= -8.5 && b.min.z <= 10.5;
       const overlapsStairs =
-        (b.max.x >= -33.5 && b.min.x <= -26.5) ||
-        (b.max.x >= 26.5 && b.min.x <= 33.5) ||
-        (b.max.x >= 1.0 && b.min.x <= 7.5 && b.min.z <= 0) ||
-        (b.min.x <= -39.5 && b.max.x >= -47.5 && b.min.z <= -29.5) ||
+        (b.max.x >= -34.0 && b.min.x <= -26.0) ||
+        (b.max.x >= 26.0 && b.min.x <= 34.0) ||
+        (b.max.x >= 0.5 && b.min.x <= 8.0 && b.min.z <= 1.5) ||
+        (b.min.x <= -48.0 && b.max.x >= -39.0 && b.min.z <= -28.0) ||
         wing === 'R';
+      const overlapsPublicSpine = b.max.x >= -34.0 && b.min.x <= 34.0 && b.max.z >= -4.0 && b.min.z <= 10.5;
       this.staticChunks.push({
         mesh,
         box: b,
@@ -164,7 +165,7 @@ export class SceneOptimizer {
         floorBand: meta.floorBand,
         isGlobal: meta.isGlobal,
         interiorOnly: meta.interiorOnly,
-        overlapsOpenShaft: canSpanFloors && (overlapsAtrium || overlapsStairs),
+        overlapsOpenShaft: canSpanFloors && (overlapsAtrium || overlapsStairs || overlapsPublicSpine),
         centerX: (b.min.x + b.max.x) * 0.5,
         centerZ: (b.min.z + b.max.z) * 0.5,
       });
@@ -293,7 +294,10 @@ export class SceneOptimizer {
     dt = 0.016,
     rooms?: RoomInfo[],
     lowFollowingShadows = false,
+    chunkDistance = 1.0,
   ): void {
+    const chunkScale = clamp(chunkDistance, 0.6, 1.4);
+    const distScaleSq = chunkScale * chunkScale;
     camera.updateMatrixWorld();
     this.projScreenMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(this.projScreenMatrix);
@@ -307,10 +311,15 @@ export class SceneOptimizer {
     const farOutdoors = pz > 22 || pz < -40 || px > 70 || px < -70;
     const veryFarOutdoors = pz > 42 || pz < -48 || Math.abs(px) > 74;
     const outdoorsFromMain = pz > 17 || pz < -33 || Math.abs(px) > 42;
+    const inRearRestroom = !fly && py < 3.8 && px >= -22.4 && px <= -1.6 && pz >= -57.4 && pz <= -46.6;
+    const canSeeRearRestroomInterior =
+      inRearRestroom || (!indoors && px >= -42 && px <= 18 && pz >= -78 && pz <= -28);
     const shadowsActive = quality !== 'low' || lowFollowingShadows;
 
     if (fly) {
       this.activeZone = 'Parvoz (Barchasi)';
+    } else if (inRearRestroom) {
+      this.activeZone = 'Orqa hojatxona';
     } else if (inLeftWing && py >= 0.5) {
       this.activeZone = 'Chap blok (C)';
     } else if (inRightWing && py >= 0.5) {
@@ -336,11 +345,6 @@ export class SceneOptimizer {
     }
     const nearAtrium = Math.abs(px) < 16.5 && pz > -9.0 && pz < 12.5;
     const nearLeftStairs = px >= -48.5 && px <= -39.5 && pz < -28.0;
-    const nearStairs =
-      (px >= -33.5 && px <= -25.0) ||
-      (px >= 25.0 && px <= 33.5) ||
-      (px >= 0.5 && px <= 8.0 && pz < 1.5) ||
-      nearLeftStairs;
 
     // 1. Static chunked building geometry: strict view-cone + vertical floor-band + wing occlusion culling
     for (let i = 0; i < this.staticChunks.length; i++) {
@@ -352,29 +356,43 @@ export class SceneOptimizer {
 
       // Vertical floor, off-wing interior & far-outdoor occlusion
       if (!fly) {
-        if (indoors) {
-          // Never hide Right Wing (Sport zali) roof/walls, nor Left Wing 2F roof above Faollar zali
-          if (ch.floorBand === 4 && curFloor <= 2 && ch.wing !== 'R' && !(inLeftWing && curFloor >= 2 && ch.wing === 'L')) {
+        if (ch.wing === 'W') {
+          if (ch.interiorOnly && !canSeeRearRestroomInterior) {
             ch.mesh.visible = false;
             culled++;
             continue;
           }
-          // Wing isolation: hide enclosed side-wing interiors, and inside main-building rooms/deep corridor hide off-wing shells too
-          if (ch.wing === 'L' && !inLeftWing && (ch.interiorOnly || playerRoom !== null || px > -22)) {
+        } else if (indoors) {
+          const closedMainRoom = playerRoom !== null && !inRightWing && !inLeftWing;
+          // Only hide roof chunks (floorBand === 4) when safely enclosed inside a lower-floor main room;
+          // in corridors, stairwells, or atrium, keep roofs visible so looking up/along stairwells never leaks sky.
+          if (
+            ch.floorBand === 4 &&
+            closedMainRoom &&
+            curFloor <= 2 &&
+            ch.wing !== 'R' &&
+            !(inLeftWing && curFloor >= 2 && ch.wing === 'L')
+          ) {
             ch.mesh.visible = false;
             culled++;
             continue;
           }
-          if (ch.wing === 'R' && !inRightWing && (ch.interiorOnly || playerRoom !== null || px < 22)) {
+          // Wing isolation: hide enclosed side-wing interiors when in main building,
+          // while keeping exterior (!interiorOnly) shells visible from corridors/stairwells/windows.
+          if (ch.wing === 'L' && !inLeftWing && ((ch.interiorOnly && (closedMainRoom || px > -28)) || (closedMainRoom && px > -12))) {
+            ch.mesh.visible = false;
+            culled++;
+            continue;
+          }
+          if (ch.wing === 'R' && !inRightWing && ((ch.interiorOnly && (closedMainRoom || px < 28)) || (closedMainRoom && px < 12))) {
             ch.mesh.visible = false;
             culled++;
             continue;
           }
           // Floor-band culling:
-          // - Inside a closed main-building room (playerRoom !== null), ceilings/walls hide other floors completely
-          // - In corridors/stairs/atrium (!playerRoom), keep !interiorOnly shell solid and keep open-shaft/atrium cross-floor meshes
+          // - Inside a closed main-building room (closedMainRoom), ceilings/walls hide other floors completely
+          // - In corridors/stairs/atrium (!playerRoom), keep !interiorOnly shell solid and keep open-shaft/corridor spine meshes
           if (ch.floorBand >= 1 && ch.floorBand <= 3 && ch.floorBand !== curFloor) {
-            const closedMainRoom = playerRoom !== null && !inRightWing && !inLeftWing;
             if (closedMainRoom) {
               ch.mesh.visible = false;
               culled++;
@@ -388,7 +406,7 @@ export class SceneOptimizer {
                 keepRightWing ||
                 keepLeftUpper ||
                 keepLeftStairs ||
-                (!playerRoom && ch.overlapsOpenShaft && (nearAtrium || nearStairs));
+                (!playerRoom && ch.overlapsOpenShaft);
               if (!canSeeAcrossFloors) {
                 ch.mesh.visible = false;
                 culled++;
@@ -437,7 +455,7 @@ export class SceneOptimizer {
     setVis(targets.basketball, fly || nearRightWing, true);
 
     // Interior-only modules behind opaque walls (restrooms, PC labs, corridor lockers, elevator)
-    setVis(targets.restrooms, fly || !farOutdoors, true);
+    setVis(targets.restrooms, fly || !farOutdoors || canSeeRearRestroomInterior, true);
     setVis(targets.computerLabs, fly || !farOutdoors, true);
     setVis(targets.corridorFurn, fly || !farOutdoors, true);
 
@@ -462,7 +480,7 @@ export class SceneOptimizer {
     setVis(targets.teacherBoards, showClassrooms, true);
 
     // Fine interior architectural details (baseboards, radiators, sockets, ceiling LEDs)
-    setVis(targets.archDetails, fly || !veryFarOutdoors, true);
+    setVis(targets.archDetails, fly || !veryFarOutdoors || canSeeRearRestroomInterior, true);
 
     // Street & front yard (cars, benches, streetlamps): skipped when indoors away from front windows
     const showStreet = fly || !(indoors && pz < 1.5);
@@ -472,7 +490,7 @@ export class SceneOptimizer {
     if (this.roomChunks.length > 0) {
       this.tmpPlayerVec.set(px, py + 1.5, pz);
       const playerRoomSuffix = playerRoom ? `room-${playerRoom.id}` : '';
-      const CORRIDOR_ROOM_DIST_SQ = quality === 'low' ? 4.5 * 4.5 : 7.5 * 7.5;
+      const CORRIDOR_ROOM_DIST_SQ = (quality === 'low' ? 4.5 * 4.5 : 7.5 * 7.5) * distScaleSq;
 
       for (let i = 0; i < this.roomChunks.length; i++) {
         const chunk = this.roomChunks[i];
@@ -525,6 +543,19 @@ export class SceneOptimizer {
               continue;
             }
           }
+        } else if (!fly && !indoors) {
+          const isRearBucket = chunk.id === 'rear-boys' || chunk.id === 'rear-girls';
+          if (isRearBucket) {
+            if (!canSeeRearRestroomInterior) {
+              chunk.group.visible = false;
+              culled++;
+              continue;
+            }
+          } else if (outdoorsFromMain && chunk.floorBand >= 1) {
+            chunk.group.visible = false;
+            culled++;
+            continue;
+          }
         }
 
         const vis = this.frustum.intersectsBox(chunk.box);
@@ -538,7 +569,7 @@ export class SceneOptimizer {
       if (roomKey !== this.lastPlayerRoomKey || this.lodTimer >= 0.25) {
         this.lodTimer = 0;
         this.lastPlayerRoomKey = roomKey;
-        const DIST_SQ = 12 * 12;
+        const DIST_SQ = 12 * 12 * distScaleSq;
         for (let i = 0; i < this.roomChunks.length; i++) {
           const chunk = this.roomChunks[i];
           if (!chunk.setLod) continue;
@@ -555,17 +586,19 @@ export class SceneOptimizer {
 
     // 4. 30x30m Tree Grid Cells: frustum culling + indoor 40m radius limit (keeps trees visible through windows)
     if (this.treeCells.length > 0) {
-      const INDOOR_TREE_R2 = 40 * 40;
+      const INDOOR_TREE_R2 = 40 * 40 * distScaleSq;
+      const OUTDOOR_TREE_R2 = 155 * 155 * distScaleSq;
       const SHADOW_TREE_R2 = 18 * 18;
       for (let i = 0; i < this.treeCells.length; i++) {
         const cell = this.treeCells[i];
         let vis = this.frustum.intersectsBox(cell.box);
-        if (vis && indoors && !fly) {
+        if (vis && !fly) {
           const cx = clamp(px, cell.box.min.x, cell.box.max.x);
           const cz = clamp(pz, cell.box.min.z, cell.box.max.z);
           const dx = cx - px;
           const dz = cz - pz;
-          if (dx * dx + dz * dz > INDOOR_TREE_R2) {
+          const d2 = dx * dx + dz * dz;
+          if (indoors ? d2 > INDOOR_TREE_R2 : d2 > OUTDOOR_TREE_R2) {
             vis = false;
           }
         } else if (!vis && shadowsActive && !indoors) {
@@ -584,7 +617,7 @@ export class SceneOptimizer {
 
     // 5. Interactables (doors, water coolers, smartboards)
     if (interactables) {
-      culled += interactables.updateCulling(this.frustum, px, py, pz, fly);
+      culled += interactables.updateCulling(this.frustum, px, py, pz, fly, chunkScale);
     }
 
     this.culledGroups = culled;

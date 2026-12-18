@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { gameClock } from '../sim/gameClock';
+import { BELL_SCHEDULE } from '../sim/schedule';
 import type { PcSession } from '../types/scene';
 
 interface SchoolPcModalProps {
@@ -7,15 +9,6 @@ interface SchoolPcModalProps {
 }
 
 type DesktopApp = 'desktop' | 'schedule' | 'code' | 'terminal' | 'notepad' | 'calc';
-
-const BELL_SCHEDULE = [
-  { lesson: '1-dars', time: '08:30 – 09:15', note: 'Matematika / Fizika' },
-  { lesson: '2-dars', time: '09:20 – 10:05', note: 'Informatika va AT' },
-  { lesson: '3-dars', time: '10:15 – 11:00', note: 'Ingliz tili / IELTS' },
-  { lesson: '4-dars', time: '11:10 – 11:55', note: 'Kimyo / Biologiya' },
-  { lesson: '5-dars', time: '12:05 – 12:50', note: 'Ona tili va Adabiyot' },
-  { lesson: '6-dars', time: '13:00 – 13:45', note: "To'garak / Olimpiada" },
-];
 
 const DIRECTORY = [
   { floor: '1-qavat', rooms: "101-103 Aniq fanlar · 113 Hamshira · 104 Kimyo · 106 Fizika · 107-109 Gumanitar · 111 Fizika · Ma'muriyat" },
@@ -58,8 +51,7 @@ print("Tub sonlar: " + p.join(", "));`,
 ];
 
 function formatClock(): string {
-  const d = new Date();
-  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  return gameClock.getFormattedTime();
 }
 
 export default function SchoolPcModal({ session, onStandUp }: SchoolPcModalProps) {
@@ -98,7 +90,7 @@ export default function SchoolPcModal({ session, onStandUp }: SchoolPcModalProps
   const [calcRes, setCalcRes] = useState('0');
 
   useEffect(() => {
-    const id = window.setInterval(() => setClock(formatClock()), 15000);
+    const id = window.setInterval(() => setClock(formatClock()), 400);
     return () => window.clearInterval(id);
   }, []);
 

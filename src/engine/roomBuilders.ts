@@ -161,6 +161,15 @@ function buildModernClassroom(gb: GeometryBuilder, r: RoomInfo, y: number): void
       }
     }
   }
+
+  const binZ = r.z1 > 0 ? r.z0 + 0.34 : r.z1 - 0.34;
+  gb.roomBins.push({
+    id: `bin-room-${r.id}`,
+    x: r.x0 + 2.02,
+    y,
+    z: binZ,
+    yaw: r.z1 > 0 ? 0 : Math.PI,
+  });
 }
 
 function buildInformatics45(gb: GeometryBuilder, r: RoomInfo, y: number): void {
@@ -215,6 +224,7 @@ function buildInformatics45(gb: GeometryBuilder, r: RoomInfo, y: number): void {
       addSwivelChair(gb, x + 0.75, y, z, -1, 0, 'chairNavy', { armrests: false });
     }
   }
+  gb.roomBins.push({ id: `bin-room-${r.id}`, x: r.x0 + 2.02, y, z: r.z1 - 0.32, yaw: Math.PI });
 }
 
 function buildInformatics206(gb: GeometryBuilder, r: RoomInfo, y: number): void {
@@ -375,6 +385,7 @@ function buildInformatics206(gb: GeometryBuilder, r: RoomInfo, y: number): void 
     addSwivelChair(gb, px, y, northZ1 + 0.32, 0, -1, 'chairNavy', { armrests: false });
     pcIdx++;
   }
+  gb.roomBins.push({ id: `bin-room-${r.id}`, x: r.x0 + 3.25, y, z: r.z0 + 0.34, yaw: 0 });
 }
 
 function buildScienceLab(gb: GeometryBuilder, r: RoomInfo, y: number, kind: 'chemistry' | 'physics' | 'biology'): void {
@@ -444,6 +455,8 @@ function buildScienceLab(gb: GeometryBuilder, r: RoomInfo, y: number, kind: 'che
       });
     }
   }
+  const labBinZ = r.z1 > 0 ? r.z1 - 0.36 : r.z0 + 0.36;
+  gb.roomBins.push({ id: `bin-room-${r.id}`, x: r.x0 + 2.02, y, z: labBinZ, yaw: r.z1 > 0 ? Math.PI : 0 });
 }
 
 function buildRoboticsLab(gb: GeometryBuilder, r: RoomInfo, y: number): void {
@@ -487,6 +500,8 @@ function buildRoboticsLab(gb: GeometryBuilder, r: RoomInfo, y: number): void {
       addLabStool(gb, bx + 0.94, y, bz, 'chairOrange', 0.5);
     });
   });
+  const robBinZ = r.z1 > 0 ? r.z1 - 0.36 : r.z0 + 0.36;
+  gb.roomBins.push({ id: `bin-room-${r.id}`, x: r.x0 + 2.02, y, z: robBinZ, yaw: r.z1 > 0 ? Math.PI : 0 });
 }
 
 function buildIeltsRoom(gb: GeometryBuilder, r: RoomInfo, y: number): void {
@@ -513,6 +528,8 @@ function buildIeltsRoom(gb: GeometryBuilder, r: RoomInfo, y: number): void {
       addStudentChair(gb, px, y, pz + 0.82, 0, -1, chairMat);
     }
   }
+  const ieltsBinZ = r.z1 > 0 ? r.z1 - 0.36 : r.z0 + 0.36;
+  gb.roomBins.push({ id: `bin-room-${r.id}`, x: r.x0 + 2.02, y, z: ieltsBinZ, yaw: r.z1 > 0 ? Math.PI : 0 });
 }
 
 function buildLibrary(gb: GeometryBuilder, r: RoomInfo, y: number): void {
@@ -562,6 +579,7 @@ function buildLibrary(gb: GeometryBuilder, r: RoomInfo, y: number): void {
   });
   addSwivelChair(gb, lx + 1.08, y, r.z1 - 1.22, 0, 1, 'chairNavy');
   gb.plants.push([r.x1 - 0.9, y, r.z1 - 0.6]);
+  gb.roomBins.push({ id: `bin-room-${r.id}`, x: lx - 0.38, y, z: r.z1 - 0.42, yaw: Math.PI });
 }
 
 function buildMedicalRoom(gb: GeometryBuilder, r: RoomInfo, y: number): void {
@@ -606,6 +624,7 @@ function buildMedicalRoom(gb: GeometryBuilder, r: RoomInfo, y: number): void {
     compact: true,
   });
   addSwivelChair(gb, dx0 + 0.58, y, r.z0 + 1.56, 0, -1, 'chairB');
+  gb.roomBins.push({ id: `bin-room-${r.id}`, x: r.x1 - 0.32, y, z: r.z0 + 2.38, yaw: -Math.PI * 0.5 });
 }
 
 function buildPsychologistRoom(gb: GeometryBuilder, r: RoomInfo, y: number): void {
@@ -652,6 +671,7 @@ function buildPsychologistRoom(gb: GeometryBuilder, r: RoomInfo, y: number): voi
   gb.box(r.x1 - 0.45, y, r.z0 + 2.55, r.x1 - 0.04, y + 2.1, r.z1 - 0.55, { d: 'desk', nx: 'bookshelf' });
   gb.picX('noticeBoard', r.z0 + 0.05, xc - 1.1, xc + 1.1, y + 1.2, y + 2.25, 1, 0.01);
   gb.plants.push([r.x0 + 0.55, y, r.z0 + 0.55]);
+  gb.roomBins.push({ id: `bin-room-${r.id}`, x: r.x1 - 2.08, y, z: r.z0 + 1.55, yaw: 0 });
 }
 
 function buildTeachersRoom(gb: GeometryBuilder, r: RoomInfo, y: number): void {
@@ -673,6 +693,7 @@ function buildTeachersRoom(gb: GeometryBuilder, r: RoomInfo, y: number): void {
   gb.box(r.x0 + 0.05, y, r.z0 + 0.3, r.x0 + 0.48, y + 2.05, r.z1 - 0.3, { d: 'desk', px: 'bookshelf' });
   gb.box(r.x1 - 0.52, y, r.z0 + 0.4, r.x1 - 0.05, y + 0.88, r.z0 + 2.2, { d: 'white', py: 'desk' });
   gb.picZ('noticeBoard', r.x1 - 0.04, r.z0 + 2.5, r.z1 - 0.5, y + 1.15, y + 2.25, -1, 0.01);
+  gb.roomBins.push({ id: `bin-room-${r.id}`, x: r.x1 - 0.32, y, z: r.z0 + 2.45, yaw: -Math.PI * 0.5 });
 }
 
 function buildServerRoom(gb: GeometryBuilder, r: RoomInfo, y: number): void {
@@ -716,28 +737,48 @@ function buildRestroom(gb: GeometryBuilder, r: RoomInfo, y: number, isBoys: bool
   for (let i = 0; i < stallCount; i++) {
     const sz0 = r.z0 + 0.22 + i * stallLen;
     const sz1 = sz0 + stallLen - 0.05;
+    const doorA = sz0 + 0.11;
+    const doorB = sz1 - 0.09;
     // HPL divider panel + brushed aluminum top stabilizing rail + metal support legs
     gb.box(r.x0 + 0.04, y + 0.14, sz1, r.x0 + 1.36, y + 2.02, sz1 + 0.036, stallMat);
     gb.box(r.x0 + 0.04, y + 2.02, sz1 - 0.004, r.x0 + 1.37, y + 2.05, sz1 + 0.04, 'rail');
     gb.box(r.x0 + 1.26, y, sz1, r.x0 + 1.31, y + 0.14, sz1 + 0.036, 'rail');
     gb.box(r.x0 + 0.12, y, sz1, r.x0 + 0.17, y + 0.14, sz1 + 0.036, 'rail');
 
-    // HPL cubicle door + stainless hinges + occupied/vacant indicator latch
-    gb.box(r.x0 + 1.32, y + 0.14, sz0 + 0.1, r.x0 + 1.36, y + 2.0, sz1 - 0.05, stallMat);
-    gb.restroomExtras.push({
-      kind: 'stallLatch',
-      x: r.x0 + 1.35,
-      y: y + 1.04,
-      z: sz1 - 0.14,
-      yaw: Math.PI * 0.5,
-      occupied: (r.id + i) % 3 === 1,
-    });
+    // Front HPL pilasters framing interactive door opening
+    gb.box(r.x0 + 1.32, y + 0.14, sz0, r.x0 + 1.36, y + 2.02, doorA, stallMat);
+    gb.box(r.x0 + 1.32, y + 0.14, doorB, r.x0 + 1.36, y + 2.02, sz1, stallMat);
 
-    // Sculpted ceramic toilet inside cubicle (facing +X)
+    // Per-stall divider & pilaster colliders (walkable interior!)
+    gb.addCol(r.x0 + 0.04, sz1 - 0.01, r.x0 + 1.36, sz1 + 0.046, y, y + 2.05);
+    gb.addCol(r.x0 + 1.31, sz0, r.x0 + 1.37, doorA, y, y + 2.05);
+    gb.addCol(r.x0 + 1.31, doorB, r.x0 + 1.37, sz1, y, y + 2.05);
+
+    // Sculpted ceramic toilet inside cubicle (facing +X) + low bowl collider
     const midZ = (sz0 + sz1) / 2;
     gb.restroomToilets.push({ x: r.x0 + 0.06, y, z: midZ, yaw: Math.PI * 0.5 });
+    gb.addCol(r.x0 + 0.04, midZ - 0.19, r.x0 + 0.62, midZ + 0.19, y, y + 0.85);
+
+    gb.restroomStalls.push({
+      id: `room-${r.id}-stall-${i}`,
+      ax: 'z',
+      c: r.x0 + 1.34,
+      a: doorA,
+      b: doorB,
+      y0: y + 0.14,
+      y1: y + 2.0,
+      openSign: 1,
+      colorMat: stallMat,
+      occupied: (r.id + i) % 3 === 1,
+      roomKind: isBoys ? 'toiletBoys' : 'toiletGirls',
+      bounds: [r.x0 + 0.04, sz0, r.x0 + 1.32, sz1],
+      toiletAimX: r.x0 + 0.44,
+      toiletAimY: y + 0.46,
+      toiletAimZ: midZ,
+      latchOffsetAlongDoor: doorB - doorA - 0.09,
+      latchY: y + 1.04,
+    });
   }
-  gb.addCol(r.x0 + 0.04, r.z0 + 0.2, r.x0 + 1.36, r.z0 + 0.22 + stallCount * stallLen, y, y + 2.05);
 
   // Boys' restroom: 2 wall-mounted ceramic urinals + HPL privacy divider on far north/south end wall
   if (isBoys) {
@@ -817,6 +858,7 @@ function buildOfficeRoom(gb: GeometryBuilder, r: RoomInfo, y: number, isDirector
     const fx = outer + s * 0.55;
     gb.indoorFlags.push({ x: fx, y, z: r.z1 - 0.55, mat: 'flagUz', yaw: s > 0 ? Math.PI * 0.35 : -Math.PI * 0.35 });
   }
+  gb.roomBins.push({ id: `bin-room-${r.id}`, x: x + s * 0.35, y, z: zc - 1.25, yaw: 0 });
 }
 
 function buildStoreRoom(gb: GeometryBuilder, r: RoomInfo, y: number): void {

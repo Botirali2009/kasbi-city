@@ -19,6 +19,8 @@ export interface WallOpening {
   k: 'w' | 'bw' | 'd'; // w = regular window, bw = blue reflective curtain glass, d = door
   leaf?: number;
   hinge?: 'a' | 'b';
+  genderAccess?: 'boy' | 'girl';
+  doorLabel?: string;
 }
 
 export interface WallSpec {
@@ -62,6 +64,7 @@ export interface InteractiveDoorSpec {
   hinge: 'a' | 'b';
   style?: 'wood' | 'glass' | 'entranceGlass';
   label?: string;
+  genderAccess?: 'boy' | 'girl';
 }
 
 export interface WaterCoolerSpec {
@@ -213,6 +216,26 @@ export interface RestroomExtraSpec {
   occupied?: boolean;
 }
 
+export interface RestroomStallSpec {
+  id: string;
+  ax: 'x' | 'z';
+  c: number;
+  a: number;
+  b: number;
+  y0: number;
+  y1: number;
+  openSign: number;
+  colorMat: 'lockerBlue' | 'accentWarm';
+  occupied: boolean;
+  roomKind: 'toiletBoys' | 'toiletGirls';
+  bounds: [number, number, number, number];
+  toiletAimX: number;
+  toiletAimY: number;
+  toiletAimZ: number;
+  latchOffsetAlongDoor: number;
+  latchY: number;
+}
+
 export interface IndoorFlagSpec {
   x: number;
   y: number;
@@ -232,6 +255,29 @@ export interface WindowOpeningSpec {
   floorY: number;
   /** Direction (+1 or -1) along the wall normal pointing toward the interior side */
   inwardDir: number;
+}
+
+export interface OpenableWindowSpec {
+  id: string;
+  ax: 'x' | 'z';
+  c: number;
+  h: number;
+  /** Bounds of the openable lower bay pane */
+  paneA: number;
+  paneB: number;
+  y0: number;
+  y1: number;
+  floorY: number;
+  inwardDir: number;
+  hinge: 'a' | 'b';
+}
+
+export interface RoomBinSpec {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
 }
 
 export interface LibraryZoneSpec {
@@ -315,8 +361,12 @@ export class GeometryBuilder {
   public restroomUrinals: RestroomFixtureSpec[] = [];
   public restroomSinks: RestroomFixtureSpec[] = [];
   public restroomExtras: RestroomExtraSpec[] = [];
+  public restroomStalls: RestroomStallSpec[] = [];
   public indoorFlags: IndoorFlagSpec[] = [];
   public windows: WindowOpeningSpec[] = [];
+  public openableWindows: OpenableWindowSpec[] = [];
+  public roomBins: RoomBinSpec[] = [];
+  private winSeq = 0;
   public lamps: Array<[number, number, number]> = [];
   public libraryZone: LibraryZoneSpec | null = null;
   public assemblyHallZone: AssemblyHallZoneSpec | null = null;
@@ -369,6 +419,11 @@ export class GeometryBuilder {
 
       const wing = cx < -35 ? 'L' : cx > 35 ? 'R' : 'M';
       return `${m}|${wing}|${floorBand}`;
+    }
+
+    // Rear outdoor restroom building (x in [-23, -1], z in [-58, -46], y < 6)
+    if (cx >= -23 && cx <= -1 && cz >= -58 && cz <= -46 && cy < 6.0) {
+      return `${m}|W|0`;
     }
 
     // Outdoor yard, stadium, and street (floorBand = 0)
@@ -524,11 +579,56 @@ export class GeometryBuilder {
 
       if (op.k === 'w' || op.k === 'bw') {
         const glassMat = op.k === 'bw' ? 'blueGlass' : 'glass';
-        bx(op.a, op.b, y0, y1, glassMat, 0.015);
+        const n = op.k === 'bw' ? Math.max(2, Math.round((op.b - op.a) / 1.05)) : Math.max(2, Math.round((op.b - op.a) / 1.1));
+        const yy = y0 + (y1 - y0) * 0.7;
+
+        const interiorNeg = o.mn === 'intWall' || o.mn === 'corWall' || o.mn === 'gymWall';
+        const interiorPos = o.mp === 'intWall' || o.mp === 'corWall' || o.mp === 'gymWall';
+        const inwardDir = interiorNeg && !interiorPos ? -1 : interiorPos && !interiorNeg ? 1 : c > 0 ? -1 : 1;
+
+        const sillAboveFloor = y0 - yb;
+        const winSpan = op.b - op.a;
+        const canOpenBay =
+          op.k === 'w' &&
+          sillAboveFloor >= 0.65 &&
+          sillAboveFloor <= 1.25 &&
+          winSpan >= 1.1 &&
+          n >= 2 &&
+          yy - y0 >= 0.85;
+        const makeOpenable = canOpenBay && this.winSeq++ % 2 === 0;
+
+        if (makeOpenable) {
+          // Leave the rightmost lower bay free of static glass so an interactive PVC casement sash sits here cleanly
+          const mLast = op.a + ((op.b - op.a) * (n - 1)) / n;
+          const paneA = mLast + 0.032;
+          const paneB = op.b - 0.055;
+          const paneY0 = y0 + 0.045;
+          const paneY1 = yy - 0.032;
+
+          // Static fixed glass for remaining lower bays + full-width upper transom
+          bx(op.a, paneA, y0, yy - 0.032, 'glass', 0.015);
+          bx(op.a, op.b, yy + 0.032, y1, 'glass', 0.015);
+
+          this.openableWindows.push({
+            id: `win-${this.openableWindows.length + 1}`,
+            ax,
+            c,
+            h,
+            paneA,
+            paneB,
+            y0: paneY0,
+            y1: paneY1,
+            floorY: yb,
+            inwardDir,
+            hinge: 'b',
+          });
+        } else {
+          bx(op.a, op.b, y0, y1, glassMat, 0.015);
+        }
+
         // Perimeter window frame
         bx(op.a, op.a + 0.055, y0, y1, 'white', 0.045);
         bx(op.b - 0.055, op.b, y0, y1, 'white', 0.045);
-        const n = op.k === 'bw' ? Math.max(2, Math.round((op.b - op.a) / 1.05)) : Math.max(2, Math.round((op.b - op.a) / 1.1));
         for (let i = 1; i < n; i++) {
           const m = op.a + ((op.b - op.a) * i) / n;
           bx(m - 0.032, m + 0.032, y0, y1, 'white', 0.04);
@@ -537,20 +637,15 @@ export class GeometryBuilder {
           // Horizontal curtain wall grid mullions matching the real blue glass facade
           const rows = Math.max(2, Math.round((y1 - y0) / 0.92));
           for (let r = 1; r < rows; r++) {
-            const yy = y0 + ((y1 - y0) * r) / rows;
-            bx(op.a, op.b, yy - 0.032, yy + 0.032, 'white', 0.042);
+            const yr = y0 + ((y1 - y0) * r) / rows;
+            bx(op.a, op.b, yr - 0.032, yr + 0.032, 'white', 0.042);
           }
         } else {
-          const yy = y0 + (y1 - y0) * 0.7;
           bx(op.a, op.b, yy - 0.032, yy + 0.032, 'white', 0.04);
         }
         if (op.k === 'w') {
           // Exterior drip sill stays tight on frame; interior 5cm PVC sill (podokonnik) is instanced in archDetails.ts
           bx(op.a - 0.03, op.b + 0.03, y0, y0 + 0.045, 'white', h + 0.015);
-          // Determine interior side by checking which face uses interior wall material
-          const interiorNeg = o.mn === 'intWall' || o.mn === 'corWall' || o.mn === 'gymWall';
-          const interiorPos = o.mp === 'intWall' || o.mp === 'corWall' || o.mp === 'gymWall';
-          const inwardDir = interiorNeg && !interiorPos ? -1 : interiorPos && !interiorNeg ? 1 : c > 0 ? -1 : 1;
           this.windows.push({ ax, c, h, a: op.a, b: op.b, y0, y1, floorY: yb, inwardDir });
         } else {
           bx(op.a - 0.04, op.b + 0.04, y0, y0 + 0.055, 'white', h + 0.06);
@@ -580,6 +675,8 @@ export class GeometryBuilder {
             leaf: op.leaf,
             hinge: op.hinge ?? 'a',
             style: 'wood',
+            genderAccess: op.genderAccess,
+            label: op.doorLabel,
           });
         }
         if (y0 > o.y0 + 0.3 && o.col !== false) {

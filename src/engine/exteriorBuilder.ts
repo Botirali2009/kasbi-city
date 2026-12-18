@@ -137,8 +137,8 @@ export function buildExteriorStatic(gb: GeometryBuilder): void {
   gb.pave(-70.5, -45, 70.0, -42);
   gb.pave(-70.5, -42, -67.5, 10.6);
   gb.pave(66.9, -42, 69.1, 10.6);
-  // Connecting aprons to Rear Restroom, Gym north back exit, and North-East Large Natural Stadium
-  gb.pave(-22, -47.0, -2, -45.0);
+  // Connecting aprons to Rear Restroom (2cm clear of south plinth), Gym north back exit, and Stadium
+  gb.pave(-22, -46.98, -2, -45.0);
   gb.pave(51.4, -42, 54.6, -35.0);
   gb.pave(57, -64, 65, -45);
   gb.pave(18.5, -122, 22.0, -45);

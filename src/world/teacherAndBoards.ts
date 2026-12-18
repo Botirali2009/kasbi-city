@@ -7,6 +7,7 @@ import type {
   TeacherStationSpec,
 } from '../engine/geometryBuilder';
 import type { QualityPreset } from '../types/scene';
+import { gameClock } from '../sim/gameClock';
 import {
   buildRoomChunkRecord,
   classifyRoomBucket,
@@ -744,10 +745,9 @@ export function buildTeacherAndBoards(
 
   const updateClocks = (forceAll = false) => {
     if (clockBatches.length === 0) return;
-    const now = new Date();
-    const s = now.getSeconds();
-    const m = now.getMinutes() + s / 60;
-    const h = (now.getHours() % 12) + m / 60;
+    const s = gameClock.getSecond();
+    const m = gameClock.getMinute() + s / 60;
+    const h = (gameClock.getHour() % 12) + m / 60;
 
     // Clockwise rotation around local +Z is NEGATIVE Z rotation
     const secAng = -(s / 60) * Math.PI * 2;

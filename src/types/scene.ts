@@ -1,3 +1,6 @@
+import type { NeedsState } from '../sim/needs';
+import type { SchedulePhase } from '../sim/schedule';
+
 export type QualityPreset = 'low' | 'medium' | 'high';
 
 export type RoomKind =
@@ -49,16 +52,73 @@ export interface DevInfo {
   raw: string;
 }
 
+export type PlayerGender = 'boy' | 'girl';
+
 export interface UserSettings {
   quality: QualityPreset;
+  chunkDistance: number;
+  fov: number;
+  shadows: boolean;
+  shaderEffects: boolean;
   sensitivity: number;
   invertY: boolean;
   headBob: boolean;
   sound: boolean;
+  playerGender: PlayerGender;
 }
 
+export type InteractionKind =
+  | 'door'
+  | 'stallDoor'
+  | 'toilet'
+  | 'soap'
+  | 'dryer'
+  | 'window'
+  | 'lightSwitch'
+  | 'trashBin'
+  | 'faucet'
+  | 'cooler'
+  | 'pc'
+  | 'smartboard'
+  | 'stageScreen'
+  | 'stageLights'
+  | 'basketball'
+  | 'locker'
+  | 'fireCabinet'
+  | 'extinguisher'
+  | 'buffet'
+  | 'goHome';
+
+export type InteractionIconName =
+  | 'door-open'
+  | 'door-closed'
+  | 'lock'
+  | 'clock'
+  | 'wind'
+  | 'wind-off'
+  | 'lightbulb'
+  | 'lightbulb-off'
+  | 'trash'
+  | 'droplets'
+  | 'droplets-off'
+  | 'droplet'
+  | 'cup-soda'
+  | 'monitor'
+  | 'tv'
+  | 'circle-dot'
+  | 'archive'
+  | 'archive-restore'
+  | 'fire-extinguisher'
+  | 'flame'
+  | 'utensils'
+  | 'house';
+
 export interface InteractionPrompt {
-  kind: 'door' | 'cooler' | 'pc' | 'smartboard' | 'stageScreen' | 'stageLights' | 'basketball';
+  id: string;
+  kind: InteractionKind;
+  icon: InteractionIconName;
+  state?: string;
+  disabled?: boolean;
   action: string;
   label: string;
 }
@@ -107,7 +167,19 @@ export interface LoadingProgress {
   detail: string;
 }
 
+export interface ClockHudSnapshot {
+  formatted: string;
+  minutes: number;
+  dayIndex: number;
+  phase: SchedulePhase;
+  timeScale: number;
+  debug10x: boolean;
+}
+
 export interface HudSnapshot {
+  started: boolean;
+  paused: boolean;
+  hasSave: boolean;
   location: string;
   dev: DevInfo;
   fly: boolean;
@@ -118,11 +190,20 @@ export interface HudSnapshot {
   inElevator: boolean;
   currentFloor: number;
   interaction: InteractionPrompt | null;
+  heldItem: 'cup' | 'extinguisher' | null;
+  extinguisherSpraying?: boolean;
   toast: string | null;
   busy: boolean;
   basketball: BasketballHudSnapshot;
   perfOverlay: boolean;
   perfStats: PerfStats | null;
+  clock: ClockHudSnapshot;
+  needs: NeedsState;
+  buffetOpen: boolean;
+  sleepFadeOpacity: number;
+  toiletFadeOpacity: number;
+  toiletBlackoutActive: boolean;
+  tiredVignette: number;
 }
 
 export interface JoystickState {

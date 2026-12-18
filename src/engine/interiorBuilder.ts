@@ -350,12 +350,32 @@ export function buildMainBuilding(gb: GeometryBuilder): void {
       const nwSpecialKind: RoomKind = f === 2 ? 'informatics' : 'chemistry';
       n++;
       const idBoys = gb.addRoom(f, n, -26.9, -7.2, -23.66, -1.7, 'toiletBoys');
-      ops.push({ a: -25.8, b: -24.7, y0: 0, y1: 2.15, k: 'd', leaf: -1, hinge: 'a' });
+      ops.push({
+        a: -25.8,
+        b: -24.7,
+        y0: 0,
+        y1: 2.15,
+        k: 'd',
+        leaf: -1,
+        hinge: 'a',
+        genderAccess: 'boy',
+        doorLabel: "Hojatxona (O'g'il)",
+      });
       gb.plateX(idBoys, -25.25, -1.6, -1, y);
 
       n++;
       const idGirls = gb.addRoom(f, n, -23.5, -7.2, -20.25, -1.7, 'toiletGirls');
-      ops.push({ a: -22.4, b: -21.3, y0: 0, y1: 2.15, k: 'd', leaf: -1, hinge: 'a' });
+      ops.push({
+        a: -22.4,
+        b: -21.3,
+        y0: 0,
+        y1: 2.15,
+        k: 'd',
+        leaf: -1,
+        hinge: 'a',
+        genderAccess: 'girl',
+        doorLabel: 'Hojatxona (Qiz)',
+      });
       gb.plateX(idGirls, -21.85, -1.6, -1, y);
 
       n++;
@@ -1493,6 +1513,7 @@ function buildLeftBlock(gb: GeometryBuilder): void {
     }
     gb.lampAt(-43.4, 4.2, y2 + 0.85);
     gb.lampAt(-43.4, 7.0, y2 + 0.85);
+    gb.roomBins.push({ id: 'bin-left-kichik', x: -46.18, y: y2, z: 2.15, yaw: Math.PI * 0.5 });
   }
 
   // Entry north divider closing between YC (-40.3) and spine corridor (-46.6) at z = -1.7 (south wall of Informatika!)
@@ -1710,6 +1731,7 @@ function buildLeftBlock(gb: GeometryBuilder): void {
     gb.lampAt(-61.8, -16.8, y2 + 0.85);
     gb.lampAt(-57.6, -16.8, y2 + 0.85);
     gb.lampAt(-52.5, -16.8, y2 + 0.85);
+    gb.roomBins.push({ id: 'bin-left-library', x: -49.45, y: y2, z: -15.85, yaw: -Math.PI * 0.5 });
 
     gb.libraryZone = {
       x0: -65.7,
@@ -1841,6 +1863,7 @@ function buildLeftBlock(gb: GeometryBuilder): void {
     gb.lampAt(-61.8, -31.0, y2 + 0.85);
     gb.lampAt(-53.5, -25.0, y2 + 0.85);
     gb.lampAt(-53.5, -31.0, y2 + 0.85);
+    gb.roomBins.push({ id: 'bin-left-robotics', x: -49.45, y: y2, z: -22.25, yaw: -Math.PI * 0.5 });
   }
 
   // 4) 1X EAST SIDE: Long Narrow Informatics Hall (x = -46.5..-40.3, z = -30.7..-1.8 -> 6.2m x 28.9m = 179 m2!)
@@ -1949,6 +1972,7 @@ function buildLeftBlock(gb: GeometryBuilder): void {
       gb.lampAt(-45.0, lz, y2 + 0.85);
       gb.lampAt(-41.9, lz, y2 + 0.85);
     }
+    gb.roomBins.push({ id: 'bin-left-informatics', x: -46.22, y: y2, z: -15.4, yaw: Math.PI * 0.5 });
   }
 }
 
@@ -1964,9 +1988,14 @@ function buildRearRestroomBuilding(gb: GeometryBuilder): void {
   const y = 0.28;
   const H = 3.5;
 
-  // Elevated tiled floor slab (connects cleanly to main rear apron in exteriorBuilder -> ZERO overlapping pavers!)
-  gb.box(X0, 0, Z0, X1, y, Z1, { d: 'plinth', py: 'restroomTile' });
+  // Elevated tiled floor slab (ny: null skips invisible underside; exterior walls start at y0=y so zero Z-fighting!)
+  gb.box(X0, 0, Z0, X1, y, Z1, { d: 'plinth', py: 'restroomTile', ny: null });
   gb.addPlat(X0, Z0, X1, Z1, y);
+  // Two crisp entry threshold steps leading up onto the 0.28m plinth (aligned with collision ramps)
+  gb.box(-18.2, 0.06, -46.98, -15.8, 0.17, -45.8, { d: 'concrete', py: 'marbleSteps', ny: null });
+  gb.box(-18.1, 0.17, -46.98, -15.9, 0.275, -46.38, { d: 'concrete', py: 'marbleSteps', ny: null });
+  gb.box(-8.2, 0.06, -46.98, -5.8, 0.17, -45.8, { d: 'concrete', py: 'marbleSteps', ny: null });
+  gb.box(-8.1, 0.17, -46.98, -5.9, 0.275, -46.38, { d: 'concrete', py: 'marbleSteps', ny: null });
   gb.addRamp(-18.2, -47.0, -15.8, -45.8, y, 0);
   gb.addRamp(-8.2, -47.0, -5.8, -45.8, y, 0);
 
@@ -1977,23 +2006,43 @@ function buildRearRestroomBuilding(gb: GeometryBuilder): void {
     t: 0.3,
     a0: X0,
     a1: X1,
-    y0: 0,
+    y0: y,
     y1: H,
     yb: y,
     mn: 'restroomTile',
     mp: 'plaster',
     ops: [
-      { a: -17.7, b: -16.3, y0: 0, y1: 2.15, k: 'd', leaf: -1, hinge: 'a' },
-      { a: -7.7, b: -6.3, y0: 0, y1: 2.15, k: 'd', leaf: -1, hinge: 'a' },
+      {
+        a: -17.7,
+        b: -16.3,
+        y0: 0,
+        y1: 2.15,
+        k: 'd',
+        leaf: -1,
+        hinge: 'a',
+        genderAccess: 'boy',
+        doorLabel: "Orqa hojatxona (O'g'il)",
+      },
+      {
+        a: -7.7,
+        b: -6.3,
+        y0: 0,
+        y1: 2.15,
+        k: 'd',
+        leaf: -1,
+        hinge: 'a',
+        genderAccess: 'girl',
+        doorLabel: 'Orqa hojatxona (Qiz)',
+      },
       { a: -20.8, b: -19.0, y0: 1.8, y1: 2.6, k: 'w' },
       { a: -14.8, b: -13.0, y0: 1.8, y1: 2.6, k: 'w' },
       { a: -11.0, b: -9.2, y0: 1.8, y1: 2.6, k: 'w' },
       { a: -5.0, b: -3.2, y0: 1.8, y1: 2.6, k: 'w' },
     ],
   });
-  gb.wall({ ax: 'x', c: Z0 + 0.15, t: 0.3, a0: X0, a1: X1, y0: 0, y1: H, yb: y, mn: 'plaster', mp: 'restroomTile', ops: [{ a: -19.5, b: -14.5, y0: 1.9, y1: 2.6, k: 'w' }, { a: -9.5, b: -4.5, y0: 1.9, y1: 2.6, k: 'w' }] });
-  gb.wall({ ax: 'z', c: X0 + 0.15, t: 0.3, a0: Z0, a1: Z1, y0: 0, y1: H, yb: y, mn: 'plaster', mp: 'restroomTile' });
-  gb.wall({ ax: 'z', c: X1 - 0.15, t: 0.3, a0: Z0, a1: Z1, y0: 0, y1: H, yb: y, mn: 'restroomTile', mp: 'plaster' });
+  gb.wall({ ax: 'x', c: Z0 + 0.15, t: 0.3, a0: X0, a1: X1, y0: y, y1: H, yb: y, mn: 'plaster', mp: 'restroomTile', ops: [{ a: -19.5, b: -14.5, y0: 1.9, y1: 2.6, k: 'w' }, { a: -9.5, b: -4.5, y0: 1.9, y1: 2.6, k: 'w' }] });
+  gb.wall({ ax: 'z', c: X0 + 0.15, t: 0.3, a0: Z0, a1: Z1, y0: y, y1: H, yb: y, mn: 'plaster', mp: 'restroomTile' });
+  gb.wall({ ax: 'z', c: X1 - 0.15, t: 0.3, a0: Z0, a1: Z1, y0: y, y1: H, yb: y, mn: 'restroomTile', mp: 'plaster' });
   gb.wall({ ax: 'z', c: XM, t: 0.24, a0: Z0 + 0.3, a1: Z1 - 0.3, y0: y, y1: H, mn: 'restroomTile', mp: 'restroomTile' });
 
   // Roof & cornice
@@ -2004,16 +2053,38 @@ function buildRearRestroomBuilding(gb: GeometryBuilder): void {
   gb.plateX("O'G'IL BOLLAR", -17.0, Z1 + 0.04, -1, y);
   gb.plateX('QIZ BOLLAR', -7.0, Z1 + 0.04, -1, y);
 
-  // LEFT SIDE (-21.7..-12.2): Boys' Restroom — 6 HPL stalls + sculpted toilets + 5 urinals + 5 recessed sinks
+  // LEFT SIDE (-21.7..-12.2): Boys' Restroom — 6 HPL interactive stalls + sculpted toilets + 5 urinals + 5 recessed sinks
   for (let i = 0; i < 6; i++) {
     const sx = -21.4 + i * 1.48;
     gb.box(sx, y + 0.14, Z0 + 0.35, sx + 0.045, y + 2.05, Z0 + 2.25, 'lockerGrey');
     gb.box(sx, y, Z0 + 2.1, sx + 0.045, y + 0.14, Z0 + 2.16, 'rail');
-    gb.box(sx + 0.045, y + 0.14, Z0 + 2.2, sx + 1.15, y + 2.0, Z0 + 2.25, 'lockerBlue');
-    gb.restroomExtras.push({ kind: 'stallLatch', x: sx + 1.04, y: y + 1.04, z: Z0 + 2.24, yaw: 0, occupied: i % 3 === 1 });
+    gb.box(sx + 1.08, y + 0.14, Z0 + 2.2, sx + 1.48, y + 2.05, Z0 + 2.25, 'lockerGrey');
+    gb.addCol(sx - 0.01, Z0 + 0.35, sx + 0.055, Z0 + 2.25, y, y + 2.05);
+    gb.addCol(sx + 1.08, Z0 + 2.19, sx + 1.48, Z0 + 2.26, y, y + 2.05);
+    gb.addCol(sx + 0.54, Z0 + 0.35, sx + 0.96, Z0 + 0.96, y, y + 0.85);
     gb.restroomToilets.push({ x: sx + 0.75, y, z: Z0 + 0.36, yaw: 0 });
+    gb.restroomStalls.push({
+      id: `rear-boys-stall-${i}`,
+      ax: 'x',
+      c: Z0 + 2.225,
+      a: sx + 0.045,
+      b: sx + 1.08,
+      y0: y + 0.14,
+      y1: y + 2.0,
+      openSign: -1,
+      colorMat: 'lockerBlue',
+      occupied: i % 3 === 1,
+      roomKind: 'toiletBoys',
+      bounds: [sx + 0.045, Z0 + 0.35, sx + 1.48, Z0 + 2.2],
+      toiletAimX: sx + 0.75,
+      toiletAimY: y + 0.46,
+      toiletAimZ: Z0 + 0.74,
+      latchOffsetAlongDoor: 0.94,
+      latchY: y + 1.04,
+    });
   }
-  gb.addCol(-21.5, Z0 + 0.35, -12.4, Z0 + 2.3, y, y + 2.1);
+  gb.box(-21.4 + 6 * 1.48, y + 0.14, Z0 + 0.35, -21.4 + 6 * 1.48 + 0.045, y + 2.05, Z0 + 2.25, 'lockerGrey');
+  gb.addCol(-21.4 + 6 * 1.48 - 0.01, Z0 + 0.35, -21.4 + 6 * 1.48 + 0.055, Z0 + 2.25, y, y + 2.05);
   // 5 Sculpted Ceramic Urinals along west wall with HPL privacy dividers
   for (let i = 0; i < 5; i++) {
     const uz = -53.6 + i * 1.15;
@@ -2029,32 +2100,76 @@ function buildRearRestroomBuilding(gb: GeometryBuilder): void {
     gb.restroomExtras.push({ kind: 'soap', x: XM - 0.16, y: y + 1.14, z: sz + 0.35, yaw: -Math.PI * 0.5 });
   }
   gb.restroomExtras.push(
-    { kind: 'dryer', x: XM - 0.16, y: y + 1.18, z: -47.55, yaw: -Math.PI * 0.5 },
-    { kind: 'towel', x: XM - 0.16, y: y + 1.42, z: -47.05, yaw: -Math.PI * 0.5 },
-    { kind: 'bin', x: XM - 0.35, y, z: -47.3, yaw: 0 },
+    { kind: 'dryer', x: XM - 0.16, y: y + 1.12, z: -47.62, yaw: -Math.PI * 0.5 },
+    { kind: 'towel', x: XM - 0.16, y: y + 1.48, z: -47.58, yaw: -Math.PI * 0.5 },
+    { kind: 'bin', x: XM - 0.36, y, z: -47.58, yaw: 0 },
     { kind: 'vent', x: -17.0, y: y + 3.23, z: -51.0, yaw: 0 },
   );
   gb.addCol(XM - 0.74, -53.6, XM - 0.12, -48.0, y, y + 1.0);
 
-  // RIGHT SIDE (-11.8..-2.3): Girls' Restroom — 8 HPL stalls + sculpted toilets + 6 recessed sinks
+  // RIGHT SIDE (-11.8..-2.3): Girls' Restroom — 8 HPL interactive stalls + sculpted toilets + 6 recessed sinks
   for (let i = 0; i < 6; i++) {
     const sx = -11.4 + i * 1.48;
     gb.box(sx, y + 0.14, Z0 + 0.35, sx + 0.045, y + 2.05, Z0 + 2.25, 'lockerGrey');
     gb.box(sx, y, Z0 + 2.1, sx + 0.045, y + 0.14, Z0 + 2.16, 'rail');
-    gb.box(sx + 0.045, y + 0.14, Z0 + 2.2, sx + 1.15, y + 2.0, Z0 + 2.25, 'accentWarm');
-    gb.restroomExtras.push({ kind: 'stallLatch', x: sx + 1.04, y: y + 1.04, z: Z0 + 2.24, yaw: 0, occupied: i % 4 === 2 });
+    gb.box(sx + 1.08, y + 0.14, Z0 + 2.2, sx + 1.48, y + 2.05, Z0 + 2.25, 'lockerGrey');
+    gb.addCol(sx - 0.01, Z0 + 0.35, sx + 0.055, Z0 + 2.25, y, y + 2.05);
+    gb.addCol(sx + 1.08, Z0 + 2.19, sx + 1.48, Z0 + 2.26, y, y + 2.05);
+    gb.addCol(sx + 0.54, Z0 + 0.35, sx + 0.96, Z0 + 0.96, y, y + 0.85);
     gb.restroomToilets.push({ x: sx + 0.75, y, z: Z0 + 0.36, yaw: 0 });
+    gb.restroomStalls.push({
+      id: `rear-girls-n-stall-${i}`,
+      ax: 'x',
+      c: Z0 + 2.225,
+      a: sx + 0.045,
+      b: sx + 1.08,
+      y0: y + 0.14,
+      y1: y + 2.0,
+      openSign: -1,
+      colorMat: 'accentWarm',
+      occupied: i % 4 === 2,
+      roomKind: 'toiletGirls',
+      bounds: [sx + 0.045, Z0 + 0.35, sx + 1.48, Z0 + 2.2],
+      toiletAimX: sx + 0.75,
+      toiletAimY: y + 0.46,
+      toiletAimZ: Z0 + 0.74,
+      latchOffsetAlongDoor: 0.94,
+      latchY: y + 1.04,
+    });
   }
-  gb.addCol(-11.5, Z0 + 0.35, -2.5, Z0 + 2.3, y, y + 2.1);
+  gb.box(-11.4 + 6 * 1.48, y + 0.14, Z0 + 0.35, -11.4 + 6 * 1.48 + 0.045, y + 2.05, Z0 + 2.25, 'lockerGrey');
+  gb.addCol(-11.4 + 6 * 1.48 - 0.01, Z0 + 0.35, -11.4 + 6 * 1.48 + 0.055, Z0 + 2.25, y, y + 2.05);
   // 2 extra stalls along east wall (total 8 stalls!)
   for (let i = 0; i < 2; i++) {
     const sz = -53.4 + i * 1.5;
     gb.box(X1 - 2.15, y + 0.14, sz, X1 - 0.32, y + 2.05, sz + 0.045, 'lockerGrey');
-    gb.box(X1 - 2.15, y + 0.14, sz + 0.045, X1 - 2.1, y + 2.0, sz + 1.15, 'accentWarm');
-    gb.restroomExtras.push({ kind: 'stallLatch', x: X1 - 2.14, y: y + 1.04, z: sz + 1.04, yaw: -Math.PI * 0.5, occupied: i === 1 });
+    gb.box(X1 - 2.15, y + 0.14, sz + 1.08, X1 - 2.1, y + 2.05, sz + 1.5, 'lockerGrey');
+    gb.addCol(X1 - 2.15, sz - 0.01, X1 - 0.32, sz + 0.055, y, y + 2.05);
+    gb.addCol(X1 - 2.16, sz + 1.08, X1 - 2.09, sz + 1.5, y, y + 2.05);
+    gb.addCol(X1 - 0.94, sz + 0.52, X1 - 0.32, sz + 0.92, y, y + 0.85);
     gb.restroomToilets.push({ x: X1 - 0.35, y, z: sz + 0.72, yaw: -Math.PI * 0.5 });
+    gb.restroomStalls.push({
+      id: `rear-girls-e-stall-${i}`,
+      ax: 'z',
+      c: X1 - 2.125,
+      a: sz + 0.045,
+      b: sz + 1.08,
+      y0: y + 0.14,
+      y1: y + 2.0,
+      openSign: -1,
+      colorMat: 'accentWarm',
+      occupied: i === 1,
+      roomKind: 'toiletGirls',
+      bounds: [X1 - 2.1, sz + 0.045, X1 - 0.32, sz + 1.5],
+      toiletAimX: X1 - 0.72,
+      toiletAimY: y + 0.46,
+      toiletAimZ: sz + 0.72,
+      latchOffsetAlongDoor: 0.94,
+      latchY: y + 1.04,
+    });
   }
-  gb.addCol(X1 - 2.2, -53.5, X1 - 0.3, -50.3, y, y + 2.1);
+  gb.box(X1 - 2.15, y + 0.14, -50.4, X1 - 0.32, y + 2.05, -50.355, 'lockerGrey');
+  gb.addCol(X1 - 2.15, -50.41, X1 - 0.32, -50.345, y, y + 2.05);
   // 6 Recessed Sinks + curved sensor faucets + long mirror along center dividing wall
   gb.box(XM + 0.14, y + 0.76, -53.8, XM + 0.72, y + 0.84, -47.8, 'white');
   gb.box(XM + 0.13, y + 1.05, -53.7, XM + 0.18, y + 1.98, -47.9, { d: 'rail', px: 'mirror' });
@@ -2064,9 +2179,9 @@ function buildRearRestroomBuilding(gb: GeometryBuilder): void {
     gb.restroomExtras.push({ kind: 'soap', x: XM + 0.16, y: y + 1.14, z: sz + 0.32, yaw: Math.PI * 0.5 });
   }
   gb.restroomExtras.push(
-    { kind: 'dryer', x: XM + 0.16, y: y + 1.18, z: -47.45, yaw: Math.PI * 0.5 },
-    { kind: 'towel', x: XM + 0.16, y: y + 1.42, z: -46.95, yaw: Math.PI * 0.5 },
-    { kind: 'bin', x: XM + 0.35, y, z: -47.2, yaw: 0 },
+    { kind: 'dryer', x: XM + 0.16, y: y + 1.12, z: -47.58, yaw: Math.PI * 0.5 },
+    { kind: 'towel', x: XM + 0.16, y: y + 1.48, z: -47.55, yaw: Math.PI * 0.5 },
+    { kind: 'bin', x: XM + 0.36, y, z: -47.58, yaw: 0 },
     { kind: 'vent', x: -7.0, y: y + 3.23, z: -51.0, yaw: 0 },
   );
   gb.addCol(XM + 0.12, -53.8, XM + 0.74, -47.8, y, y + 1.0);

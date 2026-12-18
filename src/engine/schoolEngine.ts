@@ -10,17 +10,31 @@ import { createDevZoneGroup, formatDevInfo, resolveLocationName } from './devZon
 import { FootstepSynth, type SurfaceType } from './footsteps';
 import { DEFAULT_POSTFX_TUNING, PostFx, type PostFxLevel, type PostFxTuning } from './postFx';
 import { DRINK_DURATION, InteractableManager, PC_BOOT_DURATION } from './interactables';
+import {
+  InteractionRegistry,
+  buildAllRoomZones,
+  resolveArchitecturalZone,
+  type ArchitecturalZone,
+  type InteractableContext,
+} from './interaction';
 import { buildArchitecturalDetails, type ArchDetailsHandle } from '../world/archDetails';
 import { buildClassroomFurniture, type Stage2ModuleHandle } from '../world/classroomFurniture';
 import { buildTeacherAndBoards, type TeacherBoardsHandle } from '../world/teacherAndBoards';
 import { buildComputerLabStations } from '../world/computerLab';
-import { buildCorridorFurniture } from '../world/corridorFurniture';
-import { buildRestroomFixtures } from '../world/restrooms';
+import { buildCorridorFurniture, type CorridorFurnitureHandle } from '../world/corridorFurniture';
+import { buildRestroomFixtures, type RestroomsHandle } from '../world/restrooms';
 import { buildLibraryInterior } from '../world/library';
 import { buildAssemblyHall, type AssemblyHallHandle } from '../world/assemblyHall';
 import { buildElevatorSystem, type ElevatorHandle } from '../world/elevator';
 import { buildStreetAndYard, type StreetYardHandle } from '../world/streetAndYard';
 import { buildBasketballPhysics, type BasketballCourtHandle } from '../world/basketballPhysics';
+import { buildInteractiveWindows, type InteractiveWindowsHandle } from '../world/interactiveWindows';
+import { createHeldItemsManager, type HeldItemsHandle } from '../world/heldItems';
+import { DayNightController } from '../world/dayNightCycle';
+import { buildCanteenBuffetAndGate, type CanteenBuffetHandle } from '../world/canteenBuffet';
+import { gameClock } from '../sim/gameClock';
+import { PlayerNeeds, type BuffetFoodId } from '../sim/needs';
+import { clearSavedGame, hasSavedGame, loadSavedGame, saveGameState } from '../sim/persistence';
 import { SceneOptimizer, type ZoneCullingTargets } from './optimizer';
 import type { PcStationSpec, WaterCoolerSpec } from './geometryBuilder';
 import type {
@@ -132,23 +146,40 @@ function detectInitialQuality(): QualityPreset {
 }
 
 function loadSavedSettings(defaultQuality: QualityPreset): UserSettings {
+  const qDefaults = QUALITY_CONFIG[defaultQuality];
   const fallback: UserSettings = {
     quality: defaultQuality,
+    chunkDistance: 1.0,
+    fov: 62,
+    shadows: qDefaults.shadows,
+    shaderEffects: qDefaults.postFx !== null,
     sensitivity: 1.0,
     invertY: false,
     headBob: true,
     sound: true,
+    playerGender: 'boy',
   };
   try {
     const raw = window.localStorage.getItem(SETTINGS_KEY);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<UserSettings>;
+    const q: QualityPreset =
+      parsed.quality === 'low' || parsed.quality === 'medium' || parsed.quality === 'high'
+        ? parsed.quality
+        : fallback.quality;
+    const tierCfg = QUALITY_CONFIG[q];
     return {
-      quality: parsed.quality === 'low' || parsed.quality === 'medium' || parsed.quality === 'high' ? parsed.quality : fallback.quality,
+      quality: q,
+      chunkDistance:
+        typeof parsed.chunkDistance === 'number' ? clamp(parsed.chunkDistance, 0.6, 1.4) : fallback.chunkDistance,
+      fov: typeof parsed.fov === 'number' ? clamp(Math.round(parsed.fov), 55, 85) : fallback.fov,
+      shadows: typeof parsed.shadows === 'boolean' ? parsed.shadows : tierCfg.shadows,
+      shaderEffects: typeof parsed.shaderEffects === 'boolean' ? parsed.shaderEffects : tierCfg.postFx !== null,
       sensitivity: typeof parsed.sensitivity === 'number' ? clamp(parsed.sensitivity, 0.35, 2.5) : fallback.sensitivity,
       invertY: typeof parsed.invertY === 'boolean' ? parsed.invertY : fallback.invertY,
       headBob: typeof parsed.headBob === 'boolean' ? parsed.headBob : fallback.headBob,
       sound: typeof parsed.sound === 'boolean' ? parsed.sound : fallback.sound,
+      playerGender: parsed.playerGender === 'girl' ? 'girl' : 'boy',
     };
   } catch {
     return fallback;
@@ -189,7 +220,13 @@ export class SchoolEngine {
   private scene!: THREE.Scene;
   private camera!: THREE.PerspectiveCamera;
   private sunLight!: THREE.DirectionalLight;
+  private hemiLight!: THREE.HemisphereLight;
+  private ambLight!: THREE.AmbientLight;
+  private fillLight!: THREE.DirectionalLight;
+  private roomLocalLight!: THREE.PointLight;
   private interiorLights: THREE.PointLight[] = [];
+  private interiorBaseIntensities: number[] = [];
+  private roomDimAmount = 0;
   private fog!: THREE.Fog;
   private skyMesh!: THREE.Mesh;
   private envRenderTarget: THREE.WebGLRenderTarget | null = null;
@@ -203,6 +240,9 @@ export class SchoolEngine {
   private archDetails: ArchDetailsHandle | null = null;
   private stage2Modules: Stage2ModuleHandle[] = [];
   private teacherBoards: TeacherBoardsHandle | null = null;
+  private corridorFurn: CorridorFurnitureHandle | null = null;
+  private restrooms: RestroomsHandle | null = null;
+  private interactiveWindows: InteractiveWindowsHandle | null = null;
   private assemblyHall: AssemblyHallHandle | null = null;
   private elevator: ElevatorHandle | null = null;
   private streetYard: StreetYardHandle | null = null;
@@ -218,6 +258,37 @@ export class SchoolEngine {
   private extraDisposables: Array<{ dispose: () => void }> = [];
   private flags: AnimatedFlag[] = [];
   private interactables!: InteractableManager;
+  private interactionRegistry = new InteractionRegistry();
+  private archZones: ArchitecturalZone[] = [];
+  private heldItem: 'cup' | 'extinguisher' | null = null;
+  private extinguisherSpraying = false;
+  private heldItems: HeldItemsHandle | null = null;
+  private canteenBuffet: CanteenBuffetHandle | null = null;
+  private needs = new PlayerNeeds();
+  private dayNight = new DayNightController();
+  private bellUnsub: (() => void) | null = null;
+  private buffetOpen = false;
+  private debug10x = false;
+  private restoredSaveOnBoot = false;
+  private saveTimer = 0;
+  private sleepTransition: { elapsed: number; swapped: boolean } | null = null;
+  private sleepFadeOpacity = 0;
+  private needsHandwash = false;
+  private toiletTransition: { elapsed: number; flushed: boolean } | null = null;
+  private toiletFadeOpacity = 0;
+  private toiletBlackoutActive = false;
+  private lookVec = new THREE.Vector3();
+  private interactCtx: InteractableContext = {
+    playerPos: new THREE.Vector3(),
+    playerFloorY: 0,
+    lookDir: new THREE.Vector3(0, 0, -1),
+    isFly: false,
+    isBusy: false,
+    inElevator: false,
+    heldItem: null,
+    basketballHolding: false,
+    currentZoneId: 'global',
+  };
 
   private col: CollisionBox[] = [];
   private sur: SurfaceEntry[] = [];
@@ -309,21 +380,27 @@ export class SchoolEngine {
   private lowPolishElapsed = 0;
   private lowPolishFrames = 0;
   private lowShadowFrame = 0;
+  private manualVisualOverride = false;
 
   // Constants
   private readonly PLAYER_R = 0.32;
   private readonly EYE_H = 1.52;
-  private readonly BASE_FOV = 62;
-  private readonly SPRINT_FOV = 69;
 
   constructor(container: HTMLElement, callbacks: EngineCallbacks) {
     this.container = container;
     this.callbacks = callbacks;
     this.isSoftwareGl = detectSoftwareWebGL();
     this.settings = loadSavedSettings(detectInitialQuality());
+    this.currentFov = this.settings.fov;
     this.rendererLabel = 'WebGL2 PBR';
     this.footsteps = new FootstepSynth();
     this.footsteps.setEnabled(this.settings.sound);
+    gameClock.setTimeScale(1, 'debug');
+    this.bellUnsub = gameClock.subscribe('bell', ({ kind, lesson }) => {
+      if (!this.started || this.isPreloading) return;
+      this.footsteps.playSchoolBell(kind);
+      this.showToast(kind === 'start' ? `${lesson.lesson} boshlandi` : `${lesson.lesson} tugadi`);
+    });
 
     try {
       this.emitLoading({
@@ -359,7 +436,7 @@ export class SchoolEngine {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.92;
-    this.renderer.shadowMap.enabled = !this.isSoftwareGl && q.shadows;
+    this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.settings.shadows;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     const width = Math.max(1, this.container.clientWidth || window.innerWidth);
@@ -375,13 +452,15 @@ export class SchoolEngine {
     this.container.appendChild(this.renderer.domElement);
 
     // Near plane 0.05 prevents clipping close-up 3D drinking cups & monitor bezels; far matches fogFar (Low 320, Med 440, High 560)
-    this.camera = new THREE.PerspectiveCamera(this.BASE_FOV, width / height, 0.05, q.fogFar);
+    this.camera = new THREE.PerspectiveCamera(this.settings.fov, width / height, 0.05, q.fogFar);
     this.camera.rotation.order = 'YXZ';
   }
 
   private initScene(): void {
     const q = QUALITY_CONFIG[this.settings.quality];
     this.scene = new THREE.Scene();
+    this.scene.add(this.camera);
+    this.heldItems = createHeldItemsManager(this.scene, this.camera, this.settings.quality);
     this.scene.background = new THREE.Color(0xc8dcf0);
     this.fog = new THREE.Fog(0xd4e3f0, 140, q.fogFar);
     this.scene.fog = this.fog;
@@ -391,14 +470,16 @@ export class SchoolEngine {
     const hemi = new THREE.HemisphereLight(0xc9e0ff, 0x877f6b, 0.4);
     hemi.position.set(0, 60, 0);
     this.scene.add(hemi);
+    this.hemiLight = hemi;
 
     const amb = new THREE.AmbientLight(0xffffff, 0.09);
     this.scene.add(amb);
+    this.ambLight = amb;
 
     // Sun direction aligned directly with Poly Haven kloofendal_43d_clear_puresky HDRI sun peak (elev ~50 deg, az ~30 deg)
     this.sunLight = new THREE.DirectionalLight(0xfff3de, 1.45);
     this.sunLight.position.set(70, 96, 41);
-    this.sunLight.castShadow = !this.isSoftwareGl && q.shadows;
+    this.sunLight.castShadow = !this.isSoftwareGl && this.settings.shadows;
     this.sunLight.shadow.mapSize.set(q.shadowMapSize, q.shadowMapSize);
     this.sunLight.shadow.camera.near = 10;
     this.sunLight.shadow.camera.far = 280;
@@ -415,6 +496,10 @@ export class SchoolEngine {
     const fillLight = new THREE.DirectionalLight(0xcfe2ff, 0.22);
     fillLight.position.set(-55, 45, -60);
     this.scene.add(fillLight);
+    this.fillLight = fillLight;
+
+    this.roomLocalLight = new THREE.PointLight(0xfff1d8, 0, 14, 1.5);
+    this.scene.add(this.roomLocalLight);
 
     // Warm-white interior ceiling bounce lights (Low: 0, Medium: 3, High: 7)
     const lightSpecs: Array<[number, number, number, number, number]> = [
@@ -433,6 +518,7 @@ export class SchoolEngine {
       this.scene.add(pl);
       return pl;
     });
+    this.interiorBaseIntensities = this.interiorLights.map((pl) => pl.intensity);
 
     const maxAniso = Math.min(this.renderer.capabilities.getMaxAnisotropy(), q.anisotropy);
     this.matLib = createMaterialLibrary(maxAniso, this.isSoftwareGl, this.settings.quality);
@@ -447,7 +533,7 @@ export class SchoolEngine {
     });
     this.skyMesh = new THREE.Mesh(skyGeo, skyMat);
     this.skyMesh.scale.setScalar((q.fogFar * 0.88) / 260);
-    this.skyMesh.renderOrder = -1;
+    this.skyMesh.renderOrder = -2;
     this.scene.add(this.skyMesh);
     this.extraDisposables.push(skyGeo, skyMat);
 
@@ -472,10 +558,15 @@ export class SchoolEngine {
     const restrooms = buildRestroomFixtures(gb, this.matLib.mats, this.settings.quality);
     const library = buildLibraryInterior(gb, this.matLib.mats, this.settings.quality);
     this.assemblyHall = buildAssemblyHall(gb, this.matLib.mats, this.settings.quality);
+    this.corridorFurn = corridorFurn;
+    this.restrooms = restrooms;
     this.stage2Modules = [classroomFurn, computerLabs, corridorFurn, restrooms, library];
     this.scene.add(this.teacherBoards.group);
     this.scene.add(this.assemblyHall.group);
     this.stage2Modules.forEach((m) => this.scene.add(m.group));
+
+    this.interactiveWindows = buildInteractiveWindows(gb.openableWindows, this.matLib.mats);
+    this.scene.add(this.interactiveWindows.group);
 
     const extras = buildExteriorDynamic(this.scene, gb, this.matLib.mats, maxAniso);
     this.flags = extras.flags;
@@ -496,6 +587,7 @@ export class SchoolEngine {
       onHit: (intensity, isRim) => this.footsteps.playBasketballHit(intensity, isRim),
       onSwish: (pts) => {
         this.footsteps.playBasketballSwish();
+        this.needs.onBasketballScore(pts === 3 ? 3 : 2);
         this.showToast(`+${pts}`);
       },
     });
@@ -503,6 +595,17 @@ export class SchoolEngine {
 
     this.interactables = new InteractableManager(this.scene, gb, this.matLib.mats);
     this.interactables.attachAssemblyHall(this.assemblyHall);
+    this.interactables.setPlayerGenderGetter(() => this.settings.playerGender);
+    this.registerAllInteractables(gb);
+    this.canteenBuffet = buildCanteenBuffetAndGate(
+      this.scene,
+      gb,
+      {
+        onOpenBuffet: () => this.openBuffetMenu(),
+        onGoHome: () => this.startSleepTransition(),
+      },
+      this.interactionRegistry,
+    );
 
     this.col = gb.col;
     this.sur = gb.sur;
@@ -536,13 +639,54 @@ export class SchoolEngine {
     this.optimizer.registerRoomChunks(allRoomChunks);
     this.optimizer.registerTreeCells(extras.treeCells);
     this.optimizer.registerCullingGroups(this.zoneTargets);
-    this.optimizer.applyShadowPolicy(this.scene, this.settings.quality);
+    this.optimizer.applyShadowPolicy(
+      this.scene,
+      this.settings.quality,
+      this.settings.quality === 'low' && this.settings.shadows,
+    );
 
     this.devZoneHandle = createDevZoneGroup();
     this.scene.add(this.devZoneHandle.group);
 
     const startSpot = SPOTS.find((s) => s.id === 'facade') ?? SPOTS[0];
     this.applySpot(startSpot);
+
+    const saved = loadSavedGame();
+    if (saved) {
+      this.restoredSaveOnBoot = true;
+      gameClock.restore(saved.clock);
+      this.needs.restore(saved.needs);
+      this.pos.set(saved.player.x, saved.player.y, saved.player.z);
+      this.yaw = saved.player.yaw;
+      this.targetYaw = saved.player.yaw;
+      this.pitch = saved.player.pitch;
+      this.targetPitch = saved.player.pitch;
+      this.fly = saved.player.fly;
+      this.onGround = !saved.player.fly;
+      this.wasOnGround = this.onGround;
+      this.elevator?.syncToPlayerFloor(this.pos.y);
+      this.smoothEyeY = this.pos.y;
+    }
+
+    this.canteenBuffet?.update(gameClock.now());
+    this.dayNight.update(
+      {
+        minutes: gameClock.now(),
+        quality: this.settings.quality,
+        isLowPolish: this.lowPolishActive,
+        isHdrActive: !this.envIsRoom && this.hdrTexture !== null,
+        sunLight: this.sunLight,
+        hemiLight: this.hemiLight,
+        ambLight: this.ambLight,
+        fillLight: this.fillLight,
+        fog: this.fog,
+        scene: this.scene,
+        skyMesh: this.skyMesh,
+        mats: this.matLib.mats,
+        streetYard: this.streetYard,
+      },
+      true,
+    );
     this.matLib.setLocationHint(this.isPlayerIndoors());
 
     this.rebuildPostFx();
@@ -679,6 +823,25 @@ export class SchoolEngine {
     if (this.disposed || myGen !== this.preloadGen) return;
 
     this.isPreloading = false;
+    this.dayNight.resetShadowSchedule();
+    this.dayNight.update(
+      {
+        minutes: gameClock.now(),
+        quality: this.settings.quality,
+        isLowPolish: this.lowPolishActive,
+        isHdrActive: !this.envIsRoom && this.hdrTexture !== null,
+        sunLight: this.sunLight,
+        hemiLight: this.hemiLight,
+        ambLight: this.ambLight,
+        fillLight: this.fillLight,
+        fog: this.fog,
+        scene: this.scene,
+        skyMesh: this.skyMesh,
+        mats: this.matLib.mats,
+        streetYard: this.streetYard,
+      },
+      true,
+    );
     this.emitLoading({
       active: false,
       ready: true,
@@ -787,10 +950,10 @@ export class SchoolEngine {
     }
   }
 
-  /** (Re)creates the post-processing chain for the current quality preset (or lightweight bloom-only on Low Polish). */
+  /** (Re)creates the post-processing chain based on active quality preset & explicit shaderEffects toggle. */
   private rebuildPostFx(): void {
     if (this.postFx) {
-      if (!this.lowPolishActive) {
+      if (!this.lowPolishActive && this.settings.quality === 'high') {
         this.postFxTuning = this.postFx.getTuning();
       }
       this.postFx.dispose();
@@ -800,9 +963,12 @@ export class SchoolEngine {
     const width = Math.max(1, this.container.clientWidth || window.innerWidth);
     const height = Math.max(1, this.container.clientHeight || window.innerHeight);
 
-    if (this.settings.quality === 'low' && this.lowPolishActive) {
+    const shadersWanted = this.settings.shaderEffects || (this.settings.quality === 'low' && this.lowPolishActive);
+    if (!shadersWanted) return;
+
+    if (this.settings.quality !== 'high') {
       try {
-        // Light bloom only (ao: 0 turns off GTAOPass completely without touching postFx.ts)
+        // Lightweight crisp bloom & color grade (ao: 0 skips expensive GTAO pass on Low/Medium)
         this.postFx = new PostFx(this.renderer, this.scene, this.camera, 'medium', width, height, LOW_POLISH_POSTFX_TUNING);
       } catch {
         this.postFx = null;
@@ -810,8 +976,7 @@ export class SchoolEngine {
       return;
     }
 
-    const level = QUALITY_CONFIG[this.settings.quality].postFx;
-    if (!level) return;
+    const level: PostFxLevel = QUALITY_CONFIG[this.settings.quality].postFx ?? 'high';
     try {
       this.postFx = new PostFx(this.renderer, this.scene, this.camera, level, width, height, this.postFxTuning);
       this.applyMediumHalfResGtao(level, width, height);
@@ -899,6 +1064,8 @@ export class SchoolEngine {
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('mousemove', this.onMouseMove);
     window.addEventListener('mouseup', this.onMouseUp);
+    window.addEventListener('beforeunload', this.onBeforeUnload);
+    document.addEventListener('visibilitychange', this.onVisibilityChange);
     document.addEventListener('pointerlockchange', this.onPointerLockChange);
 
     el.addEventListener('mousedown', this.onMouseDown);
@@ -918,6 +1085,8 @@ export class SchoolEngine {
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('mousemove', this.onMouseMove);
     window.removeEventListener('mouseup', this.onMouseUp);
+    window.removeEventListener('beforeunload', this.onBeforeUnload);
+    document.removeEventListener('visibilitychange', this.onVisibilityChange);
     document.removeEventListener('pointerlockchange', this.onPointerLockChange);
 
     if (el) {
@@ -976,16 +1145,56 @@ export class SchoolEngine {
   public startWalkthrough(): void {
     if (this.isPreloading) return;
     this.footsteps.unlock();
-    if (this.started) return;
+    this.paused = false;
+    if (this.started) {
+      this.emitHud();
+      return;
+    }
     this.started = true;
-    const facade = SPOTS.find((s) => s.id === 'facade') ?? SPOTS[0];
-    this.applySpot(facade);
+    if (!this.restoredSaveOnBoot) {
+      const facade = SPOTS.find((s) => s.id === 'facade') ?? SPOTS[0];
+      this.applySpot(facade);
+    }
+    this.emitHud();
+  }
+
+  public startNewGame(): void {
+    if (this.isPreloading) return;
+    this.footsteps.unlock();
+    this.paused = false;
+    this.started = true;
+    this.restoredSaveOnBoot = false;
+    this.startNewDay();
+  }
+
+  public returnToStartMenu(): void {
+    this.flushSave();
+    this.keys.clear();
+    this.velX = 0;
+    this.velZ = 0;
+    this.mouseDragging = false;
+    this.setExtinguisherSpraying(false);
+    this.buffetOpen = false;
+    this.drinkFocus = null;
+    if (this.pcFocus) {
+      this.pcFocus = null;
+      this.interactables?.setPcLightActive(false);
+      this.callbacks.onPcSessionChange(null);
+    }
+    this.paused = false;
+    this.started = false;
+    this.restoredSaveOnBoot = hasSavedGame();
+    this.introAngle = 0;
+    if (document.pointerLockElement === this.renderer?.domElement) {
+      document.exitPointerLock?.();
+    }
     this.emitHud();
   }
 
   public teleportToSpot(spot: Spot): void {
     this.footsteps.unlock();
     this.started = true;
+    this.paused = false;
     this.applySpot(spot);
     this.emitHud();
   }
@@ -1019,15 +1228,73 @@ export class SchoolEngine {
 
   public updateSettings(partial: Partial<UserSettings>): void {
     const prevQuality = this.settings.quality;
-    this.settings = { ...this.settings, ...partial };
+    const prevShadows = this.settings.shadows;
+    const prevShaders = this.settings.shaderEffects;
+    const next: UserSettings = { ...this.settings, ...partial };
+
+    if (typeof next.fov === 'number') {
+      next.fov = clamp(Math.round(next.fov), 55, 85);
+    }
+
+    // Switching quality preset syncs shadows & shaderEffects to that tier's defaults unless explicitly set
+    if (partial.quality && partial.quality !== prevQuality) {
+      const qCfg = QUALITY_CONFIG[partial.quality];
+      if (partial.shadows === undefined) next.shadows = qCfg.shadows;
+      if (partial.shaderEffects === undefined) next.shaderEffects = qCfg.postFx !== null;
+      this.manualVisualOverride = false;
+    } else if (partial.shadows !== undefined || partial.shaderEffects !== undefined) {
+      this.manualVisualOverride = true;
+    }
+
+    this.settings = next;
     saveSettings(this.settings);
     this.footsteps.setEnabled(this.settings.sound);
     if (this.settings.sound) this.footsteps.unlock();
+
+    if (partial.fov !== undefined && !this.pcFocus) {
+      this.currentFov = this.settings.fov;
+      this.camera.fov = this.settings.fov;
+      this.camera.updateProjectionMatrix();
+    }
+
     if (partial.quality && partial.quality !== prevQuality) {
       this.applyQuality(partial.quality);
+    } else if (next.shadows !== prevShadows || next.shaderEffects !== prevShaders) {
+      this.applyVisualOverrides();
     }
+
+    if (partial.playerGender !== undefined) {
+      this.interactionRegistry.invalidate();
+    }
+
     this.callbacks.onSettingsChange({ ...this.settings });
     this.emitHud();
+  }
+
+  private applyVisualOverrides(): void {
+    const q = QUALITY_CONFIG[this.settings.quality];
+    this.disableLowPolish(false);
+
+    const shadowsOn = !this.isSoftwareGl && this.settings.shadows;
+    const shadowSize = this.settings.quality === 'low' ? 1024 : q.shadowMapSize;
+    this.renderer.shadowMap.autoUpdate = true;
+    this.renderer.shadowMap.enabled = shadowsOn;
+    this.sunLight.castShadow = shadowsOn;
+    if (!shadowsOn && this.sunLight.shadow.map) {
+      this.sunLight.shadow.map.dispose();
+      this.sunLight.shadow.map = null;
+    } else if (shadowsOn && this.sunLight.shadow.mapSize.width !== shadowSize) {
+      this.sunLight.shadow.mapSize.set(shadowSize, shadowSize);
+      this.sunLight.shadow.map?.dispose();
+      this.sunLight.shadow.map = null;
+    }
+    this.renderer.shadowMap.needsUpdate = true;
+    this.optimizer.applyShadowPolicy(
+      this.scene,
+      this.settings.quality,
+      this.settings.quality === 'low' && shadowsOn,
+    );
+    this.rebuildPostFx();
   }
 
   private applyRendererResolution(): void {
@@ -1053,7 +1320,7 @@ export class SchoolEngine {
     const maxPR = this.isSoftwareGl ? 1 : q.pixelRatioMax;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPR));
 
-    const shadowsOn = !this.isSoftwareGl && q.shadows;
+    const shadowsOn = !this.isSoftwareGl && this.settings.shadows;
     this.renderer.shadowMap.autoUpdate = true;
     this.renderer.shadowMap.enabled = shadowsOn;
     this.sunLight.castShadow = shadowsOn;
@@ -1074,8 +1341,9 @@ export class SchoolEngine {
     this.assemblyHall?.setQuality(preset);
     this.streetYard?.setQuality(preset);
     this.basketball?.setQuality(preset);
+    this.heldItems?.setQuality(preset);
     this.stage2Modules.forEach((m) => m.setQuality(preset));
-    this.optimizer.applyShadowPolicy(this.scene, preset);
+    this.optimizer.applyShadowPolicy(this.scene, preset, preset === 'low' && shadowsOn);
     this.fog.far = q.fogFar;
     this.camera.far = q.fogFar;
     this.camera.updateProjectionMatrix();
@@ -1141,6 +1409,120 @@ export class SchoolEngine {
     }
     this.emitHud();
   }
+
+  public toggleDebugTimeSpeed(): void {
+    this.debug10x = !this.debug10x;
+    gameClock.setTimeScale(this.debug10x ? 10 : 1, 'debug');
+    this.showToast(this.debug10x ? 'Vaqt tezligi: 10x' : 'Vaqt tezligi: 1x');
+  }
+
+  public selectBuffetFood(food: BuffetFoodId): void {
+    this.footsteps.unlock();
+    this.needs.onEatFood(food);
+    this.heldItems?.triggerConsumeFood(food);
+    this.footsteps.playEatFood(food);
+    this.buffetOpen = false;
+    this.flushSave();
+    const msg = food === 'somsa' ? 'Somsa yeyildi' : food === 'non' ? 'Non yeyildi' : 'Choy ichildi';
+    this.showToast(msg);
+  }
+
+  public closeBuffetMenu(): void {
+    if (!this.buffetOpen) return;
+    this.buffetOpen = false;
+    this.emitHud();
+  }
+
+  public startNewDay(): void {
+    clearSavedGame();
+    this.buffetOpen = false;
+    this.sleepTransition = null;
+    this.sleepFadeOpacity = 0;
+    this.toiletTransition = null;
+    this.toiletFadeOpacity = 0;
+    this.toiletBlackoutActive = false;
+    this.needsHandwash = false;
+    this.footsteps.setHandDryer(false);
+    this.paused = false;
+    gameClock.resetNewDay(7 * 60, true);
+    this.needs.resetFull();
+    const facade = SPOTS.find((s) => s.id === 'facade') ?? SPOTS[0];
+    this.applySpot(facade);
+    this.dayNight.resetShadowSchedule();
+    this.flushSave();
+    this.showToast('Yangi kun · 07:00');
+  }
+
+  private openBuffetMenu(): void {
+    this.buffetOpen = true;
+    this.keys.clear();
+    this.velX = 0;
+    this.velZ = 0;
+    this.mouseDragging = false;
+    this.setExtinguisherSpraying(false);
+    if (document.pointerLockElement === this.renderer?.domElement) {
+      document.exitPointerLock?.();
+    }
+    this.emitHud();
+  }
+
+  private startSleepTransition(): void {
+    if (this.sleepTransition) return;
+    this.sleepTransition = { elapsed: 0, swapped: false };
+    this.sleepFadeOpacity = 0;
+    this.keys.clear();
+    this.velX = 0;
+    this.velZ = 0;
+    this.mouseDragging = false;
+    this.setExtinguisherSpraying(false);
+    if (document.pointerLockElement === this.renderer?.domElement) {
+      document.exitPointerLock?.();
+    }
+    this.emitHud();
+  }
+
+  private startToiletTransition(): void {
+    if (this.toiletTransition || this.sleepTransition) return;
+    this.toiletTransition = { elapsed: 0, flushed: false };
+    this.toiletFadeOpacity = 0;
+    this.toiletBlackoutActive = false;
+    this.keys.clear();
+    this.velX = 0;
+    this.velZ = 0;
+    this.mouseDragging = false;
+    this.setExtinguisherSpraying(false);
+    if (document.pointerLockElement === this.renderer?.domElement) {
+      document.exitPointerLock?.();
+    }
+    this.emitHud();
+  }
+
+  private flushSave(): void {
+    if (this.disposed) return;
+    if (!this.started && !this.restoredSaveOnBoot) return;
+    saveGameState({
+      clock: gameClock.serialize(),
+      needs: this.needs.serialize(),
+      player: {
+        x: Number(this.pos.x.toFixed(3)),
+        y: Number(this.pos.y.toFixed(3)),
+        z: Number(this.pos.z.toFixed(3)),
+        yaw: Number(this.yaw.toFixed(4)),
+        pitch: Number(this.pitch.toFixed(4)),
+        fly: this.fly,
+      },
+    });
+  }
+
+  private onBeforeUnload = (): void => {
+    this.flushSave();
+  };
+
+  private onVisibilityChange = (): void => {
+    if (document.hidden) {
+      this.flushSave();
+    }
+  };
 
   public requestPointerLock(): void {
     if (!this.started) this.started = true;
@@ -1270,12 +1652,18 @@ export class SchoolEngine {
         else z = c[3] + r;
       }
     }
-    // Also resolve closed interactive door collisions & elevator shaft/door safety collisions
+    // Also resolve closed interactive door & open window collisions + elevator shaft/door safety collisions
     if (this.interactables) {
       [x, z] = this.interactables.resolveDoorCollisions(x, z, py, r, this.EYE_H);
     }
+    if (this.interactiveWindows) {
+      [x, z] = this.interactiveWindows.resolveCollisions(x, z, py, r, this.EYE_H);
+    }
     if (this.elevator) {
       [x, z] = this.elevator.resolveCollisions(x, z, py, r, this.EYE_H);
+    }
+    if (this.restrooms) {
+      [x, z] = this.restrooms.resolveCollisions(x, z, py, r, this.EYE_H);
     }
     return [x, z];
   }
@@ -1285,6 +1673,8 @@ export class SchoolEngine {
     if (paused) {
       this.keys.clear();
       this.mouseDragging = false;
+      this.setExtinguisherSpraying(false);
+      this.footsteps.setHandDryer(false);
       if (document.pointerLockElement === this.renderer?.domElement) {
         document.exitPointerLock?.();
       }
@@ -1292,8 +1682,24 @@ export class SchoolEngine {
     this.emitHud();
   }
 
+  public setExtinguisherSpraying(active: boolean): void {
+    const next =
+      active &&
+      this.started &&
+      !this.paused &&
+      !this.fly &&
+      !this.drinkFocus &&
+      !this.pcFocus &&
+      this.heldItem === 'extinguisher';
+    if (this.extinguisherSpraying === next) return;
+    this.extinguisherSpraying = next;
+    this.heldItems?.setSpraying(next);
+    this.footsteps.setExtinguisherSpray(next);
+    this.emitHud();
+  }
+
   private computePcCameraTarget(pc: PcStationSpec): THREE.Vector3 {
-    const tanHalf = Math.tan(THREE.MathUtils.degToRad(this.BASE_FOV * 0.5));
+    const tanHalf = Math.tan(THREE.MathUtils.degToRad(this.settings.fov * 0.5));
     const aspect = Math.max(0.5, this.camera.aspect);
     const dVert = pc.screenH / (0.76 * 2 * tanHalf);
     const dHoriz = pc.screenW / (0.86 * 2 * tanHalf * aspect);
@@ -1338,6 +1744,10 @@ export class SchoolEngine {
 
   public toggleBasketballPickup(): void {
     if (!this.started || this.paused || this.fly || !this.basketball || this.drinkFocus || this.pcFocus) return;
+    if (!this.basketball.isHolding() && this.heldItem === 'extinguisher') {
+      this.showToast("Avval o't o'chirgichni shkafga qo'ying");
+      return;
+    }
     this.footsteps.unlock();
     if (this.basketball.togglePickup(this.pos.x, this.pos.y, this.pos.z)) {
       this.emitHud();
@@ -1365,79 +1775,202 @@ export class SchoolEngine {
     this.basketball.dribble();
   }
 
+  private registerAllInteractables(gb: GeometryBuilder): void {
+    this.archZones = buildAllRoomZones(gb.rooms);
+    this.interactionRegistry.setSpatialData(this.archZones, gb.col);
+
+    this.interactiveWindows?.registerInteractions(this.interactionRegistry, this.archZones, (_w, opening) => {
+      this.footsteps.playWindowLatch(opening);
+    });
+
+    this.archDetails?.registerLightSwitches(this.interactionRegistry, this.archZones, (_zoneId, lit) => {
+      this.footsteps.playSwitchClick(lit);
+    });
+
+    this.corridorFurn?.registerTrashBins(this.interactionRegistry, this.archZones, (thrownCup, binTargetPos) => {
+      this.footsteps.playBinLid(true, thrownCup);
+      if (thrownCup) {
+        this.heldItem = null;
+        this.heldItems?.setHeldItem(null);
+        this.heldItems?.triggerCupToss(binTargetPos);
+        this.showToast("Stakan qutiga tashlandi");
+      }
+    });
+
+    this.corridorFurn?.registerLockers(this.interactionRegistry, this.archZones, (open) => {
+      this.footsteps.playLockerDoor(open);
+    });
+
+    this.corridorFurn?.registerFireCabinets(this.interactionRegistry, this.archZones, {
+      onCabinetDoor: (open) => {
+        this.footsteps.playCabinetDoor(open);
+      },
+      onPickupExtinguisher: () => {
+        this.heldItem = 'extinguisher';
+        this.heldItems?.setHeldItem('extinguisher');
+        this.footsteps.playCabinetDoor(true);
+        this.showToast("O't o'chirgich olindi");
+      },
+      onReturnExtinguisher: () => {
+        this.setExtinguisherSpraying(false);
+        this.heldItem = null;
+        this.heldItems?.setHeldItem(null);
+        this.footsteps.playCabinetDoor(false);
+        this.showToast("O't o'chirgich joyiga qo'yildi");
+      },
+    });
+
+    this.restrooms?.registerFaucets(this.interactionRegistry, this.archZones, {
+      getBladder: () => this.needs.getSnapshot().bladder,
+      onFaucetToggle: (running) => {
+        this.footsteps.playFaucetWater(running);
+        if (running && this.needsHandwash) {
+          this.needsHandwash = false;
+          this.needs.onWashHands();
+          this.flushSave();
+          this.showToast("Qo'l yuvildi (+5)");
+        }
+      },
+      onBinUse: (thrownCup, binTargetPos) => {
+        this.footsteps.playBinLid(true, thrownCup);
+        if (thrownCup) {
+          this.heldItem = null;
+          this.heldItems?.setHeldItem(null);
+          this.heldItems?.triggerCupToss(binTargetPos);
+          this.showToast('Stakan qutiga tashlandi');
+        }
+      },
+      onStallDoor: (opening, latched, blockedToast) => {
+        if (blockedToast) {
+          this.footsteps.playDoorLocked();
+          this.showToast(blockedToast);
+        } else {
+          this.footsteps.playDoor(opening);
+          if (latched) {
+            this.footsteps.playStallLatch(!opening);
+          }
+        }
+        this.emitHud();
+      },
+      onUseToilet: () => {
+        this.startToiletTransition();
+      },
+      onSoapUse: () => {
+        this.footsteps.playSoapPump();
+        this.showToast('Sovun surtildi');
+      },
+      onDryerChange: (running) => {
+        this.footsteps.setHandDryer(running);
+        if (running) {
+          this.showToast("Qo'l quritgich yoqildi");
+        }
+      },
+    });
+
+    this.interactables.registerIntoRegistry(this.interactionRegistry, this.archZones, this.basketball, {
+      onDoor: (opening, blockedToast) => {
+        if (blockedToast) {
+          this.footsteps.playDoorLocked();
+          this.showToast(blockedToast);
+        } else {
+          this.footsteps.playDoor(opening);
+        }
+        this.emitHud();
+      },
+      onCooler: (c, _mode, sx, sz) => {
+        this.keys.clear();
+        this.velX = 0;
+        this.velZ = 0;
+        const pourPos = new THREE.Vector3(sx + 0.04, c.y + 1.18, sz + c.faceDirZ * 0.56);
+        const dx = sx - pourPos.x;
+        const dy = c.y + 0.72 - pourPos.y;
+        const dz = sz - pourPos.z;
+        const horiz = Math.hypot(dx, dz);
+        this.drinkFocus = {
+          cooler: c,
+          savedCamPos: this.camera.position.clone(),
+          savedYaw: this.yaw,
+          savedPitch: this.pitch,
+          pourCamPos: pourPos,
+          pourYaw: Math.atan2(-dx, -dz),
+          pourPitch: Math.atan2(dy, horiz),
+        };
+        this.footsteps.playWaterDrinkSequence();
+        this.emitHud();
+      },
+      onPc: (pc, alreadyOn) => {
+        this.keys.clear();
+        this.velX = 0;
+        this.velZ = 0;
+        this.mouseDragging = false;
+        if (document.pointerLockElement === this.renderer?.domElement) {
+          document.exitPointerLock?.();
+        }
+        const targetPos = this.computePcCameraTarget(pc);
+        const targetYaw = Math.atan2(pc.nx, pc.nz);
+        this.pcFocus = {
+          pc,
+          phase: 'entering',
+          elapsed: 0,
+          alreadyOn,
+          savedCamPos: this.camera.position.clone(),
+          savedYaw: this.yaw,
+          savedPitch: this.pitch,
+          targetPos,
+          targetYaw,
+          targetPitch: 0,
+        };
+        this.paused = true;
+        this.footsteps.playPcPowerOn();
+        this.emitHud();
+      },
+      onSmartBoard: (isOn) => {
+        if (isOn) this.footsteps.playPcPowerOn();
+        else this.footsteps.playPcShutdown();
+        this.emitHud();
+      },
+      onStageScreen: (isOn) => {
+        if (isOn) this.footsteps.playPcPowerOn();
+        else this.footsteps.playPcShutdown();
+        this.emitHud();
+      },
+      onStageLights: (isOn) => {
+        if (isOn) this.footsteps.playPcPowerOn();
+        else this.footsteps.playPcShutdown();
+        this.emitHud();
+      },
+      onBasketball: () => {
+        this.toggleBasketballPickup();
+      },
+    });
+  }
+
+  private buildInteractContext(): InteractableContext {
+    this.camera.getWorldDirection(this.lookVec);
+    this.interactCtx.playerPos.set(this.pos.x, this.smoothEyeY + this.EYE_H, this.pos.z);
+    this.interactCtx.playerFloorY = this.pos.y;
+    this.interactCtx.lookDir.copy(this.lookVec);
+    this.interactCtx.isFly = this.fly;
+    this.interactCtx.isBusy = Boolean(this.drinkFocus || this.pcFocus || this.toiletTransition);
+    this.interactCtx.inElevator = this.isInsideElevator();
+    this.interactCtx.heldItem = this.heldItem;
+    this.interactCtx.basketballHolding = Boolean(this.basketball?.isHolding());
+    const z = resolveArchitecturalZone(this.archZones, this.pos.x, this.pos.y + 0.8, this.pos.z);
+    this.interactCtx.currentZoneId = z ? z.id : 'global';
+    return this.interactCtx;
+  }
+
   public triggerInteraction(): void {
-    if (!this.started || this.paused || this.fly || !this.interactables || this.drinkFocus || this.pcFocus) return;
+    if (!this.started || this.paused || this.fly || !this.interactables || this.drinkFocus || this.pcFocus || this.toiletTransition) return;
     this.footsteps.unlock();
-    const res = this.interactables.trigger(this.pos.x, this.pos.z);
-    if (!res) {
-      // Fallback to picking up or dropping the playable basketball when near/holding it
-      if (this.basketball && this.basketball.togglePickup(this.pos.x, this.pos.y, this.pos.z)) {
+    const hit = this.interactionRegistry.trigger(this.buildInteractContext());
+    if (!hit) {
+      if (this.basketball && this.basketball.isHolding() && this.basketball.togglePickup(this.pos.x, this.pos.y, this.pos.z)) {
         this.emitHud();
       }
       return;
     }
-
-    if (res.kind === 'door') {
-      if (res.label === 'Eshikdan biroz chetlaning') {
-        this.showToast(res.label);
-      } else {
-        this.footsteps.playDoor(res.opening);
-      }
-      this.emitHud();
-    } else if (res.kind === 'cooler') {
-      this.keys.clear();
-      this.velX = 0;
-      this.velZ = 0;
-      const c = res.cooler;
-      const sx = res.spoutX;
-      const sz = res.spoutZ;
-      const pourPos = new THREE.Vector3(sx + 0.04, c.y + 1.18, sz + c.faceDirZ * 0.56);
-      const dx = sx - pourPos.x;
-      const dy = c.y + 0.72 - pourPos.y;
-      const dz = sz - pourPos.z;
-      const horiz = Math.hypot(dx, dz);
-      this.drinkFocus = {
-        cooler: c,
-        savedCamPos: this.camera.position.clone(),
-        savedYaw: this.yaw,
-        savedPitch: this.pitch,
-        pourCamPos: pourPos,
-        pourYaw: Math.atan2(-dx, -dz),
-        pourPitch: Math.atan2(dy, horiz),
-      };
-      this.footsteps.playWaterDrinkSequence();
-      this.emitHud();
-    } else if (res.kind === 'pc') {
-      this.keys.clear();
-      this.velX = 0;
-      this.velZ = 0;
-      this.mouseDragging = false;
-      if (document.pointerLockElement === this.renderer?.domElement) {
-        document.exitPointerLock?.();
-      }
-      const pc = res.pc;
-      const targetPos = this.computePcCameraTarget(pc);
-      const targetYaw = Math.atan2(pc.nx, pc.nz);
-      this.pcFocus = {
-        pc,
-        phase: 'entering',
-        elapsed: 0,
-        alreadyOn: res.alreadyOn,
-        savedCamPos: this.camera.position.clone(),
-        savedYaw: this.yaw,
-        savedPitch: this.pitch,
-        targetPos,
-        targetYaw,
-        targetPitch: 0,
-      };
-      this.paused = true;
-      this.footsteps.playPcPowerOn();
-      this.emitHud();
-    } else if (res.kind === 'smartboard' || res.kind === 'stageScreen' || res.kind === 'stageLights') {
-      if (res.isOn) this.footsteps.playPcPowerOn();
-      else this.footsteps.playPcShutdown();
-      this.emitHud();
-    }
+    this.emitHud();
   }
 
   // --- Event Handlers ---
@@ -1464,13 +1997,34 @@ export class SchoolEngine {
       this.togglePerfOverlay();
       return;
     }
+    if (e.code === 'KeyT' && !e.repeat && this.perfOverlay) {
+      e.preventDefault();
+      this.toggleDebugTimeSpeed();
+      return;
+    }
+    if (this.buffetOpen && e.code === 'Escape') {
+      e.preventDefault();
+      this.closeBuffetMenu();
+      return;
+    }
     if (this.pcFocus && e.code === 'Tab') {
       e.preventDefault();
       this.exitPc(false);
       return;
     }
     const tag = (e.target as HTMLElement | null)?.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || this.paused || this.drinkFocus || this.pcFocus) return;
+    if (
+      tag === 'INPUT' ||
+      tag === 'TEXTAREA' ||
+      this.paused ||
+      this.drinkFocus ||
+      this.pcFocus ||
+      this.buffetOpen ||
+      this.sleepTransition ||
+      this.toiletTransition
+    ) {
+      return;
+    }
 
     this.footsteps.unlock();
     this.keys.add(e.code);
@@ -1508,7 +2062,7 @@ export class SchoolEngine {
       this.exitPc(false);
       return;
     }
-    if (this.paused || this.drinkFocus || this.pcFocus) return;
+    if (this.paused || this.drinkFocus || this.pcFocus || this.toiletTransition) return;
     const isTouchOnly = window.matchMedia?.('(pointer: coarse)').matches;
     if (!isTouchOnly && !this.pointerLocked) {
       this.requestPointerLock();
@@ -1516,11 +2070,15 @@ export class SchoolEngine {
   };
 
   private onMouseDown = (e: MouseEvent): void => {
-    if (!this.started || this.paused || this.drinkFocus || this.pcFocus || e.button !== 0) return;
+    if (!this.started || this.paused || this.drinkFocus || this.pcFocus || this.toiletTransition || e.button !== 0) return;
     this.footsteps.unlock();
     if (this.pointerLocked && this.basketball?.isHolding()) {
       this.basketball.startCharge();
       this.emitHud();
+      return;
+    }
+    if (this.pointerLocked && this.heldItem === 'extinguisher') {
+      this.setExtinguisherSpraying(true);
       return;
     }
     if (!this.pointerLocked) {
@@ -1556,6 +2114,9 @@ export class SchoolEngine {
 
   private onMouseUp = (): void => {
     this.mouseDragging = false;
+    if (this.extinguisherSpraying) {
+      this.setExtinguisherSpraying(false);
+    }
     if (this.pointerLocked && this.basketball?.isHolding()) {
       if (this.basketball.releaseShot(this.pos.x, this.pos.z, this.camera)) {
         this.emitHud();
@@ -1568,6 +2129,9 @@ export class SchoolEngine {
     if (locked && !this.pointerLocked) {
       this.ignoreNextLockDelta = true;
       this.mouseDragging = false;
+    }
+    if (!locked && this.extinguisherSpraying) {
+      this.setExtinguisherSpraying(false);
     }
     this.pointerLocked = locked;
     this.callbacks.onPointerLockChange(this.pointerLocked);
@@ -1670,7 +2234,7 @@ export class SchoolEngine {
       return;
     }
 
-    if (this.paused || this.isPreloading) return;
+    if (this.paused || this.isPreloading || this.buffetOpen || this.sleepTransition || this.toiletTransition) return;
 
     // Small, responsive turning inertia
     const turnAlpha = 1 - Math.exp(-28 * dt);
@@ -1731,8 +2295,8 @@ export class SchoolEngine {
       this.onGround = true;
       this.bobBlend *= Math.exp(-12 * dt);
     } else {
-      // Smooth ground acceleration & deceleration (walking feel)
-      const maxSpd = sprinting ? 9.8 : 4.8;
+      // Smooth ground acceleration & deceleration (walking feel + gentle low-energy sprint reduction)
+      const maxSpd = sprinting ? 9.8 * this.needs.getSprintSpeedScale() : 4.8;
       const wishX = (-sinY * fwd + cosY * right) * maxSpd;
       const wishZ = (-cosY * fwd - sinY * right) * maxSpd;
       const hasInput = inputLen > 0.04;
@@ -1798,7 +2362,9 @@ export class SchoolEngine {
 
     // Smooth FOV change when sprinting
     const hSpeed = Math.hypot(this.velX, this.velZ);
-    const targetFov = sprinting && hSpeed > 2.2 ? this.SPRINT_FOV : this.BASE_FOV;
+    const baseFov = this.settings.fov;
+    const sprintFov = Math.min(96, baseFov + 7);
+    const targetFov = sprinting && hSpeed > 2.2 ? sprintFov : baseFov;
     if (Math.abs(targetFov - this.currentFov) > 0.02) {
       this.currentFov += (targetFov - this.currentFov) * (1 - Math.exp(-8 * dt));
       this.camera.fov = this.currentFov;
@@ -1841,7 +2407,12 @@ export class SchoolEngine {
     if (!df) return;
     const st = this.interactables.getDrinkState();
     if (!st) {
-      // Sequence finished — restore smooth control cleanly
+      // Sequence finished — empty disposable cup stays in hand until tossed into any trash bin
+      if (this.heldItem === null) {
+        this.heldItem = 'cup';
+        this.heldItems?.setHeldItem('cup');
+      }
+      this.needs.onDrinkWater();
       this.camera.position.copy(df.savedCamPos);
       this.yaw = df.savedYaw;
       this.targetYaw = df.savedYaw;
@@ -1891,9 +2462,9 @@ export class SchoolEngine {
     if (!pf) return;
     pf.elapsed += dt;
 
-    if (this.currentFov !== this.BASE_FOV) {
-      this.currentFov = this.BASE_FOV;
-      this.camera.fov = this.BASE_FOV;
+    if (this.currentFov !== this.settings.fov) {
+      this.currentFov = this.settings.fov;
+      this.camera.fov = this.settings.fov;
       this.camera.updateProjectionMatrix();
     }
 
@@ -1958,16 +2529,16 @@ export class SchoolEngine {
     const location = resolveLocationName(this.pos.x, this.pos.y, this.pos.z, this.fly, this.rooms);
     const dev = formatDevInfo(this.pos.x, this.pos.y, this.pos.z, this.yaw, this.fly, this.rooms);
     const currentFloor = clamp(Math.round((this.pos.y - L1) / FH) + 1, 1, NF);
-    const busy = Boolean(this.drinkFocus || this.pcFocus);
+    const busy = Boolean(this.drinkFocus || this.pcFocus || this.buffetOpen || this.sleepTransition || this.toiletTransition);
     const bball = this.basketball
       ? this.basketball.getHudState()
       : { nearCourt: false, canPickup: false, holding: false, charge: 0, score: 0, lastPoints: 0 };
-    let interaction =
-      this.started && !this.paused && !busy && this.interactables ? this.interactables.getPrompt() : null;
-    if (!interaction && this.started && !this.paused && !busy && !this.fly && bball.canPickup && !bball.holding) {
-      interaction = { kind: 'basketball', action: "To'pni olish", label: 'Basketbol' };
-    }
+    const interaction =
+      this.started && !this.paused && !busy ? this.interactionRegistry.getPrompt() : null;
     this.callbacks.onHudUpdate({
+      started: this.started,
+      paused: this.paused,
+      hasSave: this.started || this.restoredSaveOnBoot || hasSavedGame(),
       location,
       dev,
       fly: this.fly,
@@ -1978,11 +2549,27 @@ export class SchoolEngine {
       inElevator: this.isInsideElevator(),
       currentFloor,
       interaction,
+      heldItem: this.heldItem,
+      extinguisherSpraying: this.extinguisherSpraying,
       toast: this.toastText,
       busy,
       basketball: bball,
       perfOverlay: this.perfOverlay,
       perfStats: this.perfOverlay ? this.latestPerfStats : null,
+      clock: {
+        formatted: gameClock.getFormattedTime(),
+        minutes: gameClock.now(),
+        dayIndex: gameClock.dayIndex(),
+        phase: gameClock.phase(),
+        timeScale: gameClock.getTimeScale(),
+        debug10x: this.debug10x,
+      },
+      needs: this.needs.getSnapshot(),
+      buffetOpen: this.buffetOpen,
+      sleepFadeOpacity: this.sleepFadeOpacity,
+      toiletFadeOpacity: this.toiletFadeOpacity,
+      toiletBlackoutActive: this.toiletBlackoutActive,
+      tiredVignette: this.needs.getTiredVignette(),
     });
   }
 
@@ -2009,11 +2596,177 @@ export class SchoolEngine {
         this.matLib.tickTextureUploads(this.renderer, 2);
       }
 
+      // Advance sleep/go-home screen fade & next-morning 07:00 skip
+      if (this.sleepTransition) {
+        this.sleepTransition.elapsed += dt;
+        const st = this.sleepTransition;
+        if (st.elapsed < 0.45) {
+          this.sleepFadeOpacity = clamp(st.elapsed / 0.45, 0, 1);
+        } else if (st.elapsed < 1.05) {
+          this.sleepFadeOpacity = 1;
+          if (!st.swapped) {
+            st.swapped = true;
+            gameClock.skipTo(7 * 60, { nextDay: true, silent: true });
+            this.needs.onSleepHome();
+            this.pos.set(0, 0, 53.5);
+            this.yaw = 0;
+            this.targetYaw = 0;
+            this.pitch = 0.05;
+            this.targetPitch = 0.05;
+            this.fly = false;
+            this.velX = 0;
+            this.velZ = 0;
+            this.velY = 0;
+            this.onGround = true;
+            this.wasOnGround = true;
+            this.smoothEyeY = 0;
+            this.elevator?.syncToPlayerFloor(0);
+            this.dayNight.resetShadowSchedule();
+            this.flushSave();
+          }
+        } else if (st.elapsed < 1.5) {
+          this.sleepFadeOpacity = clamp(1 - (st.elapsed - 1.05) / 0.45, 0, 1);
+        } else {
+          this.sleepTransition = null;
+          this.sleepFadeOpacity = 0;
+          this.showToast('Yangi kun · 07:00');
+        }
+      }
+
+      // Advance restroom cubicle blackout (0.4s fade in -> 2.0s black w/ clock icon -> 0.4s fade out)
+      if (this.toiletTransition) {
+        this.toiletTransition.elapsed += dt;
+        const tt = this.toiletTransition;
+        if (tt.elapsed < 0.4) {
+          this.toiletFadeOpacity = clamp(tt.elapsed / 0.4, 0, 1);
+          this.toiletBlackoutActive = false;
+        } else if (tt.elapsed < 2.4) {
+          this.toiletFadeOpacity = 1;
+          this.toiletBlackoutActive = true;
+          if (!tt.flushed && tt.elapsed >= 0.45) {
+            tt.flushed = true;
+            const nextMin = gameClock.now() + 5;
+            gameClock.skipTo(nextMin % 1440, { nextDay: nextMin >= 1440, silent: false });
+            this.needs.onUseToilet();
+            this.needsHandwash = true;
+            this.footsteps.playToiletFlush();
+            this.dayNight.resetShadowSchedule();
+            this.flushSave();
+          }
+        } else if (tt.elapsed < 2.8) {
+          this.toiletFadeOpacity = clamp(1 - (tt.elapsed - 2.4) / 0.4, 0, 1);
+          this.toiletBlackoutActive = false;
+        } else {
+          this.toiletTransition = null;
+          this.toiletFadeOpacity = 0;
+          this.toiletBlackoutActive = false;
+        }
+      }
+
       this.updatePlayer(dt);
-      const busy = Boolean(this.drinkFocus || this.pcFocus);
+      const busy = Boolean(this.drinkFocus || this.pcFocus || this.buffetOpen || this.sleepTransition || this.toiletTransition);
+      const outdoorExp =
+        !this.fly && !this.isPlayerIndoors()
+          ? 1.0
+          : (this.interactiveWindows?.getOpenWindowExposure(this.pos.x, this.pos.y, this.pos.z) ?? 0);
+
+      // Advance simulation gameClock & player needs
+      const simPaused =
+        !this.started ||
+        this.paused ||
+        this.isPreloading ||
+        this.buffetOpen ||
+        Boolean(this.sleepTransition) ||
+        Boolean(this.toiletTransition);
+      const dGameMin = gameClock.tick(dt, simPaused);
+      if (dGameMin > 0) {
+        const sprinting = (this.run || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')) && !this.fly;
+        const movingFast = sprinting && Math.hypot(this.velX, this.velZ) > 0.5;
+        const gNow = gameClock.now();
+        this.needs.update(dGameMin, {
+          sprinting: movingFast,
+          isNightAwake: gNow >= 22 * 60 || gNow < 6 * 60,
+          openAirExposure: outdoorExp,
+        });
+      }
+      this.canteenBuffet?.update(gameClock.now());
+
+      if (this.started && !this.isPreloading) {
+        this.saveTimer += rawDt;
+        if (this.saveTimer >= 10) {
+          this.saveTimer = 0;
+          this.flushSave();
+        }
+      }
+
+      this.heldItems?.update(dt, busy || this.paused ? 0 : Math.hypot(this.velX, this.velZ));
       if (this.interactables) {
         this.interactables.update(dt, this.pos.x, this.pos.y, this.pos.z, this.yaw, this.fly, this.camera, busy);
       }
+      this.interactiveWindows?.update(
+        dt,
+        this.camera.position.x,
+        this.camera.position.y,
+        this.camera.position.z,
+        this.settings.chunkDistance,
+      );
+      this.corridorFurn?.update(dt);
+      this.restrooms?.update(dt, this.pos.x, this.pos.y, this.pos.z);
+      if (this.started && !this.paused && !this.buffetOpen && !this.sleepTransition && !this.toiletTransition) {
+        this.interactionRegistry.update(dt, this.buildInteractContext());
+      }
+
+      // Dynamic Day-Night Cycle lighting + smooth per-room switch dimming
+      const dn = this.dayNight.update({
+        minutes: gameClock.now(),
+        quality: this.settings.quality,
+        isLowPolish: this.lowPolishActive,
+        isHdrActive: !this.envIsRoom && this.hdrTexture !== null,
+        sunLight: this.sunLight,
+        hemiLight: this.hemiLight,
+        ambLight: this.ambLight,
+        fillLight: this.fillLight,
+        fog: this.fog,
+        scene: this.scene,
+        skyMesh: this.skyMesh,
+        mats: this.matLib.mats,
+        streetYard: this.streetYard,
+      });
+
+      const zLight = this.archDetails?.getZoneLightState(this.pos.x, this.pos.y, this.pos.z);
+      const wantDim = zLight && zLight.zoneId !== null && !zLight.lit ? 1 : 0;
+      this.roomDimAmount += (wantDim - this.roomDimAmount) * (1 - Math.exp(-8 * dt));
+      const d = this.roomDimAmount;
+      this.scene.environmentIntensity = dn.envBase * (1 - 0.78 * d);
+      this.hemiLight.intensity = dn.hemiBase * (1 - 0.68 * d);
+      this.ambLight.intensity = dn.ambBase * (1 - 0.55 * d);
+      this.fillLight.intensity = dn.fillBase * (1 - 0.72 * d);
+      this.sunLight.intensity = dn.sunBase * (1 - 0.58 * d);
+      if (zLight && zLight.zoneId !== null) {
+        this.roomLocalLight.position.set(zLight.centerX, zLight.centerY, zLight.centerZ);
+        this.roomLocalLight.intensity = 0.52 * (1 - d);
+      } else {
+        this.roomLocalLight.intensity = 0;
+      }
+      for (let i = 0; i < this.interiorLights.length; i++) {
+        const pl = this.interiorLights[i];
+        if (!pl.visible) continue;
+        const base = this.interiorBaseIntensities[i] ?? 2.0;
+        const distSq =
+          zLight && zLight.zoneId !== null
+            ? pl.position.distanceToSquared(this.roomLocalLight.position)
+            : 9999;
+        const localScale = distSq < 18 * 18 ? 1 - 0.85 * d : 1;
+        pl.intensity = base * localScale;
+      }
+
+      // Outdoor wind/bird ambient volume rises outdoors or next to open windows
+      this.footsteps.updateAmbient(
+        dt,
+        outdoorExp,
+        this.started && !this.paused && !this.contextLost && !this.isPreloading,
+      );
+
       this.basketball?.update(dt, this.pos.x, this.pos.y, this.pos.z, this.camera, this.fly, busy);
       this.teacherBoards?.update();
       this.streetYard?.update(dt, this.elapsed);
@@ -2038,6 +2791,7 @@ export class SchoolEngine {
         dt,
         this.rooms,
         this.lowPolishActive,
+        this.settings.chunkDistance,
       );
 
       if (this.lowPolishActive) {
@@ -2047,9 +2801,10 @@ export class SchoolEngine {
       if (this.postFx) this.postFx.render(dt);
       else this.renderer.render(this.scene, this.camera);
 
-      // Part 5: On Low, if indoor FPS stays > 45, enable 30m following 1024 sun shadow (every 2 frames) + light bloom
+      // Part 5: On Low, if indoor FPS stays > 45 (and user hasn't manually toggled visuals), enable 30m shadow + light bloom
       if (
         this.settings.quality === 'low' &&
+        !this.manualVisualOverride &&
         this.started &&
         !this.isPreloading &&
         !this.isSoftwareGl &&
@@ -2147,6 +2902,9 @@ export class SchoolEngine {
   }
 
   public dispose(): void {
+    this.flushSave();
+    this.bellUnsub?.();
+    this.bellUnsub = null;
     this.disposed = true;
     cancelAnimationFrame(this.rafId);
     window.clearTimeout(this.fenceTimerId);
@@ -2160,6 +2918,10 @@ export class SchoolEngine {
     this.staticMeshes.forEach((m) => m.geometry.dispose());
     this.extraDisposables.forEach((d) => d.dispose());
     this.archDetails?.dispose();
+    this.interactiveWindows?.dispose();
+    this.interactiveWindows = null;
+    this.corridorFurn = null;
+    this.restrooms = null;
     this.teacherBoards?.dispose();
     this.teacherBoards = null;
     this.assemblyHall?.dispose();
@@ -2170,10 +2932,16 @@ export class SchoolEngine {
     this.streetYard = null;
     this.basketball?.dispose();
     this.basketball = null;
+    this.heldItems?.dispose();
+    this.heldItems = null;
+    this.canteenBuffet?.dispose();
+    this.canteenBuffet = null;
     this.stage2Modules.forEach((m) => m.dispose());
     this.stage2Modules = [];
     this.interactables?.dispose();
+    this.interactionRegistry.dispose();
     this.devZoneHandle?.dispose();
+    this.dayNight.dispose();
     this.matLib?.dispose();
     this.envRenderTarget?.dispose();
     this.hdrTexture?.dispose();

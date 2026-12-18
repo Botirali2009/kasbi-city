@@ -6,6 +6,7 @@ import type { QualityPreset } from '../types/scene';
 export interface StreetYardHandle {
   group: THREE.Group;
   update: (dt: number, elapsed: number) => void;
+  setNightLevel?: (level: number) => void;
   setQuality: (quality: QualityPreset) => void;
   dispose: () => void;
 }
@@ -715,6 +716,7 @@ export function buildStreetAndYard(
   }
 
   // --- 5. STREETLIGHTS (LED COBRA-HEAD EVERY 24M) ---
+  let streetLedMat: THREE.MeshStandardMaterial | null = null;
   {
     const lampXs = [-96, -72, -48, -24, 24, 48, 72, 96];
     const poleGeo = new THREE.CylinderGeometry(0.065, 0.11, 7.2, 10);
@@ -723,7 +725,14 @@ export function buildStreetAndYard(
     armGeo.rotateX(Math.PI * 0.5);
     const headGeo = new THREE.BoxGeometry(0.32, 0.11, 0.68);
     const lensGeo = new THREE.BoxGeometry(0.24, 0.03, 0.5);
-    const ledOffMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.25, metalness: 0.2 });
+    const ledOffMat = new THREE.MeshStandardMaterial({
+      color: 0xe2e8f0,
+      emissive: 0xffe4b5,
+      emissiveIntensity: 0,
+      roughness: 0.25,
+      metalness: 0.2,
+    });
+    streetLedMat = ledOffMat;
     disposables.push(poleGeo, armGeo, headGeo, lensGeo, ledOffMat);
 
     const total = lampXs.length * 2;
@@ -1236,11 +1245,22 @@ export function buildStreetAndYard(
   };
   setQuality(initialQuality);
 
+  let lastNightLevel = -1;
+  const setNightLevel = (level: number) => {
+    const clamped = Math.max(0, Math.min(1, level));
+    if (Math.abs(clamped - lastNightLevel) < 0.02) return;
+    lastNightLevel = clamped;
+    if (streetLedMat) {
+      streetLedMat.emissiveIntensity = clamped > 0.2 ? clamped * 2.1 : 0;
+    }
+  };
+
   return {
     group,
     update(dt: number, _elapsed: number) {
       updateTrafficLights(dt);
     },
+    setNightLevel,
     setQuality,
     dispose() {
       disposables.forEach((d) => d.dispose());

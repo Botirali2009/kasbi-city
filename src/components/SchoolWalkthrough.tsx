@@ -1,18 +1,172 @@
 import { useEffect, useRef, useState } from 'react';
+import {
+  AppWindow,
+  Archive,
+  ArchiveRestore,
+  ArrowLeft,
+  BatteryFull,
+  BatteryLow,
+  BatteryMedium,
+  BatteryWarning,
+  CircleDot,
+  Clock,
+  Coffee,
+  Cookie,
+  Croissant,
+  CupSoda,
+  DoorClosed,
+  DoorOpen,
+  Droplet,
+  Droplets,
+  Eye,
+  FastForward,
+  FireExtinguisher,
+  Flame,
+  House,
+  Lightbulb,
+  LightbulbOff,
+  Lock,
+  LogOut,
+  MapPin,
+  Monitor,
+  Moon,
+  Pause,
+  Play,
+  RotateCcw,
+  SlidersHorizontal,
+  Smile,
+  Sparkles,
+  Sun,
+  SunDim,
+  Sunset,
+  Trash2,
+  Tv,
+  User,
+  Utensils,
+  Volume2,
+  Wind,
+  X,
+} from 'lucide-react';
 import { SPOTS } from '../engine/constants';
 import { SchoolEngine } from '../engine/schoolEngine';
+import { NEEDS_CONFIG, type BuffetFoodId } from '../sim/needs';
 import type {
   HudSnapshot,
+  InteractionIconName,
   JoystickState,
   LoadingProgress,
   PcSession,
+  PlayerGender,
   QualityPreset,
   Spot,
   UserSettings,
 } from '../types/scene';
 import SchoolPcModal from './SchoolPcModal';
 
+function renderInteractionIcon(name: InteractionIconName, state?: string) {
+  const cls = 'w-5 h-5 shrink-0';
+  switch (name) {
+    case 'door-open':
+      return <DoorOpen className={`${cls} text-emerald-300`} aria-hidden="true" />;
+    case 'door-closed':
+      return <DoorClosed className={`${cls} text-white`} aria-hidden="true" />;
+    case 'archive':
+      return <Archive className={`${cls} text-slate-200`} aria-hidden="true" />;
+    case 'archive-restore':
+      return <ArchiveRestore className={`${cls} text-emerald-300`} aria-hidden="true" />;
+    case 'fire-extinguisher':
+      return (
+        <FireExtinguisher
+          className={`${cls} ${state === 'empty' ? 'text-amber-300' : 'text-rose-400'}`}
+          aria-hidden="true"
+        />
+      );
+    case 'flame':
+      return <Flame className={`${cls} text-rose-400`} aria-hidden="true" />;
+    case 'wind':
+      return <Wind className={`${cls} text-sky-300`} aria-hidden="true" />;
+    case 'wind-off':
+      return <AppWindow className={`${cls} text-slate-200`} aria-hidden="true" />;
+    case 'lightbulb':
+      return <Lightbulb className={`${cls} text-amber-300`} aria-hidden="true" />;
+    case 'lightbulb-off':
+      return <LightbulbOff className={`${cls} text-slate-300`} aria-hidden="true" />;
+    case 'trash':
+      return <Trash2 className={`${cls} text-emerald-300`} aria-hidden="true" />;
+    case 'droplets':
+      return <Droplets className={`${cls} text-sky-300`} aria-hidden="true" />;
+    case 'droplets-off':
+      return <Droplet className={`${cls} text-slate-200`} aria-hidden="true" />;
+    case 'droplet':
+      return <Droplet className={`${cls} text-sky-300`} aria-hidden="true" />;
+    case 'lock':
+      return <Lock className={`${cls} text-rose-400`} aria-hidden="true" />;
+    case 'clock':
+      return <Clock className={`${cls} text-sky-300`} aria-hidden="true" />;
+    case 'cup-soda':
+      return (
+        <CupSoda
+          className={`${cls} ${state === 'hot' ? 'text-rose-300' : 'text-sky-300'}`}
+          aria-hidden="true"
+        />
+      );
+    case 'monitor':
+      return (
+        <Monitor
+          className={`${cls} ${state === 'on' || state === 'booting' ? 'text-sky-300' : 'text-white'}`}
+          aria-hidden="true"
+        />
+      );
+    case 'tv':
+      return <Tv className={`${cls} ${state === 'on' ? 'text-sky-300' : 'text-white'}`} aria-hidden="true" />;
+    case 'circle-dot':
+      return <CircleDot className={`${cls} text-orange-300`} aria-hidden="true" />;
+    case 'utensils':
+      return <Utensils className={`${cls} text-amber-300`} aria-hidden="true" />;
+    case 'house':
+      return <House className={`${cls} text-emerald-300`} aria-hidden="true" />;
+    default:
+      return <CircleDot className={`${cls} text-white`} aria-hidden="true" />;
+  }
+}
+
+function renderPhaseIcon(minutes: number) {
+  if (minutes >= 20 * 60 || minutes < 6 * 60 + 15) {
+    return <Moon className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-sky-300 shrink-0" aria-hidden="true" />;
+  }
+  if (minutes >= 17 * 60 + 30 || minutes < 7 * 60 + 15) {
+    return <Sunset className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 shrink-0" aria-hidden="true" />;
+  }
+  return <Sun className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-300 shrink-0" aria-hidden="true" />;
+}
+
+function needColorClass(val: number): { icon: string; bar: string } {
+  if (val < NEEDS_CONFIG.WARNING_THRESHOLD) {
+    return { icon: 'text-rose-400', bar: 'bg-rose-400' };
+  }
+  if (val < 55) {
+    return { icon: 'text-amber-300', bar: 'bg-amber-300' };
+  }
+  return { icon: 'text-emerald-300', bar: 'bg-emerald-400' };
+}
+
+function renderEnergyIcon(val: number, cls: string) {
+  if (val >= 75) return <BatteryFull className={cls} aria-hidden="true" />;
+  if (val >= 40) return <BatteryMedium className={cls} aria-hidden="true" />;
+  if (val >= 20) return <BatteryLow className={cls} aria-hidden="true" />;
+  return <BatteryWarning className={cls} aria-hidden="true" />;
+}
+
+const BUFFET_ITEMS: Array<{ id: BuffetFoodId; label: string }> = [
+  { id: 'somsa', label: 'Somsa' },
+  { id: 'non', label: 'Non' },
+  { id: 'choy', label: 'Choy' },
+];
+
 const INITIAL_HUD: HudSnapshot = {
+  started: false,
+  paused: false,
+  hasSave: false,
   location: 'Old hovli',
   dev: {
     code: 'H',
@@ -28,6 +182,7 @@ const INITIAL_HUD: HudSnapshot = {
   inElevator: false,
   currentFloor: 1,
   interaction: null,
+  heldItem: null,
   toast: null,
   busy: false,
   basketball: {
@@ -40,14 +195,38 @@ const INITIAL_HUD: HudSnapshot = {
   },
   perfOverlay: false,
   perfStats: null,
+  clock: {
+    formatted: '07:00',
+    minutes: 420,
+    dayIndex: 1,
+    phase: 'ertalab',
+    timeScale: 1,
+    debug10x: false,
+  },
+  needs: {
+    hunger: 92,
+    energy: 96,
+    mood: 90,
+    bladder: 94,
+  },
+  buffetOpen: false,
+  sleepFadeOpacity: 0,
+  toiletFadeOpacity: 0,
+  toiletBlackoutActive: false,
+  tiredVignette: 0,
 };
 
 const INITIAL_SETTINGS: UserSettings = {
   quality: 'low',
+  chunkDistance: 1.0,
+  fov: 62,
+  shadows: false,
+  shaderEffects: false,
   sensitivity: 1.0,
   invertY: false,
   headBob: true,
   sound: true,
+  playerGender: 'boy',
 };
 
 const INITIAL_LOADING: LoadingProgress = {
@@ -70,21 +249,43 @@ const QUALITY_OPTIONS: Array<{ id: QualityPreset; label: string }> = [
   { id: 'high', label: 'Yuqori' },
 ];
 
+const GENDER_OPTIONS: Array<{ id: PlayerGender; label: string }> = [
+  { id: 'boy', label: "O'g'il bola" },
+  { id: 'girl', label: 'Qiz bola' },
+];
+
 export default function SchoolWalkthrough() {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<SchoolEngine | null>(null);
 
-  const [started, setStarted] = useState(false);
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
   const [settings, setSettings] = useState<UserSettings>(INITIAL_SETTINGS);
   const [joy, setJoy] = useState<JoystickState>({ active: false, ox: 0, oy: 0, dx: 0, dy: 0 });
   const [pointerLocked, setPointerLocked] = useState(false);
   const [openPanel, setOpenPanel] = useState<'none' | 'spots' | 'settings'>('none');
+  const [startView, setStartView] = useState<'home' | 'spots' | 'settings'>('home');
+  const [pauseView, setPauseView] = useState<'menu' | 'spots' | 'settings'>('menu');
   const [hudCollapsed, setHudCollapsed] = useState(false);
   const [copiedDev, setCopiedDev] = useState(false);
   const [pcSession, setPcSession] = useState<PcSession | null>(null);
   const [loading, setLoading] = useState<LoadingProgress>(INITIAL_LOADING);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const started = hud.started;
+  const hudRef = useRef(hud);
+  const loadingRef = useRef(loading);
+  const pcSessionRef = useRef(pcSession);
+  const openPanelRef = useRef(openPanel);
+  const startViewRef = useRef(startView);
+  const pauseViewRef = useRef(pauseView);
+  const prevLockedRef = useRef(false);
+
+  hudRef.current = hud;
+  loadingRef.current = loading;
+  pcSessionRef.current = pcSession;
+  openPanelRef.current = openPanel;
+  startViewRef.current = startView;
+  pauseViewRef.current = pauseView;
 
   useEffect(() => {
     const el = mountRef.current;
@@ -94,8 +295,28 @@ export default function SchoolWalkthrough() {
       onHudUpdate: (snap) => setHud(snap),
       onJoystickUpdate: (j) => setJoy(j),
       onPointerLockChange: (locked) => {
+        const wasLocked = prevLockedRef.current;
+        prevLockedRef.current = locked;
         setPointerLocked(locked);
-        if (locked) setOpenPanel('none');
+        if (locked) {
+          setOpenPanel('none');
+          return;
+        }
+        // When user presses Esc to exit pointer lock during active gameplay, open the Pause Menu
+        const curHud = hudRef.current;
+        if (
+          wasLocked &&
+          curHud.started &&
+          !curHud.paused &&
+          !curHud.buffetOpen &&
+          !curHud.busy &&
+          !pcSessionRef.current &&
+          !loadingRef.current.active &&
+          openPanelRef.current === 'none'
+        ) {
+          setPauseView('menu');
+          engineRef.current?.setPaused(true);
+        }
       },
       onSettingsChange: (next) => setSettings(next),
       onPcSessionChange: (session) => {
@@ -120,32 +341,82 @@ export default function SchoolWalkthrough() {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-      if (e.code === 'KeyH' && !e.repeat) {
+      if (e.code === 'KeyH' && !e.repeat && hudRef.current.started && !hudRef.current.paused) {
         setHudCollapsed((v) => !v);
         setOpenPanel('none');
-      } else if (e.code === 'Escape') {
-        setOpenPanel('none');
+      } else if (e.code === 'Escape' && !e.repeat) {
+        const curHud = hudRef.current;
+        if (!curHud.started) {
+          if (startViewRef.current !== 'home') setStartView('home');
+          return;
+        }
+        if (pcSessionRef.current || curHud.buffetOpen || curHud.busy || loadingRef.current.active) {
+          return;
+        }
+        if (openPanelRef.current !== 'none') {
+          setOpenPanel('none');
+          return;
+        }
+        if (curHud.paused) {
+          if (pauseViewRef.current !== 'menu') {
+            setPauseView('menu');
+          } else {
+            engineRef.current?.setPaused(false);
+          }
+        } else {
+          setPauseView('menu');
+          engineRef.current?.setPaused(true);
+        }
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const handleStart = () => {
-    if (loading.active || !loading.ready) return;
-    setStarted(true);
-    engineRef.current?.startWalkthrough();
-    // On desktop, engage pointer lock cleanly on start
+  const requestDesktopPointerLock = () => {
     const isTouch = window.matchMedia?.('(pointer: coarse)').matches;
     if (!isTouch) {
       engineRef.current?.requestPointerLock();
     }
   };
 
-  const handleSelectSpot = (spot: Spot) => {
-    setStarted(true);
-    engineRef.current?.teleportToSpot(spot);
+  const handleStartContinue = () => {
+    if (loading.active || !loading.ready) return;
+    setStartView('home');
+    setPauseView('menu');
     setOpenPanel('none');
+    engineRef.current?.startWalkthrough();
+    requestDesktopPointerLock();
+  };
+
+  const handleStartNewGame = () => {
+    if (loading.active || !loading.ready) return;
+    setStartView('home');
+    setPauseView('menu');
+    setOpenPanel('none');
+    engineRef.current?.startNewGame();
+    requestDesktopPointerLock();
+  };
+
+  const handleResumeGame = () => {
+    setPauseView('menu');
+    setOpenPanel('none');
+    engineRef.current?.setPaused(false);
+    requestDesktopPointerLock();
+  };
+
+  const handleReturnToStart = () => {
+    setPauseView('menu');
+    setStartView('home');
+    setOpenPanel('none');
+    engineRef.current?.returnToStartMenu();
+  };
+
+  const handleSelectSpot = (spot: Spot) => {
+    setStartView('home');
+    setPauseView('menu');
+    setOpenPanel('none');
+    engineRef.current?.teleportToSpot(spot);
   };
 
   const handleUpdateSetting = (partial: Partial<UserSettings>) => {
@@ -168,6 +439,12 @@ export default function SchoolWalkthrough() {
     bloklar: SPOTS.filter((s) => s.group === 'bloklar'),
   };
 
+  const allNeedsGood =
+    hud.needs.hunger >= NEEDS_CONFIG.ALL_GOOD_THRESHOLD &&
+    hud.needs.energy >= NEEDS_CONFIG.ALL_GOOD_THRESHOLD &&
+    hud.needs.mood >= NEEDS_CONFIG.ALL_GOOD_THRESHOLD &&
+    hud.needs.bladder >= NEEDS_CONFIG.ALL_GOOD_THRESHOLD;
+
   return (
     <div className="relative w-full h-full overflow-hidden bg-[#101822] text-white select-none">
       {/* Isolated WebGL canvas container */}
@@ -175,6 +452,16 @@ export default function SchoolWalkthrough() {
         ref={mountRef}
         className={`fixed inset-0 w-full h-full ${pointerLocked ? 'cursor-none' : 'cursor-crosshair'}`}
       />
+
+      {/* Gentle edge darkening when energy is below 20 */}
+      {started && hud.tiredVignette > 0.01 && (
+        <div
+          className="fixed inset-0 z-10 pointer-events-none transition-opacity duration-300"
+          style={{
+            background: `radial-gradient(circle at center, transparent 52%, rgba(4, 8, 16, ${hud.tiredVignette.toFixed(3)}) 100%)`,
+          }}
+        />
+      )}
 
       {/* WebGL Error Fallback */}
       {errorMsg && (
@@ -222,7 +509,7 @@ export default function SchoolWalkthrough() {
 
           {/* Hidden F3 Performance Profiler Overlay (only visible when toggled via F3 key) */}
           {hud.perfOverlay && hud.perfStats && (
-            <div className="pointer-events-none mt-1 rounded-lg bg-[#0a1019]/92 border border-emerald-400/35 px-3 py-2 text-[11px] font-mono-data text-slate-200 shadow-2xl space-y-0.5 min-w-[215px]">
+            <div className="pointer-events-auto mt-1 rounded-lg bg-[#0a1019]/92 border border-emerald-400/35 px-3 py-2 text-[11px] font-mono-data text-slate-200 shadow-2xl space-y-0.5 min-w-[215px]">
               <div className="flex items-center justify-between border-b border-white/10 pb-1 mb-1">
                 <span className="font-bold text-emerald-400">F3 · PROFILER</span>
                 <span className="text-sky-300 uppercase">{hud.quality}</span>
@@ -261,6 +548,24 @@ export default function SchoolWalkthrough() {
                   {hud.perfStats.activeZone} (-{hud.perfStats.culledGroups})
                 </span>
               </div>
+              <div className="flex items-center justify-between gap-4 pt-1 mt-1 border-t border-white/10">
+                <span className="text-slate-400">
+                  Kun {hud.clock.dayIndex} · {hud.clock.formatted}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.toggleDebugTimeSpeed()}
+                  title="Vaqtni 10x tezlashtirish (T)"
+                  className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-bold transition-colors cursor-pointer ${
+                    hud.clock.debug10x
+                      ? 'bg-amber-400 text-slate-950'
+                      : 'bg-white/10 text-slate-200 hover:bg-white/20'
+                  }`}
+                >
+                  <FastForward className="w-3 h-3" aria-hidden="true" />
+                  <span>{hud.clock.debug10x ? '10x' : '1x'} [T]</span>
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -286,21 +591,125 @@ export default function SchoolWalkthrough() {
         </div>
       )}
 
-      {/* Stage 5 Basketball Score Badge (Icon-only + numeric score, top-right when near court or scored) */}
-      {started && !errorMsg && !pcSession && (hud.basketball.nearCourt || hud.basketball.score > 0) && (
-        <div className="fixed top-4 right-4 z-20 pointer-events-none flex items-center gap-2 rounded-xl bg-[#101822]/88 border border-orange-400/35 px-3 py-1.5 shadow-xl">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-orange-400 shrink-0" aria-hidden="true">
-            <circle cx="12" cy="12" r="9" />
-            <path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
-          </svg>
-          <span className="font-mono-data text-base font-bold text-white tabular-nums">
-            {hud.basketball.score}
-          </span>
-          {hud.basketball.lastPoints > 0 && (
-            <span className="font-mono-data text-xs font-bold text-emerald-400">
-              +{hud.basketball.lastPoints}
-            </span>
+      {/* Top-Right Digital Clock + Time-of-Day SVG + 4 Needs SVG Bars + Held Item / Score */}
+      {started && !errorMsg && !pcSession && (
+        <div className="fixed top-3 right-3 sm:top-4 sm:right-4 z-20 pointer-events-none flex flex-col items-end gap-1.5">
+          {/* Compact Clock + Needs Panel (dims & tightens when all 4 needs >= 70) */}
+          <div
+            className={`flex items-center rounded-xl bg-[#101822]/88 border border-white/12 shadow-xl transition-opacity duration-300 ${
+              allNeedsGood
+                ? 'opacity-70 gap-2 px-2 py-1 sm:gap-2.5 sm:px-2.5 sm:py-1.5'
+                : 'opacity-95 gap-2.5 px-2.5 py-1.5 sm:gap-3 sm:px-3 sm:py-2'
+            }`}
+          >
+            {/* Digital Game Clock + Sun/Sunset/Moon Icon */}
+            <div className="flex items-center gap-1.5 pr-2 border-r border-white/12">
+              {renderPhaseIcon(hud.clock.minutes)}
+              <span className="font-mono-data tabular-nums text-xs sm:text-sm font-semibold text-white tracking-tight">
+                {hud.clock.formatted}
+              </span>
+            </div>
+
+            {/* 4 Icon-Only Need Indicators with thin meter underneath */}
+            <div className="flex items-center gap-2 sm:gap-2.5">
+              {(
+                [
+                  { key: 'hunger', val: hud.needs.hunger },
+                  { key: 'energy', val: hud.needs.energy },
+                  { key: 'mood', val: hud.needs.mood },
+                  { key: 'bladder', val: hud.needs.bladder },
+                ] as const
+              ).map((item) => {
+                const { icon, bar } = needColorClass(item.val);
+                const low = item.val < NEEDS_CONFIG.WARNING_THRESHOLD;
+                const iconCls = `w-3.5 h-3.5 sm:w-4 sm:h-4 ${icon} ${low ? 'animate-pulse' : ''}`;
+                return (
+                  <div key={item.key} className="flex flex-col items-center gap-1">
+                    {item.key === 'hunger' && <Utensils className={iconCls} aria-hidden="true" />}
+                    {item.key === 'energy' && renderEnergyIcon(item.val, iconCls)}
+                    {item.key === 'mood' && <Smile className={iconCls} aria-hidden="true" />}
+                    {item.key === 'bladder' && <Droplet className={iconCls} aria-hidden="true" />}
+                    <div className="w-4 sm:w-5 h-[3px] rounded-full bg-white/15 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-[width] duration-300 ${bar}`}
+                        style={{ width: `${Math.max(4, Math.min(100, item.val))}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Held Item Badge + Basketball Score stacked neatly below */}
+          {(hud.heldItem !== null || hud.basketball.nearCourt || hud.basketball.score > 0) && (
+            <div className="flex items-center gap-2">
+              {hud.heldItem === 'cup' && (
+                <div
+                  className="flex items-center justify-center w-9 h-9 rounded-xl bg-[#101822]/88 border border-sky-400/40 shadow-xl"
+                  aria-label="Qo'ldagi bo'sh stakan"
+                >
+                  <CupSoda className="w-5 h-5 text-sky-300" aria-hidden="true" />
+                </div>
+              )}
+              {hud.heldItem === 'extinguisher' && (
+                <div
+                  className="flex items-center justify-center w-9 h-9 rounded-xl bg-[#101822]/88 border border-rose-400/50 shadow-xl"
+                  aria-label="Qo'ldagi o't o'chirgich"
+                >
+                  <FireExtinguisher className="w-5 h-5 text-rose-400" aria-hidden="true" />
+                </div>
+              )}
+              {(hud.basketball.nearCourt || hud.basketball.score > 0) && (
+                <div className="flex items-center gap-2 rounded-xl bg-[#101822]/88 border border-orange-400/35 px-3 py-1.5 shadow-xl">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-orange-400 shrink-0" aria-hidden="true">
+                    <circle cx="12" cy="12" r="9" />
+                    <path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
+                  </svg>
+                  <span className="font-mono-data text-base font-bold text-white tabular-nums">
+                    {hud.basketball.score}
+                  </span>
+                  {hud.basketball.lastPoints > 0 && (
+                    <span className="font-mono-data text-xs font-bold text-emerald-400">
+                      +{hud.basketball.lastPoints}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
           )}
+        </div>
+      )}
+
+      {/* Fire Extinguisher Hold-to-Spray Icon Button (Touch & Non-Pointer-Lock friendly) */}
+      {started && !errorMsg && !pcSession && !hud.busy && !hud.inElevator && !hud.basketball.holding && hud.heldItem === 'extinguisher' && (
+        <div className="fixed right-5 top-1/2 -translate-y-1/2 z-30 flex flex-col items-center gap-2">
+          <button
+            type="button"
+            aria-label="O't o'chirgichni purkash"
+            title="Purkash (bosib turing)"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              engineRef.current?.setExtinguisherSpraying(true);
+            }}
+            onPointerUp={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              engineRef.current?.setExtinguisherSpraying(false);
+            }}
+            onPointerCancel={() => engineRef.current?.setExtinguisherSpraying(false)}
+            onPointerLeave={() => {
+              if (hud.extinguisherSpraying) engineRef.current?.setExtinguisherSpraying(false);
+            }}
+            className={`w-13 h-13 flex items-center justify-center rounded-full border-2 text-white shadow-2xl transition-transform cursor-pointer touch-none ${
+              hud.extinguisherSpraying
+                ? 'bg-rose-500 scale-95 border-white/80'
+                : 'bg-rose-600/95 hover:bg-rose-500 border-rose-300/70'
+            }`}
+          >
+            <Wind className="w-6 h-6 text-white" aria-hidden="true" />
+          </button>
         </div>
       )}
 
@@ -403,7 +812,17 @@ export default function SchoolWalkthrough() {
               />
             </svg>
           )}
-          {pointerLocked && <div className="w-1.5 h-1.5 rounded-full bg-white/80 ring-1 ring-black/50" />}
+          {pointerLocked && (
+            <div
+              className={`rounded-full transition-all duration-150 ${
+                hud.interaction
+                  ? hud.interaction.disabled
+                    ? 'w-2 h-2 bg-slate-300/75 ring-1 ring-white/30'
+                    : 'w-2.5 h-2.5 bg-sky-300 ring-2 ring-sky-400/50'
+                  : 'w-1.5 h-1.5 bg-white/80 ring-1 ring-black/50'
+              }`}
+            />
+          )}
         </div>
       )}
 
@@ -416,18 +835,24 @@ export default function SchoolWalkthrough() {
         </div>
       )}
 
-      {/* Contextual Interactive Action Prompt ([E] Doors / Water Cooler / School PC) */}
+      {/* Contextual Icon-Only Action Prompt ([E] + Lucide SVG icon) */}
       {started && hud.interaction && !pcSession && !hud.busy && openPanel === 'none' && (
         <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-30">
           <button
             type="button"
+            aria-label={hud.interaction.action}
+            title={hud.interaction.action}
             onClick={() => engineRef.current?.triggerInteraction()}
-            className="flex items-center gap-2.5 rounded-xl bg-[#101822]/92 border border-white/18 hover:border-sky-400/60 px-3.5 py-2 text-xs font-medium text-white shadow-2xl transition-colors cursor-pointer"
+            className={`flex items-center gap-2 rounded-xl bg-[#101822]/92 border px-2.5 py-2 text-white shadow-2xl transition-all ${
+              hud.interaction.disabled
+                ? 'opacity-45 border-white/10 cursor-not-allowed'
+                : 'border-white/20 hover:border-sky-400/70 active:scale-95 cursor-pointer'
+            }`}
           >
             <span className="inline-flex items-center justify-center w-6 h-6 rounded-md bg-[#1f53bd] font-mono-data text-xs font-bold text-white shrink-0">
               E
             </span>
-            <span className="whitespace-nowrap">{hud.interaction.action}</span>
+            {renderInteractionIcon(hud.interaction.icon, hud.interaction.state)}
           </button>
         </div>
       )}
@@ -459,20 +884,18 @@ export default function SchoolWalkthrough() {
         </div>
       )}
 
-      {/* Spots Popover */}
-      {started && !hudCollapsed && openPanel === 'spots' && (
-        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-30 w-[min(92vw,440px)] max-h-[62vh] overflow-y-auto rounded-xl border border-white/15 bg-[#101822]/95 p-3 shadow-2xl">
+      {/* Spots Popover (from HUD Dock) */}
+      {started && !hud.paused && !hudCollapsed && openPanel === 'spots' && (
+        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-30 w-[min(92vw,440px)] max-h-[62vh] overflow-y-auto rounded-xl border border-white/15 bg-[#101822]/96 p-3.5 shadow-2xl">
           <div className="flex items-center justify-between pb-2 mb-2 border-b border-white/10">
             <span className="text-xs font-semibold uppercase tracking-wider text-slate-300">Manzillar</span>
             <button
               type="button"
               onClick={() => setOpenPanel('none')}
               aria-label="Yopish"
-              className="w-7 h-7 flex items-center justify-center rounded-md text-slate-400 hover:text-white hover:bg-white/10"
+              className="w-8 h-8 flex items-center justify-center rounded-md text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
             >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M18 6 6 18M6 6l12 12" />
-              </svg>
+              <X className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
 
@@ -488,7 +911,7 @@ export default function SchoolWalkthrough() {
                       key={spot.id}
                       type="button"
                       onClick={() => handleSelectSpot(spot)}
-                      className="text-left px-2.5 py-2 rounded-lg bg-white/5 hover:bg-[#1f53bd] text-xs font-medium text-slate-100 transition-colors"
+                      className="text-left px-2.5 py-2 rounded-lg bg-white/6 hover:bg-[#1f53bd] text-xs font-medium text-slate-100 transition-colors cursor-pointer"
                     >
                       {spot.label}
                     </button>
@@ -500,107 +923,280 @@ export default function SchoolWalkthrough() {
         </div>
       )}
 
-      {/* Settings Popover (Quality, Mouse Sensitivity, Invert Y, Head Bob, Sound) */}
-      {started && !hudCollapsed && openPanel === 'settings' && (
-        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-30 w-[min(92vw,310px)] rounded-xl border border-white/15 bg-[#101822]/95 p-3.5 shadow-2xl space-y-3.5">
+      {/* Quick Settings Popover (from HUD Dock) */}
+      {started && !hud.paused && !hudCollapsed && openPanel === 'settings' && (
+        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-30 w-[min(92vw,340px)] max-h-[70vh] overflow-y-auto rounded-xl border border-white/15 bg-[#101822]/96 p-4 shadow-2xl space-y-3.5">
           <div className="flex items-center justify-between pb-2 border-b border-white/10">
             <span className="text-xs font-semibold uppercase tracking-wider text-slate-300">Sozlamalar</span>
             <button
               type="button"
               onClick={() => setOpenPanel('none')}
               aria-label="Yopish"
-              className="w-7 h-7 flex items-center justify-center rounded-md text-slate-400 hover:text-white hover:bg-white/10"
+              className="w-8 h-8 flex items-center justify-center rounded-md text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
             >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M18 6 6 18M6 6l12 12" />
-              </svg>
+              <X className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
 
-          {/* Quality selector */}
-          <div>
-            <div className="text-[11px] font-medium text-slate-400 mb-1.5">Tasvir sifati</div>
-            <div className="grid grid-cols-3 gap-1">
-              {QUALITY_OPTIONS.map((opt) => {
-                const active = settings.quality === opt.id;
-                return (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => handleUpdateSetting({ quality: opt.id })}
-                    className={`py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                      active ? 'bg-[#1f53bd] text-white' : 'bg-white/5 text-slate-300 hover:bg-white/10'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
+          <div className="space-y-3.5">
+            <div>
+              <div className="text-[11px] font-medium text-slate-400 mb-1.5">Tasvir sifati</div>
+              <div className="grid grid-cols-3 gap-1">
+                {QUALITY_OPTIONS.map((opt) => {
+                  const active = settings.quality === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => handleUpdateSetting({ quality: opt.id })}
+                      className={`py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                        active ? 'bg-[#1f53bd] text-white' : 'bg-white/6 text-slate-300 hover:bg-white/12'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
 
-          {/* Mouse sensitivity slider */}
-          <div>
-            <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1">
-              <span>Sichqoncha sezgirligi</span>
-              <span className="font-mono-data text-slate-200">{settings.sensitivity.toFixed(1)}x</span>
+            <div>
+              <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-400 mb-1.5">
+                <User className="w-3.5 h-3.5 text-sky-300" aria-hidden="true" />
+                <span>O'yinchi</span>
+              </div>
+              <div className="grid grid-cols-2 gap-1">
+                {GENDER_OPTIONS.map((opt) => {
+                  const active = settings.playerGender === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => handleUpdateSetting({ playerGender: opt.id })}
+                      className={`py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                        active ? 'bg-[#1f53bd] text-white' : 'bg-white/6 text-slate-300 hover:bg-white/12'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <input
-              type="range"
-              min="0.4"
-              max="2.2"
-              step="0.1"
-              value={settings.sensitivity}
-              onChange={(e) => handleUpdateSetting({ sensitivity: Number(e.target.value) })}
-              className="w-full accent-[#1f53bd] cursor-pointer"
-            />
-          </div>
 
-          {/* Toggles: Invert Y, Head Bob, Footstep Audio */}
-          <div className="space-y-2 pt-0.5">
-            <label className="flex items-center justify-between text-xs text-slate-200 cursor-pointer">
-              <span>Y o'qini teskari qilish</span>
+            <div>
+              <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1">
+                <span>Yuklash masofasi</span>
+                <span className="font-mono-data tabular-nums text-slate-200">{settings.chunkDistance.toFixed(1)}x</span>
+              </div>
               <input
-                type="checkbox"
-                checked={settings.invertY}
-                onChange={(e) => handleUpdateSetting({ invertY: e.target.checked })}
-                className="w-4 h-4 accent-[#1f53bd] cursor-pointer"
+                type="range"
+                min="0.6"
+                max="1.4"
+                step="0.1"
+                value={settings.chunkDistance}
+                onChange={(e) => handleUpdateSetting({ chunkDistance: Number(e.target.value) })}
+                className="w-full accent-[#1f53bd] cursor-pointer"
               />
-            </label>
-            <label className="flex items-center justify-between text-xs text-slate-200 cursor-pointer">
-              <span>Qadam tebranishi</span>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1">
+                <span>Ko'rish burchagi (FOV)</span>
+                <span className="font-mono-data tabular-nums text-slate-200">{settings.fov}°</span>
+              </div>
               <input
-                type="checkbox"
-                checked={settings.headBob}
-                onChange={(e) => handleUpdateSetting({ headBob: e.target.checked })}
-                className="w-4 h-4 accent-[#1f53bd] cursor-pointer"
+                type="range"
+                min="55"
+                max="85"
+                step="1"
+                value={settings.fov}
+                onChange={(e) => handleUpdateSetting({ fov: Number(e.target.value) })}
+                className="w-full accent-[#1f53bd] cursor-pointer"
               />
-            </label>
-            <label className="flex items-center justify-between text-xs text-slate-200 cursor-pointer">
-              <span>Qadam ovozlari</span>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1">
+                <span>Sichqoncha sezgirligi</span>
+                <span className="font-mono-data tabular-nums text-slate-200">{settings.sensitivity.toFixed(1)}x</span>
+              </div>
               <input
-                type="checkbox"
-                checked={settings.sound}
-                onChange={(e) => handleUpdateSetting({ sound: e.target.checked })}
-                className="w-4 h-4 accent-[#1f53bd] cursor-pointer"
+                type="range"
+                min="0.4"
+                max="2.2"
+                step="0.1"
+                value={settings.sensitivity}
+                onChange={(e) => handleUpdateSetting({ sensitivity: Number(e.target.value) })}
+                className="w-full accent-[#1f53bd] cursor-pointer"
               />
-            </label>
+            </div>
+
+            <div className="space-y-2 pt-0.5">
+              <label className="flex items-center justify-between text-xs text-slate-200 cursor-pointer">
+                <span className="flex items-center gap-2">
+                  <SunDim className="w-4 h-4 text-amber-300" aria-hidden="true" />
+                  <span>Soyalar</span>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={settings.shadows}
+                  onChange={(e) => handleUpdateSetting({ shadows: e.target.checked })}
+                  className="w-4 h-4 accent-[#1f53bd] cursor-pointer"
+                />
+              </label>
+              <label className="flex items-center justify-between text-xs text-slate-200 cursor-pointer">
+                <span className="flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-sky-300" aria-hidden="true" />
+                  <span>Shader effektlari</span>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={settings.shaderEffects}
+                  onChange={(e) => handleUpdateSetting({ shaderEffects: e.target.checked })}
+                  className="w-4 h-4 accent-[#1f53bd] cursor-pointer"
+                />
+              </label>
+              <label className="flex items-center justify-between text-xs text-slate-200 cursor-pointer">
+                <span>Y o'qini teskari qilish</span>
+                <input
+                  type="checkbox"
+                  checked={settings.invertY}
+                  onChange={(e) => handleUpdateSetting({ invertY: e.target.checked })}
+                  className="w-4 h-4 accent-[#1f53bd] cursor-pointer"
+                />
+              </label>
+              <label className="flex items-center justify-between text-xs text-slate-200 cursor-pointer">
+                <span>Qadam tebranishi</span>
+                <input
+                  type="checkbox"
+                  checked={settings.headBob}
+                  onChange={(e) => handleUpdateSetting({ headBob: e.target.checked })}
+                  className="w-4 h-4 accent-[#1f53bd] cursor-pointer"
+                />
+              </label>
+              <label className="flex items-center justify-between text-xs text-slate-200 cursor-pointer">
+                <span className="flex items-center gap-2">
+                  <Volume2 className="w-4 h-4 text-emerald-300" aria-hidden="true" />
+                  <span>Tovushlar</span>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={settings.sound}
+                  onChange={(e) => handleUpdateSetting({ sound: e.target.checked })}
+                  className="w-4 h-4 accent-[#1f53bd] cursor-pointer"
+                />
+              </label>
+            </div>
+
+            <div className="pt-2 border-t border-white/10">
+              <button
+                type="button"
+                onClick={() => {
+                  engineRef.current?.startNewDay();
+                  setOpenPanel('none');
+                }}
+                className="w-full h-11 flex items-center justify-center gap-2 rounded-lg bg-white/8 hover:bg-[#1f53bd] text-xs font-semibold text-slate-100 transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>Yangi kun boshlash</span>
+              </button>
+            </div>
           </div>
         </div>
       )}
 
+      {/* Canteen Buffet Compact Choice Modal */}
+      {started && hud.buffetOpen && !pcSession && (
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => engineRef.current?.closeBuffetMenu()}
+        >
+          <div
+            className="w-full max-w-xs rounded-2xl border border-white/15 bg-[#101822]/96 p-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-2.5 mb-3 border-b border-white/10">
+              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-200">
+                <Utensils className="w-4 h-4 text-amber-300" aria-hidden="true" />
+                <span>Bufet</span>
+              </div>
+              <button
+                type="button"
+                aria-label="Yopish"
+                onClick={() => engineRef.current?.closeBuffetMenu()}
+                className="w-7 h-7 flex items-center justify-center rounded-md text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              {BUFFET_ITEMS.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => engineRef.current?.selectBuffetFood(item.id)}
+                  className="flex flex-col items-center justify-center gap-2 rounded-xl border border-white/12 bg-white/6 hover:bg-[#1f53bd] hover:border-sky-300/60 active:scale-95 py-3.5 px-2 transition-all cursor-pointer"
+                >
+                  {item.id === 'somsa' && <Croissant className="w-7 h-7 text-amber-300" aria-hidden="true" />}
+                  {item.id === 'non' && <Cookie className="w-7 h-7 text-amber-200" aria-hidden="true" />}
+                  {item.id === 'choy' && <Coffee className="w-7 h-7 text-sky-300" aria-hidden="true" />}
+                  <span className="text-xs font-medium text-white">{item.label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Sleep / Go-Home Fullscreen Fade Transition */}
+      {hud.sleepFadeOpacity > 0.005 && (
+        <div
+          className="fixed inset-0 z-50 pointer-events-none bg-black"
+          style={{ opacity: hud.sleepFadeOpacity }}
+        />
+      )}
+
+      {/* Toilet Blackout Overlay (centered small clock icon only) */}
+      {hud.toiletFadeOpacity > 0.005 && (
+        <div
+          className="fixed inset-0 z-50 pointer-events-none bg-black flex items-center justify-center"
+          style={{ opacity: hud.toiletFadeOpacity }}
+        >
+          {hud.toiletBlackoutActive && <Clock className="w-8 h-8 text-white/85 animate-pulse" aria-hidden="true" />}
+        </div>
+      )}
+
       {/* Bottom-Center Icon-Only Collapsible HUD Dock */}
-      {started && !errorMsg && !pcSession && !hud.busy && (
+      {started && !hud.paused && !errorMsg && !pcSession && !hud.busy && (
         <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#101822]/90 p-1.5 shadow-2xl">
           {!hudCollapsed ? (
             <>
+              {/* Pause Menu (Esc) */}
+              <button
+                type="button"
+                title="Pauza (Esc)"
+                aria-label="Pauza"
+                onClick={() => {
+                  setPauseView('menu');
+                  setOpenPanel('none');
+                  engineRef.current?.setPaused(true);
+                }}
+                className="w-11 h-11 flex items-center justify-center rounded-lg text-slate-200 hover:bg-white/10 transition-colors cursor-pointer"
+              >
+                <Pause className="w-5 h-5" aria-hidden="true" />
+              </button>
+
+              <div className="w-px h-6 bg-white/15 mx-0.5" />
+
               {/* Spots Menu */}
               <button
                 type="button"
                 title="Manzillar"
                 aria-label="Manzillar"
                 onClick={() => setOpenPanel((p) => (p === 'spots' ? 'none' : 'spots'))}
-                className={`w-11 h-11 flex items-center justify-center rounded-lg transition-colors ${
+                className={`w-11 h-11 flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
                   openPanel === 'spots' ? 'bg-[#1f53bd] text-white' : 'text-slate-200 hover:bg-white/10'
                 }`}
               >
@@ -617,7 +1213,7 @@ export default function SchoolWalkthrough() {
                 title="Sakrash (Space)"
                 aria-label="Sakrash"
                 onClick={() => engineRef.current?.triggerJump()}
-                className="w-11 h-11 flex items-center justify-center rounded-lg text-slate-200 hover:bg-white/10 active:bg-[#1f53bd] transition-colors"
+                className="w-11 h-11 flex items-center justify-center rounded-lg text-slate-200 hover:bg-white/10 active:bg-[#1f53bd] transition-colors cursor-pointer"
               >
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <path d="M12 19V5" />
@@ -632,7 +1228,7 @@ export default function SchoolWalkthrough() {
                 title="Yugurish (Shift / R)"
                 aria-label="Yugurish"
                 onClick={() => engineRef.current?.toggleRun()}
-                className={`w-11 h-11 flex items-center justify-center rounded-lg transition-colors ${
+                className={`w-11 h-11 flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
                   hud.run ? 'bg-[#1f53bd] text-white' : 'text-slate-200 hover:bg-white/10'
                 }`}
               >
@@ -650,7 +1246,7 @@ export default function SchoolWalkthrough() {
                 title="Uchish (F)"
                 aria-label="Uchish"
                 onClick={() => engineRef.current?.toggleFly()}
-                className={`w-11 h-11 flex items-center justify-center rounded-lg transition-colors ${
+                className={`w-11 h-11 flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
                   hud.fly ? 'bg-[#1f53bd] text-white' : 'text-slate-200 hover:bg-white/10'
                 }`}
               >
@@ -660,13 +1256,13 @@ export default function SchoolWalkthrough() {
                 </svg>
               </button>
 
-              {/* Settings (Quality, Sensitivity, Head Bob, Sound) */}
+              {/* Settings */}
               <button
                 type="button"
                 title="Sozlamalar"
                 aria-label="Sozlamalar"
                 onClick={() => setOpenPanel((p) => (p === 'settings' ? 'none' : 'settings'))}
-                className={`w-11 h-11 flex items-center justify-center rounded-lg transition-colors ${
+                className={`w-11 h-11 flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
                   openPanel === 'settings' ? 'bg-[#1f53bd] text-white' : 'text-slate-200 hover:bg-white/10'
                 }`}
               >
@@ -689,7 +1285,7 @@ export default function SchoolWalkthrough() {
                 title="DEV zonalar (B)"
                 aria-label="DEV zonalar"
                 onClick={() => engineRef.current?.toggleDevMode()}
-                className={`w-11 h-11 flex items-center justify-center rounded-lg transition-colors ${
+                className={`w-11 h-11 flex items-center justify-center rounded-lg transition-colors cursor-pointer ${
                   hud.devMode ? 'bg-amber-500 text-slate-950' : 'text-slate-200 hover:bg-white/10'
                 }`}
               >
@@ -711,7 +1307,7 @@ export default function SchoolWalkthrough() {
                   setHudCollapsed(true);
                   setOpenPanel('none');
                 }}
-                className="w-11 h-11 flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+                className="w-11 h-11 flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
               >
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                   <path d="m6 9 6 6 6-6" />
@@ -724,7 +1320,7 @@ export default function SchoolWalkthrough() {
               title="Panelni ochish (H)"
               aria-label="Panelni ochish"
               onClick={() => setHudCollapsed(false)}
-              className="w-11 h-11 flex items-center justify-center rounded-lg text-slate-200 hover:bg-white/10 transition-colors"
+              className="w-11 h-11 flex items-center justify-center rounded-lg text-slate-200 hover:bg-white/10 transition-colors cursor-pointer"
             >
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="m18 15-6-6-6 6" />
@@ -734,9 +1330,278 @@ export default function SchoolWalkthrough() {
         </div>
       )}
 
+      {/* Minecraft-Style Esc Pause Menu */}
+      {started && hud.paused && !pcSession && !hud.buffetOpen && !loading.active && !errorMsg && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-[#070b12]/72">
+          <div className="w-full max-w-md rounded-2xl border border-white/15 bg-[#0d1520]/96 p-5 shadow-2xl">
+            <div className="flex items-center justify-between pb-3 mb-4 border-b border-white/10">
+              <div className="flex items-center gap-2.5">
+                {pauseView !== 'menu' && (
+                  <button
+                    type="button"
+                    aria-label="Orqaga"
+                    onClick={() => setPauseView('menu')}
+                    className="w-9 h-9 flex items-center justify-center rounded-lg bg-white/8 hover:bg-white/15 text-slate-200 transition-colors cursor-pointer"
+                  >
+                    <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                )}
+                <div>
+                  <h2 className="text-base font-bold tracking-tight text-white">
+                    {pauseView === 'menu' ? "O'yin pauzada" : pauseView === 'spots' ? 'Manzillar' : 'Sozlamalar'}
+                  </h2>
+                  <div className="text-[11px] font-mono-data tabular-nums text-slate-400">
+                    Kun {hud.clock.dayIndex} · {hud.clock.formatted} · {hud.location}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="O'yinga qaytish"
+                onClick={handleResumeGame}
+                className="w-9 h-9 flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+
+            {pauseView === 'menu' && (
+              <div className="space-y-2.5">
+                <button
+                  type="button"
+                  onClick={handleResumeGame}
+                  className="w-full h-12 flex items-center justify-center gap-2.5 rounded-xl bg-[#1f53bd] hover:bg-[#2563eb] text-sm font-semibold text-white transition-colors cursor-pointer"
+                >
+                  <Play className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>O'yinga qaytish</span>
+                </button>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPauseView('spots')}
+                    className="h-11 flex items-center justify-center gap-2 rounded-xl border border-white/12 bg-white/6 hover:bg-white/12 text-xs font-semibold text-slate-100 transition-colors cursor-pointer"
+                  >
+                    <MapPin className="w-4 h-4 text-sky-300 shrink-0" aria-hidden="true" />
+                    <span>Manzillar</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPauseView('settings')}
+                    className="h-11 flex items-center justify-center gap-2 rounded-xl border border-white/12 bg-white/6 hover:bg-white/12 text-xs font-semibold text-slate-100 transition-colors cursor-pointer"
+                  >
+                    <SlidersHorizontal className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
+                    <span>Sozlamalar</span>
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => engineRef.current?.startNewDay()}
+                  className="w-full h-11 flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-white/5 hover:bg-white/12 text-xs font-semibold text-slate-200 transition-colors cursor-pointer"
+                >
+                  <RotateCcw className="w-4 h-4 text-slate-300 shrink-0" aria-hidden="true" />
+                  <span>Yangi kun boshlash</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleReturnToStart}
+                  className="w-full h-11 flex items-center justify-center gap-2 rounded-xl border border-rose-400/20 bg-rose-500/10 hover:bg-rose-500/20 text-xs font-semibold text-rose-200 transition-colors cursor-pointer"
+                >
+                  <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>Bosh sahifaga chiqish</span>
+                </button>
+              </div>
+            )}
+
+            {pauseView === 'spots' && (
+              <div className="max-h-[55vh] overflow-y-auto space-y-3 pr-1">
+                {(['tashqi', 'asosiy', 'bloklar'] as const).map((groupKey) => (
+                  <div key={groupKey}>
+                    <div className="text-[11px] font-medium uppercase tracking-wider text-slate-400 mb-1.5 px-1">
+                      {GROUP_LABELS[groupKey]}
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {groupedSpots[groupKey].map((spot) => (
+                        <button
+                          key={spot.id}
+                          type="button"
+                          onClick={() => handleSelectSpot(spot)}
+                          className="text-left px-2.5 py-2.5 rounded-lg bg-white/6 hover:bg-[#1f53bd] text-xs font-medium text-slate-100 transition-colors cursor-pointer"
+                        >
+                          {spot.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {pauseView === 'settings' && (
+              <div className="max-h-[58vh] overflow-y-auto space-y-3.5 pr-1">
+                <div>
+                  <div className="text-[11px] font-medium text-slate-400 mb-1.5">Tasvir sifati</div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {QUALITY_OPTIONS.map((opt) => {
+                      const active = settings.quality === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => handleUpdateSetting({ quality: opt.id })}
+                          className={`h-10 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                            active ? 'bg-[#1f53bd] text-white' : 'bg-white/6 text-slate-300 hover:bg-white/12'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-400 mb-1.5">
+                    <User className="w-3.5 h-3.5 text-sky-300" aria-hidden="true" />
+                    <span>O'yinchi</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {GENDER_OPTIONS.map((opt) => {
+                      const active = settings.playerGender === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => handleUpdateSetting({ playerGender: opt.id })}
+                          className={`h-10 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                            active ? 'bg-[#1f53bd] text-white' : 'bg-white/6 text-slate-300 hover:bg-white/12'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1">
+                    <span>Yuklash masofasi</span>
+                    <span className="font-mono-data tabular-nums text-slate-200">{settings.chunkDistance.toFixed(1)}x</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0.6"
+                    max="1.4"
+                    step="0.1"
+                    value={settings.chunkDistance}
+                    onChange={(e) => handleUpdateSetting({ chunkDistance: Number(e.target.value) })}
+                    className="w-full accent-[#1f53bd] cursor-pointer"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1">
+                    <span className="flex items-center gap-1.5">
+                      <Eye className="w-3.5 h-3.5 text-sky-300" aria-hidden="true" />
+                      <span>Ko'rish burchagi (FOV)</span>
+                    </span>
+                    <span className="font-mono-data tabular-nums text-slate-200">{settings.fov}°</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="55"
+                    max="85"
+                    step="1"
+                    value={settings.fov}
+                    onChange={(e) => handleUpdateSetting({ fov: Number(e.target.value) })}
+                    className="w-full accent-[#1f53bd] cursor-pointer"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1">
+                    <span>Sichqoncha sezgirligi</span>
+                    <span className="font-mono-data tabular-nums text-slate-200">{settings.sensitivity.toFixed(1)}x</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0.4"
+                    max="2.2"
+                    step="0.1"
+                    value={settings.sensitivity}
+                    onChange={(e) => handleUpdateSetting({ sensitivity: Number(e.target.value) })}
+                    className="w-full accent-[#1f53bd] cursor-pointer"
+                  />
+                </div>
+
+                <div className="space-y-2.5 pt-1 border-t border-white/10">
+                  <label className="flex items-center justify-between text-xs text-slate-200 cursor-pointer">
+                    <span className="flex items-center gap-2">
+                      <SunDim className="w-4 h-4 text-amber-300" aria-hidden="true" />
+                      <span>Soyalar</span>
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={settings.shadows}
+                      onChange={(e) => handleUpdateSetting({ shadows: e.target.checked })}
+                      className="w-4 h-4 accent-[#1f53bd] cursor-pointer"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between text-xs text-slate-200 cursor-pointer">
+                    <span className="flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-sky-300" aria-hidden="true" />
+                      <span>Shader effektlari</span>
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={settings.shaderEffects}
+                      onChange={(e) => handleUpdateSetting({ shaderEffects: e.target.checked })}
+                      className="w-4 h-4 accent-[#1f53bd] cursor-pointer"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between text-xs text-slate-200 cursor-pointer">
+                    <span>Y o'qini teskari qilish</span>
+                    <input
+                      type="checkbox"
+                      checked={settings.invertY}
+                      onChange={(e) => handleUpdateSetting({ invertY: e.target.checked })}
+                      className="w-4 h-4 accent-[#1f53bd] cursor-pointer"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between text-xs text-slate-200 cursor-pointer">
+                    <span>Qadam tebranishi</span>
+                    <input
+                      type="checkbox"
+                      checked={settings.headBob}
+                      onChange={(e) => handleUpdateSetting({ headBob: e.target.checked })}
+                      className="w-4 h-4 accent-[#1f53bd] cursor-pointer"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between text-xs text-slate-200 cursor-pointer">
+                    <span className="flex items-center gap-2">
+                      <Volume2 className="w-4 h-4 text-emerald-300" aria-hidden="true" />
+                      <span>Tovushlar</span>
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={settings.sound}
+                      onChange={(e) => handleUpdateSetting({ sound: e.target.checked })}
+                      className="w-4 h-4 accent-[#1f53bd] cursor-pointer"
+                    />
+                  </label>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Quality-Switch Asset Preload Overlay (when user changes quality after entering) */}
       {started && loading.active && !errorMsg && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center p-5 bg-[#0b121c]/82">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-5 bg-[#0b121c]/82">
           <div className="w-full max-w-sm rounded-2xl border border-white/14 bg-[#101822]/96 px-6 py-5 shadow-2xl">
             <div className="flex items-center justify-between text-xs">
               <span className="font-medium text-slate-200">{loading.stage}</span>
@@ -759,95 +1624,331 @@ export default function SchoolWalkthrough() {
         </div>
       )}
 
-      {/* Korzinka-Style Start & Asset Preload Screen over live 3D exterior preview */}
+      {/* Bosh sahifa: Left-Anchored Editorial Game Start Screen over live orbiting 3D campus */}
       {!started && !errorMsg && (
-        <div className="fixed inset-0 z-40 flex items-end sm:items-center justify-center p-5 bg-gradient-to-t from-[#0b121c]/90 via-[#0d1520]/45 to-[#0b121c]/25">
-          <div className="w-full max-w-md rounded-2xl border border-white/15 bg-[#101822]/94 p-6 text-center shadow-2xl">
-            <div className="text-[11px] font-medium uppercase tracking-[0.18em] text-sky-400">
-              Qashqadaryo · Kasbi tumani · 3D Virtual Sayr
-            </div>
-            <h1 className="mt-2 text-2xl font-bold tracking-tight text-white">
-              Kasbi tuman ixtisoslashtirilgan maktabi
-            </h1>
-            <p className="mt-2 text-sm text-slate-300">
-              Maktab hovlisi, binosi va zamonaviy sinfxonalari bo'ylab 3D sayr
-            </p>
-
-            {/* Quality Selector before entering */}
-            <div className="mt-5 text-left">
-              <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1.5">
-                <span>Tasvir sifati</span>
-                <span className="text-slate-300">
-                  {settings.quality === 'low'
-                    ? 'Tezkor · Kuchsiz noutbuk'
-                    : settings.quality === 'medium'
-                      ? '1K tekstura · Muvozanatli'
-                      : '2K tekstura · Kuchli GPU'}
-                </span>
+        <div className="fixed inset-0 z-40 flex items-end sm:items-center justify-start p-4 sm:pl-10 lg:pl-16 bg-gradient-to-t sm:bg-gradient-to-r from-[#090f18]/92 via-[#0c1420]/58 to-transparent">
+          <div className="w-full max-w-[430px] rounded-2xl border border-white/14 bg-[#0d1520]/94 p-6 shadow-2xl">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <div className="text-[11px] font-medium uppercase tracking-[0.18em] text-sky-400">
+                  Qashqadaryo · Kasbi tumani
+                </div>
+                <h1 className="mt-1 text-3xl font-bold tracking-tight text-white">Kasbi-city</h1>
               </div>
-              <div className="grid grid-cols-3 gap-1.5">
-                {QUALITY_OPTIONS.map((opt) => {
-                  const active = settings.quality === opt.id;
-                  return (
+              {startView !== 'home' && (
+                <button
+                  type="button"
+                  aria-label="Orqaga"
+                  onClick={() => setStartView('home')}
+                  className="h-10 px-3 flex items-center gap-1.5 rounded-xl bg-white/8 hover:bg-white/14 text-xs font-semibold text-slate-200 transition-colors cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+                  <span>Orqaga</span>
+                </button>
+              )}
+            </div>
+
+            {startView === 'home' && (
+              <>
+                <p className="mt-2 text-xs sm:text-sm text-slate-300 leading-relaxed">
+                  Kasbi ixtisoslashtirilgan maktabi bo'ylab hayot simulyatori va 3D sayr
+                </p>
+
+                {/* Primary & Secondary Play Actions */}
+                <div className="mt-5 space-y-2.5">
+                  <button
+                    type="button"
+                    disabled={loading.active || !loading.ready}
+                    onClick={handleStartContinue}
+                    className={`w-full h-12 flex items-center justify-center gap-2 rounded-xl font-semibold text-sm tracking-wide transition-colors ${
+                      loading.active || !loading.ready
+                        ? 'bg-white/10 text-slate-400 cursor-not-allowed'
+                        : 'bg-[#1f53bd] hover:bg-[#2563eb] active:bg-[#1a449b] text-white cursor-pointer'
+                    }`}
+                  >
+                    <Play className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>
+                      {loading.active || !loading.ready
+                        ? 'Yuklanmoqda...'
+                        : hud.hasSave
+                          ? 'Davom ettirish'
+                          : "O'yinni boshlash"}
+                    </span>
+                  </button>
+
+                  {hud.hasSave && (
                     <button
-                      key={opt.id}
                       type="button"
-                      onClick={() => handleUpdateSetting({ quality: opt.id })}
-                      className={`h-9 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                        active
-                          ? 'bg-[#1f53bd] text-white'
-                          : 'bg-white/6 text-slate-300 hover:bg-white/12'
-                      }`}
+                      disabled={loading.active || !loading.ready}
+                      onClick={handleStartNewGame}
+                      className="w-full h-11 flex items-center justify-center gap-2 rounded-xl border border-white/12 bg-white/6 hover:bg-white/12 text-xs font-semibold text-slate-100 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
                     >
-                      {opt.label}
+                      <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>Yangi o'yin</span>
                     </button>
-                  );
-                })}
-              </div>
-            </div>
+                  )}
 
-            {/* Real horizontal loading bar (0% -> 100%) */}
-            <div className="mt-5 text-left">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-slate-200 font-medium truncate pr-2">
-                  {loading.active ? loading.stage : 'Sahna tayyor'}
-                  {loading.active && loading.detail ? ` · ${loading.detail}` : ''}
-                </span>
-                <span className="font-mono-data tabular-nums text-sky-400 font-semibold shrink-0">
-                  {loading.percent}%
-                </span>
-              </div>
-              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-                <div
-                  className={`h-full rounded-full transition-[width] duration-200 ease-out ${
-                    loading.ready && !loading.active ? 'bg-emerald-400' : 'bg-sky-400'
-                  }`}
-                  style={{ width: `${Math.max(3, Math.min(100, loading.percent))}%` }}
-                />
-              </div>
-            </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={loading.active || !loading.ready}
+                      onClick={() => setStartView('spots')}
+                      className="h-11 flex items-center justify-center gap-2 rounded-xl border border-white/12 bg-white/6 hover:bg-white/12 text-xs font-semibold text-slate-100 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                    >
+                      <MapPin className="w-4 h-4 text-sky-300 shrink-0" aria-hidden="true" />
+                      <span>Manzillar</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setStartView('settings')}
+                      className="h-11 flex items-center justify-center gap-2 rounded-xl border border-white/12 bg-white/6 hover:bg-white/12 text-xs font-semibold text-slate-100 transition-colors cursor-pointer"
+                    >
+                      <SlidersHorizontal className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
+                      <span>Sozlamalar</span>
+                    </button>
+                  </div>
+                </div>
 
-            {/* Compact controls hint */}
-            <div className="mt-4 flex items-center justify-center gap-4 text-[11px] text-slate-400">
-              <span>WASD · Yurish</span>
-              <span className="text-white/20">|</span>
-              <span>Sichqoncha · Qarash</span>
-              <span className="text-white/20">|</span>
-              <span>E · F · Space</span>
-            </div>
+                {/* Quick Quality Strip */}
+                <div className="mt-4 pt-4 border-t border-white/10">
+                  <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1.5">
+                    <span>Tasvir sifati</span>
+                    <span className="text-slate-300">
+                      {settings.quality === 'low'
+                        ? 'Tezkor · Kuchsiz noutbuk'
+                        : settings.quality === 'medium'
+                          ? '1K tekstura · Muvozanatli'
+                          : '2K tekstura · Kuchli GPU'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {QUALITY_OPTIONS.map((opt) => {
+                      const active = settings.quality === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => handleUpdateSetting({ quality: opt.id })}
+                          className={`h-9 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                            active ? 'bg-[#1f53bd] text-white' : 'bg-white/6 text-slate-300 hover:bg-white/12'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
 
-            <button
-              type="button"
-              disabled={loading.active || !loading.ready}
-              onClick={handleStart}
-              className={`mt-5 w-full h-12 rounded-xl font-semibold text-sm tracking-wide transition-colors ${
-                loading.active || !loading.ready
-                  ? 'bg-white/10 text-slate-400 cursor-not-allowed'
-                  : 'bg-[#1f53bd] hover:bg-[#2563eb] active:bg-[#1a449b] text-white cursor-pointer'
-              }`}
-            >
-              {loading.active || !loading.ready ? 'Yuklanmoqda...' : 'Sayrni boshlash'}
-            </button>
+                {/* Asset Preload Progress Bar */}
+                <div className="mt-4">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-slate-300 font-medium truncate pr-2">
+                      {loading.active ? loading.stage : 'Sahna tayyor'}
+                      {loading.active && loading.detail ? ` · ${loading.detail}` : ''}
+                    </span>
+                    <span className="font-mono-data tabular-nums text-sky-400 font-semibold shrink-0">
+                      {loading.percent}%
+                    </span>
+                  </div>
+                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                    <div
+                      className={`h-full rounded-full transition-[width] duration-200 ease-out ${
+                        loading.ready && !loading.active ? 'bg-emerald-400' : 'bg-sky-400'
+                      }`}
+                      style={{ width: `${Math.max(3, Math.min(100, loading.percent))}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="mt-4 flex items-center justify-between text-[11px] text-slate-400">
+                  <span>WASD · Yurish</span>
+                  <span>E · Ishlatish</span>
+                  <span>Esc · Pauza</span>
+                </div>
+              </>
+            )}
+
+            {startView === 'spots' && (
+              <div className="mt-4 max-h-[56vh] overflow-y-auto space-y-3 pr-1">
+                {(['tashqi', 'asosiy', 'bloklar'] as const).map((groupKey) => (
+                  <div key={groupKey}>
+                    <div className="text-[11px] font-medium uppercase tracking-wider text-slate-400 mb-1.5 px-1">
+                      {GROUP_LABELS[groupKey]}
+                    </div>
+                    <div className="grid grid-cols-2 gap-1.5">
+                      {groupedSpots[groupKey].map((spot) => (
+                        <button
+                          key={spot.id}
+                          type="button"
+                          onClick={() => handleSelectSpot(spot)}
+                          className="text-left px-2.5 py-2.5 rounded-lg bg-white/6 hover:bg-[#1f53bd] text-xs font-medium text-slate-100 transition-colors cursor-pointer"
+                        >
+                          {spot.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {startView === 'settings' && (
+              <div className="mt-4 max-h-[58vh] overflow-y-auto space-y-3.5 pr-1">
+                <div>
+                  <div className="text-[11px] font-medium text-slate-400 mb-1.5">Tasvir sifati</div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {QUALITY_OPTIONS.map((opt) => {
+                      const active = settings.quality === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => handleUpdateSetting({ quality: opt.id })}
+                          className={`h-10 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                            active ? 'bg-[#1f53bd] text-white' : 'bg-white/6 text-slate-300 hover:bg-white/12'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-400 mb-1.5">
+                    <User className="w-3.5 h-3.5 text-sky-300" aria-hidden="true" />
+                    <span>O'yinchi</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {GENDER_OPTIONS.map((opt) => {
+                      const active = settings.playerGender === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => handleUpdateSetting({ playerGender: opt.id })}
+                          className={`h-10 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                            active ? 'bg-[#1f53bd] text-white' : 'bg-white/6 text-slate-300 hover:bg-white/12'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1">
+                    <span>Yuklash masofasi</span>
+                    <span className="font-mono-data tabular-nums text-slate-200">{settings.chunkDistance.toFixed(1)}x</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0.6"
+                    max="1.4"
+                    step="0.1"
+                    value={settings.chunkDistance}
+                    onChange={(e) => handleUpdateSetting({ chunkDistance: Number(e.target.value) })}
+                    className="w-full accent-[#1f53bd] cursor-pointer"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1">
+                    <span className="flex items-center gap-1.5">
+                      <Eye className="w-3.5 h-3.5 text-sky-300" aria-hidden="true" />
+                      <span>Ko'rish burchagi (FOV)</span>
+                    </span>
+                    <span className="font-mono-data tabular-nums text-slate-200">{settings.fov}°</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="55"
+                    max="85"
+                    step="1"
+                    value={settings.fov}
+                    onChange={(e) => handleUpdateSetting({ fov: Number(e.target.value) })}
+                    className="w-full accent-[#1f53bd] cursor-pointer"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1">
+                    <span>Sichqoncha sezgirligi</span>
+                    <span className="font-mono-data tabular-nums text-slate-200">{settings.sensitivity.toFixed(1)}x</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0.4"
+                    max="2.2"
+                    step="0.1"
+                    value={settings.sensitivity}
+                    onChange={(e) => handleUpdateSetting({ sensitivity: Number(e.target.value) })}
+                    className="w-full accent-[#1f53bd] cursor-pointer"
+                  />
+                </div>
+
+                <div className="space-y-2.5 pt-1 border-t border-white/10">
+                  <label className="flex items-center justify-between text-xs text-slate-200 cursor-pointer">
+                    <span className="flex items-center gap-2">
+                      <SunDim className="w-4 h-4 text-amber-300" aria-hidden="true" />
+                      <span>Soyalar</span>
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={settings.shadows}
+                      onChange={(e) => handleUpdateSetting({ shadows: e.target.checked })}
+                      className="w-4 h-4 accent-[#1f53bd] cursor-pointer"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between text-xs text-slate-200 cursor-pointer">
+                    <span className="flex items-center gap-2">
+                      <Sparkles className="w-4 h-4 text-sky-300" aria-hidden="true" />
+                      <span>Shader effektlari</span>
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={settings.shaderEffects}
+                      onChange={(e) => handleUpdateSetting({ shaderEffects: e.target.checked })}
+                      className="w-4 h-4 accent-[#1f53bd] cursor-pointer"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between text-xs text-slate-200 cursor-pointer">
+                    <span>Y o'qini teskari qilish</span>
+                    <input
+                      type="checkbox"
+                      checked={settings.invertY}
+                      onChange={(e) => handleUpdateSetting({ invertY: e.target.checked })}
+                      className="w-4 h-4 accent-[#1f53bd] cursor-pointer"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between text-xs text-slate-200 cursor-pointer">
+                    <span>Qadam tebranishi</span>
+                    <input
+                      type="checkbox"
+                      checked={settings.headBob}
+                      onChange={(e) => handleUpdateSetting({ headBob: e.target.checked })}
+                      className="w-4 h-4 accent-[#1f53bd] cursor-pointer"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between text-xs text-slate-200 cursor-pointer">
+                    <span className="flex items-center gap-2">
+                      <Volume2 className="w-4 h-4 text-emerald-300" aria-hidden="true" />
+                      <span>Tovushlar</span>
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={settings.sound}
+                      onChange={(e) => handleUpdateSetting({ sound: e.target.checked })}
+                      className="w-4 h-4 accent-[#1f53bd] cursor-pointer"
+                    />
+                  </label>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
