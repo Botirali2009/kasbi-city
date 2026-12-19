@@ -1,0 +1,13 @@
+{
+  "id": "bobur-boburnoma",
+  "title": "Boburnoma",
+  "author": "Zahiriddin Muhammad Bobur",
+  "genre": "Tarix va memuar",
+  "year": "1529",
+  "summary": "Farg'ona vodiysi, Andijon tabiati va Samarqand shahrining me'moriy go'zalligi haqida tarixiy xotiralar.",
+  "source": "O'zbek mumtoz adabiyoti merosi (ochiq mulk)",
+  "chapters": [
+    { "id": "chapter-01", "title": "Farg'ona va Andijon", "file": "chapter-01.md" },
+    { "id": "chapter-02", "title": "Samarqand ta'rifi", "file": "chapter-02.md" }
+  ]
+}

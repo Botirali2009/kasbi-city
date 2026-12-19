@@ -3,11 +3,13 @@ import {
   AppWindow,
   Archive,
   ArchiveRestore,
+  Armchair,
   ArrowLeft,
   BatteryFull,
   BatteryLow,
   BatteryMedium,
   BatteryWarning,
+  BookOpen,
   CircleDot,
   Clock,
   Coffee,
@@ -49,7 +51,7 @@ import {
 } from 'lucide-react';
 import { SPOTS } from '../engine/constants';
 import { SchoolEngine } from '../engine/schoolEngine';
-import { NEEDS_CONFIG, type BuffetFoodId } from '../sim/needs';
+import { NEEDS_CONFIG } from '../sim/needs';
 import type {
   HudSnapshot,
   InteractionIconName,
@@ -62,6 +64,7 @@ import type {
   UserSettings,
 } from '../types/scene';
 import SchoolPcModal from './SchoolPcModal';
+import BookReader, { LibraryShelfPicker } from './BookReader';
 
 function renderInteractionIcon(name: InteractionIconName, state?: string) {
   const cls = 'w-5 h-5 shrink-0';
@@ -123,6 +126,16 @@ function renderInteractionIcon(name: InteractionIconName, state?: string) {
       return <CircleDot className={`${cls} text-orange-300`} aria-hidden="true" />;
     case 'utensils':
       return <Utensils className={`${cls} text-amber-300`} aria-hidden="true" />;
+    case 'croissant':
+      return <Croissant className={`${cls} text-amber-300`} aria-hidden="true" />;
+    case 'cookie':
+      return <Cookie className={`${cls} text-amber-200`} aria-hidden="true" />;
+    case 'coffee':
+      return <Coffee className={`${cls} text-sky-300`} aria-hidden="true" />;
+    case 'book-open':
+      return <BookOpen className={`${cls} text-amber-300`} aria-hidden="true" />;
+    case 'armchair':
+      return <Armchair className={`${cls} text-emerald-300`} aria-hidden="true" />;
     case 'house':
       return <House className={`${cls} text-emerald-300`} aria-hidden="true" />;
     default:
@@ -156,12 +169,6 @@ function renderEnergyIcon(val: number, cls: string) {
   if (val >= 20) return <BatteryLow className={cls} aria-hidden="true" />;
   return <BatteryWarning className={cls} aria-hidden="true" />;
 }
-
-const BUFFET_ITEMS: Array<{ id: BuffetFoodId; label: string }> = [
-  { id: 'somsa', label: 'Somsa' },
-  { id: 'non', label: 'Non' },
-  { id: 'choy', label: 'Choy' },
-];
 
 const INITIAL_HUD: HudSnapshot = {
   started: false,
@@ -214,6 +221,12 @@ const INITIAL_HUD: HudSnapshot = {
   toiletFadeOpacity: 0,
   toiletBlackoutActive: false,
   tiredVignette: 0,
+  libraryShelfOpen: false,
+  libraryShelfIndex: -1,
+  heldBookId: null,
+  bookReaderOpen: false,
+  readerBellAlert: false,
+  seatedReading: false,
 };
 
 const INITIAL_SETTINGS: UserSettings = {
@@ -309,6 +322,9 @@ export default function SchoolWalkthrough() {
           curHud.started &&
           !curHud.paused &&
           !curHud.buffetOpen &&
+          !curHud.libraryShelfOpen &&
+          !curHud.bookReaderOpen &&
+          !curHud.seatedReading &&
           !curHud.busy &&
           !pcSessionRef.current &&
           !loadingRef.current.active &&
@@ -350,7 +366,15 @@ export default function SchoolWalkthrough() {
           if (startViewRef.current !== 'home') setStartView('home');
           return;
         }
-        if (pcSessionRef.current || curHud.buffetOpen || curHud.busy || loadingRef.current.active) {
+        if (
+          pcSessionRef.current ||
+          curHud.buffetOpen ||
+          curHud.libraryShelfOpen ||
+          curHud.bookReaderOpen ||
+          curHud.seatedReading ||
+          curHud.busy ||
+          loadingRef.current.active
+        ) {
           return;
         }
         if (openPanelRef.current !== 'none') {
@@ -658,6 +682,14 @@ export default function SchoolWalkthrough() {
                   aria-label="Qo'ldagi o't o'chirgich"
                 >
                   <FireExtinguisher className="w-5 h-5 text-rose-400" aria-hidden="true" />
+                </div>
+              )}
+              {hud.heldItem === 'book' && (
+                <div
+                  className="flex items-center justify-center w-9 h-9 rounded-xl bg-[#101822]/88 border border-amber-400/50 shadow-xl"
+                  aria-label="Qo'ldagi kitob"
+                >
+                  <BookOpen className="w-5 h-5 text-amber-300" aria-hidden="true" />
                 </div>
               )}
               {(hud.basketball.nearCourt || hud.basketball.score > 0) && (
@@ -1106,48 +1138,59 @@ export default function SchoolWalkthrough() {
         </div>
       )}
 
-      {/* Canteen Buffet Compact Choice Modal */}
-      {started && hud.buffetOpen && !pcSession && (
-        <div
-          className="fixed inset-0 z-40 flex items-center justify-center bg-black/50 p-4"
-          onClick={() => engineRef.current?.closeBuffetMenu()}
-        >
-          <div
-            className="w-full max-w-xs rounded-2xl border border-white/15 bg-[#101822]/96 p-4 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
+      {/* Seated reading rest controls */}
+      {started && hud.seatedReading && !hud.bookReaderOpen && !hud.libraryShelfOpen && !hud.paused && !pcSession && (
+        <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2">
+          {hud.heldItem === 'book' && hud.heldBookId ? (
+            <button
+              type="button"
+              onClick={() => engineRef.current?.openHeldBookReader()}
+              className="flex items-center gap-2 rounded-xl border border-amber-300/40 bg-[#101822]/92 hover:bg-amber-600/80 px-4 py-2 text-xs font-semibold text-white shadow-xl transition-colors cursor-pointer"
+            >
+              <BookOpen className="w-4 h-4 text-amber-300" aria-hidden="true" />
+              <span>O&apos;qish</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => engineRef.current?.openLibraryShelf(-1)}
+              className="flex items-center gap-2 rounded-xl border border-amber-300/40 bg-[#101822]/92 hover:bg-amber-600/80 px-4 py-2 text-xs font-semibold text-white shadow-xl transition-colors cursor-pointer"
+            >
+              <BookOpen className="w-4 h-4 text-amber-300" aria-hidden="true" />
+              <span>Kitoblar</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => engineRef.current?.standUpFromReading()}
+            className="flex items-center gap-2 rounded-xl border border-white/15 bg-[#101822]/92 hover:bg-slate-800 px-4 py-2 text-xs font-semibold text-white shadow-xl transition-colors cursor-pointer"
           >
-            <div className="flex items-center justify-between pb-2.5 mb-3 border-b border-white/10">
-              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-slate-200">
-                <Utensils className="w-4 h-4 text-amber-300" aria-hidden="true" />
-                <span>Bufet</span>
-              </div>
-              <button
-                type="button"
-                aria-label="Yopish"
-                onClick={() => engineRef.current?.closeBuffetMenu()}
-                className="w-7 h-7 flex items-center justify-center rounded-md text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
-              >
-                <X className="w-4 h-4" aria-hidden="true" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2">
-              {BUFFET_ITEMS.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => engineRef.current?.selectBuffetFood(item.id)}
-                  className="flex flex-col items-center justify-center gap-2 rounded-xl border border-white/12 bg-white/6 hover:bg-[#1f53bd] hover:border-sky-300/60 active:scale-95 py-3.5 px-2 transition-all cursor-pointer"
-                >
-                  {item.id === 'somsa' && <Croissant className="w-7 h-7 text-amber-300" aria-hidden="true" />}
-                  {item.id === 'non' && <Cookie className="w-7 h-7 text-amber-200" aria-hidden="true" />}
-                  {item.id === 'choy' && <Coffee className="w-7 h-7 text-sky-300" aria-hidden="true" />}
-                  <span className="text-xs font-medium text-white">{item.label}</span>
-                </button>
-              ))}
-            </div>
-          </div>
+            <LogOut className="w-4 h-4 text-slate-300" aria-hidden="true" />
+            <span>Turish [E]</span>
+          </button>
         </div>
+      )}
+
+      {/* Library Shelf Book Picker */}
+      {started && hud.libraryShelfOpen && !pcSession && (
+        <LibraryShelfPicker
+          open={hud.libraryShelfOpen}
+          shelfIndex={hud.libraryShelfIndex}
+          selectedBookId={hud.heldBookId}
+          onSelectBook={(book) => engineRef.current?.selectLibraryBook(book.id)}
+          onClose={() => engineRef.current?.closeLibraryShelf()}
+        />
+      )}
+
+      {/* Digital Book Reader Spread */}
+      {started && hud.bookReaderOpen && hud.heldBookId && !pcSession && (
+        <BookReader
+          open={hud.bookReaderOpen}
+          bookId={hud.heldBookId}
+          bellAlert={hud.readerBellAlert}
+          onPageTurn={(totalPages) => engineRef.current?.onBookPageTurn(totalPages)}
+          onClose={() => engineRef.current?.closeBookReader()}
+        />
       )}
 
       {/* Sleep / Go-Home Fullscreen Fade Transition */}
@@ -1331,7 +1374,7 @@ export default function SchoolWalkthrough() {
       )}
 
       {/* Minecraft-Style Esc Pause Menu */}
-      {started && hud.paused && !pcSession && !hud.buffetOpen && !loading.active && !errorMsg && (
+      {started && hud.paused && !pcSession && !hud.buffetOpen && !hud.libraryShelfOpen && !hud.bookReaderOpen && !loading.active && !errorMsg && (
         <div className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-[#070b12]/72">
           <div className="w-full max-w-md rounded-2xl border border-white/15 bg-[#0d1520]/96 p-5 shadow-2xl">
             <div className="flex items-center justify-between pb-3 mb-4 border-b border-white/10">

@@ -116,66 +116,172 @@ function createToiletChromeGeo(): THREE.BufferGeometry {
   return normalizeGeo(btn);
 }
 
-/** Wall-mounted ceramic urinal (origin at wall floor, +Z projects forward). */
+/** Realistic wall-mounted ceramic urinal (origin at wall floor, +Z projects forward). */
 function createUrinalCeramicGeo(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
-  const shell = new THREE.SphereGeometry(0.18, 16, 12);
-  shell.scale(0.92, 1.65, 0.95);
-  shell.translate(0, 0.86, 0.14);
-  parts.push(shell);
 
-  const shroud = new THREE.CylinderGeometry(0.08, 0.055, 0.24, 12);
-  shroud.translate(0, 0.56, 0.11);
+  // Rear flat wall-mounting wing plate
+  const backShape = new THREE.Shape();
+  backShape.moveTo(-0.16, 0.56);
+  backShape.quadraticCurveTo(-0.185, 0.85, -0.155, 1.12);
+  backShape.quadraticCurveTo(0, 1.18, 0.155, 1.12);
+  backShape.quadraticCurveTo(0.185, 0.85, 0.16, 0.56);
+  backShape.quadraticCurveTo(0, 0.48, -0.16, 0.56);
+  const backPlate = new THREE.ExtrudeGeometry(backShape, {
+    depth: 0.055,
+    bevelEnabled: true,
+    bevelThickness: 0.012,
+    bevelSize: 0.01,
+    bevelSegments: 2,
+    curveSegments: 6,
+  });
+  backPlate.translate(0, 0, 0.01);
+  parts.push(backPlate);
+
+  // Curved projecting side cheeks framing the recessed open hollow front basin
+  const cheekShape = new THREE.Shape();
+  cheekShape.moveTo(0.0, 0.58);
+  cheekShape.lineTo(0.11, 0.54);
+  cheekShape.quadraticCurveTo(0.31, 0.56, 0.30, 0.72);
+  cheekShape.quadraticCurveTo(0.24, 0.84, 0.12, 0.94);
+  cheekShape.quadraticCurveTo(0.08, 1.06, 0.0, 1.1);
+  cheekShape.closePath();
+  for (const side of [-1, 1]) {
+    const cheek = new THREE.ExtrudeGeometry(cheekShape, {
+      depth: 0.036,
+      bevelEnabled: true,
+      bevelThickness: 0.01,
+      bevelSize: 0.008,
+      bevelSegments: 2,
+      curveSegments: 8,
+    });
+    cheek.rotateY(-Math.PI * 0.5);
+    cheek.translate(side * 0.145 + 0.018, 0, 0.055);
+    parts.push(cheek);
+  }
+
+  // Lower projecting scoop bowl (open half-Lathe concave basin facing UP and +Z)
+  const bowlPts: THREE.Vector2[] = [
+    new THREE.Vector2(0.02, 0.54),
+    new THREE.Vector2(0.12, 0.55),
+    new THREE.Vector2(0.185, 0.62),
+    new THREE.Vector2(0.195, 0.70),
+    new THREE.Vector2(0.165, 0.715),
+    new THREE.Vector2(0.135, 0.64),
+    new THREE.Vector2(0.06, 0.59),
+    new THREE.Vector2(0.0, 0.585),
+  ];
+  const bowl = new THREE.LatheGeometry(bowlPts, 18, Math.PI * 0.5, Math.PI);
+  bowl.rotateY(-Math.PI * 0.5);
+  bowl.scale(0.95, 1.0, 1.32);
+  bowl.translate(0, 0, 0.075);
+  parts.push(bowl);
+
+  // Curved inner back basin lip wall so front never shows seams
+  const innerWall = new THREE.BoxGeometry(0.27, 0.42, 0.035);
+  innerWall.translate(0, 0.86, 0.068);
+  parts.push(innerWall);
+
+  // Tapered ceramic underside P-trap shroud
+  const shroud = new THREE.CylinderGeometry(0.11, 0.062, 0.19, 14);
+  shroud.scale(1.12, 1.0, 0.95);
+  shroud.translate(0, 0.48, 0.135);
   parts.push(shroud);
 
   return safeMerge(parts);
 }
 
-/** Chrome top sensor flush valve for wall urinal. */
+/** Chrome top sensor flush valve, feed pipe, and interior drain strainer for wall urinal. */
 function createUrinalChromeGeo(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
-  const pipe = new THREE.CylinderGeometry(0.012, 0.012, 0.16, 8);
-  pipe.translate(0, 1.2, 0.08);
+  const pipe = new THREE.CylinderGeometry(0.013, 0.013, 0.19, 10);
+  pipe.translate(0, 1.24, 0.065);
   parts.push(pipe);
-  const sensor = new THREE.BoxGeometry(0.075, 0.075, 0.028);
-  sensor.translate(0, 1.32, 0.02);
+
+  const collar = new THREE.CylinderGeometry(0.024, 0.026, 0.022, 12);
+  collar.translate(0, 1.155, 0.065);
+  parts.push(collar);
+
+  const sensor = new THREE.BoxGeometry(0.088, 0.088, 0.028);
+  sensor.translate(0, 1.36, 0.025);
   parts.push(sensor);
+
+  // Drain strainer seated cleanly inside bottom of open scoop bowl
+  const drain = new THREE.CylinderGeometry(0.038, 0.034, 0.009, 12);
+  drain.translate(0, 0.594, 0.175);
+  parts.push(drain);
+
   return safeMerge(parts);
 }
 
-/** Recessed oval ceramic washbasin + counter rim (origin at sink center on countertop Y, +Z toward user). */
+/** Deep recessed hollow oval ceramic washbasin with rolled rim (origin at sink center on countertop Y, +Z toward user). */
 function createSinkBasinGeo(): THREE.BufferGeometry {
   const pts: THREE.Vector2[] = [
-    new THREE.Vector2(0.0, -0.09),
-    new THREE.Vector2(0.11, -0.085),
-    new THREE.Vector2(0.175, -0.03),
-    new THREE.Vector2(0.195, 0.018),
-    new THREE.Vector2(0.22, 0.022),
-    new THREE.Vector2(0.22, 0.0),
+    new THREE.Vector2(0.0, -0.155),
+    new THREE.Vector2(0.085, -0.148),
+    new THREE.Vector2(0.155, -0.11),
+    new THREE.Vector2(0.185, -0.025),
+    new THREE.Vector2(0.195, 0.016),
+    new THREE.Vector2(0.222, 0.018),
+    new THREE.Vector2(0.225, -0.018),
+    new THREE.Vector2(0.205, -0.022),
+    new THREE.Vector2(0.195, -0.12),
+    new THREE.Vector2(0.11, -0.168),
+    new THREE.Vector2(0.0, -0.17),
   ];
-  const basin = new THREE.LatheGeometry(pts, 20);
-  basin.scale(1.18, 1, 0.88);
+  const basin = new THREE.LatheGeometry(pts, 22);
+  basin.scale(1.16, 1.0, 0.88);
   return normalizeGeo(basin);
 }
 
-/** Curved chrome automatic sensor faucet + drain strainer (origin at sink center on countertop Y). */
+/** Curved chrome automatic sensor faucet, lever cap, deep drain strainer, and under-sink bottle trap. */
 function createSensorFaucetGeo(): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
-  const base = new THREE.CylinderGeometry(0.022, 0.025, 0.032, 12);
-  base.translate(0, 0.016, -0.175);
+  const base = new THREE.CylinderGeometry(0.022, 0.026, 0.034, 12);
+  base.translate(0, 0.017, -0.178);
   parts.push(base);
 
   const spoutCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, 0.025, -0.175),
-    new THREE.Vector3(0, 0.125, -0.165),
-    new THREE.Vector3(0, 0.155, -0.105),
-    new THREE.Vector3(0, 0.125, -0.055),
+    new THREE.Vector3(0, 0.028, -0.178),
+    new THREE.Vector3(0, 0.135, -0.165),
+    new THREE.Vector3(0, 0.165, -0.098),
+    new THREE.Vector3(0, 0.132, -0.048),
   ]);
-  parts.push(new THREE.TubeGeometry(spoutCurve, 10, 0.012, 8, false));
+  parts.push(new THREE.TubeGeometry(spoutCurve, 12, 0.012, 8, false));
 
-  const drain = new THREE.CylinderGeometry(0.024, 0.024, 0.008, 12);
-  drain.translate(0, -0.082, 0);
+  // Aerator tip ring
+  const tip = new THREE.CylinderGeometry(0.013, 0.012, 0.014, 10);
+  tip.translate(0, 0.126, -0.046);
+  parts.push(tip);
+
+  // Small mixer handle beside base
+  const lever = new THREE.BoxGeometry(0.012, 0.008, 0.048);
+  lever.rotateX(-0.35);
+  lever.translate(0.022, 0.042, -0.17);
+  parts.push(lever);
+
+  // Deep drain strainer inside bottom of hollow basin
+  const drain = new THREE.CylinderGeometry(0.028, 0.026, 0.008, 12);
+  drain.translate(0, -0.148, 0);
   parts.push(drain);
+
+  // Overflow ring on rear inner wall of sink
+  const overflow = new THREE.CylinderGeometry(0.011, 0.011, 0.006, 10);
+  overflow.rotateX(Math.PI * 0.5);
+  overflow.translate(0, -0.045, -0.156);
+  parts.push(overflow);
+
+  // Under-sink chrome bottle trap & drain pipe going toward wall
+  const downPipe = new THREE.CylinderGeometry(0.018, 0.018, 0.14, 10);
+  downPipe.translate(0, -0.23, 0);
+  parts.push(downPipe);
+  const trapBody = new THREE.CylinderGeometry(0.032, 0.032, 0.09, 12);
+  trapBody.translate(0, -0.31, 0);
+  parts.push(trapBody);
+  const wallPipe = new THREE.CylinderGeometry(0.017, 0.017, 0.22, 10);
+  wallPipe.rotateX(Math.PI * 0.5);
+  wallPipe.translate(0, -0.295, -0.11);
+  parts.push(wallPipe);
 
   return safeMerge(parts);
 }
@@ -422,11 +528,20 @@ export function buildRestroomFixtures(
     yaw: number;
   }
 
+  interface UrinalRuntime {
+    id: string;
+    x: number;
+    y: number;
+    z: number;
+    yaw: number;
+  }
+
   const faucetRuntimes: FaucetRuntime[] = [];
   const binRuntimes: RestroomBinRuntime[] = [];
   const stallRuntimes: StallRuntime[] = [];
   const dryerRuntimes: DryerRuntime[] = [];
   const soapSpecs: SoapItemSpec[] = [];
+  const urinalRuntimes: UrinalRuntime[] = [];
 
   const toiletGeo = createToiletCeramicGeo();
   const toiletChromeGeo = createToiletChromeGeo();
@@ -443,7 +558,7 @@ export function buildRestroomFixtures(
   const stallDoorGeo = new THREE.BoxGeometry(1, 1, 0.038);
   stallDoorGeo.translate(0.5, 0.5, 0);
   const stallHardwareGeo = createStallHardwareGeo();
-  const waterStreamGeo = new THREE.CylinderGeometry(0.0055, 0.0085, 0.205, 10);
+  const waterStreamGeo = new THREE.CylinderGeometry(0.0055, 0.0085, 0.275, 10);
   const waterRippleGeo = new THREE.RingGeometry(0.015, 0.055, 16);
   waterRippleGeo.rotateX(-Math.PI * 0.5);
   const ventGeo = new THREE.BoxGeometry(0.32, 0.02, 0.32);
@@ -563,6 +678,13 @@ export function buildRestroomFixtures(
         dummy.updateMatrix();
         uInst.setMatrixAt(i, dummy.matrix);
         ucInst.setMatrixAt(i, dummy.matrix);
+        urinalRuntimes.push({
+          id: `urinal-${bucket.info.id}-${i}`,
+          x: u.x,
+          y: u.y,
+          z: u.z,
+          yaw: u.yaw,
+        });
       });
       finalizeInstancedMesh(uInst);
       finalizeInstancedMesh(ucInst);
@@ -583,16 +705,16 @@ export function buildRestroomFixtures(
 
         const sin = Math.sin(s.yaw);
         const cos = Math.cos(s.yaw);
-        const sx = s.x - 0.055 * sin;
-        const sz = s.z - 0.055 * cos;
+        const sx = s.x - 0.046 * sin;
+        const sz = s.z - 0.046 * cos;
 
         const streamMesh = new THREE.Mesh(waterStreamGeo, waterStreamMat);
-        streamMesh.position.set(sx, s.y + 0.022, sz);
+        streamMesh.position.set(sx, s.y - 0.012, sz);
         streamMesh.visible = false;
         streamMesh.renderOrder = 6;
 
         const rippleMesh = new THREE.Mesh(waterRippleGeo, waterStreamMat);
-        rippleMesh.position.set(sx, s.y - 0.076, sz);
+        rippleMesh.position.set(sx, s.y - 0.141, sz);
         rippleMesh.visible = false;
         rippleMesh.renderOrder = 6;
 
@@ -1241,6 +1363,38 @@ export function buildRestroomFixtures(
         };
         registry.register(toiletItem, [bucketId]);
       }
+    }
+
+    // 6. Interactive wall-mounted urinals (boys' restrooms)
+    for (let i = 0; i < urinalRuntimes.length; i++) {
+      const u = urinalRuntimes[i];
+      const sin = Math.sin(u.yaw);
+      const cos = Math.cos(u.yaw);
+      const pos = new THREE.Vector3(u.x + 0.22 * sin, u.y + 0.85, u.z + 0.22 * cos);
+      const zone = resolveArchitecturalZone(zones, pos.x, Math.max(0.2, u.y + 0.2), pos.z);
+      const bucketId = zone ? zone.id : resolveSpatialBucketId(zones, pos.x, Math.max(0.2, u.y), pos.z);
+      registry.register(
+        {
+          id: u.id,
+          kind: 'toilet',
+          position: pos,
+          radius: 1.75,
+          icon: 'clock',
+          action: 'Pissuardan foydalanish',
+          label: 'Pissuar',
+          minDot: 0.55,
+          wallMountIgnoreRadius: 0.14,
+          facingX: sin,
+          facingZ: cos,
+          canUse: () => true,
+          isDisabled: () => callbacks.getBladder() > 90,
+          use: () => {
+            if (callbacks.getBladder() > 90) return;
+            callbacks.onUseToilet();
+          },
+        },
+        [bucketId],
+      );
     }
   };
 

@@ -4,7 +4,7 @@ import type { QualityPreset } from '../types/scene';
 export type ConsumeFoodKind = 'somsa' | 'non' | 'choy';
 
 export interface HeldItemsHandle {
-  setHeldItem: (item: 'cup' | 'extinguisher' | null) => void;
+  setHeldItem: (item: 'cup' | 'extinguisher' | 'book' | null) => void;
   setSpraying: (active: boolean) => void;
   triggerCupToss: (targetWorldPos: THREE.Vector3) => void;
   triggerConsumeFood: (kind: ConsumeFoodKind) => void;
@@ -388,7 +388,34 @@ export function createHeldItemsManager(
   choyGroup.visible = false;
   consumeRig.add(choyGroup);
 
+  // 5. Held Library Hardcover Book Rig
+  const bookRig = new THREE.Group();
+  const bookCoverGeo = new THREE.BoxGeometry(0.165, 0.225, 0.032);
+  const bookPagesGeo = new THREE.BoxGeometry(0.156, 0.214, 0.025);
+  const bookBandGeo = new THREE.BoxGeometry(0.167, 0.016, 0.034);
+  const bookCoverMat = new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.68, metalness: 0.08 });
+  const bookPagesMat = new THREE.MeshStandardMaterial({ color: 0xf4efe1, roughness: 0.92, metalness: 0.0 });
+  const bookBandMat = new THREE.MeshStandardMaterial({ color: 0xd4a437, roughness: 0.28, metalness: 0.72 });
+  const bCover = new THREE.Mesh(bookCoverGeo, bookCoverMat);
+  const bPages = new THREE.Mesh(bookPagesGeo, bookPagesMat);
+  bPages.position.set(0.005, 0, 0);
+  const bBandTop = new THREE.Mesh(bookBandGeo, bookBandMat);
+  bBandTop.position.set(0, 0.072, 0);
+  const bBandBot = new THREE.Mesh(bookBandGeo, bookBandMat);
+  bBandBot.position.set(0, -0.072, 0);
+  bookRig.add(bCover, bPages, bBandTop, bBandBot);
+  bookRig.position.set(0.26, -0.24, -0.44);
+  bookRig.rotation.set(-0.35, -0.48, 0.12);
+  bookRig.visible = false;
+  handRoot.add(bookRig);
+
   disposables.push(
+    bookCoverGeo,
+    bookPagesGeo,
+    bookBandGeo,
+    bookCoverMat,
+    bookPagesMat,
+    bookBandMat,
     cupGeo,
     cupStripeGeo,
     cupMat,
@@ -432,7 +459,7 @@ export function createHeldItemsManager(
     steamGeo,
   );
 
-  let activeItem: 'cup' | 'extinguisher' | null = null;
+  let activeItem: 'cup' | 'extinguisher' | 'book' | null = null;
   let consumeKind: ConsumeFoodKind | null = null;
   let consumeElapsed = 0;
   const CONSUME_DURATION = 1.85;
@@ -639,6 +666,17 @@ export function createHeldItemsManager(
       extRig.visible = false;
       spraying = false;
       squeezeLerp = 0;
+    }
+
+    if (activeItem === 'book' && !showingConsume) {
+      bookRig.visible = true;
+      bookRig.position.set(
+        0.26 + Math.sin(bobPhase * 0.5) * 0.008 * bobAmp,
+        -0.24 + Math.abs(Math.cos(bobPhase)) * 0.01 * bobAmp,
+        -0.44,
+      );
+    } else {
+      bookRig.visible = false;
     }
 
     // Advance 3D cup toss arc

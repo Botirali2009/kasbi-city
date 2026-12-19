@@ -1,0 +1,48 @@
+{
+  "books": [
+    {
+      "id": "navoiy-mahbub",
+      "title": "Mahbub ul-qulub",
+      "author": "Alisher Navoiy",
+      "genre": "Mumtoz nasr",
+      "year": "1500",
+      "shelfIndex": 0,
+      "accentColor": "#1e3a5f",
+      "stripeColor": "#d4a437",
+      "chapters": 2
+    },
+    {
+      "id": "bobur-boburnoma",
+      "title": "Boburnoma",
+      "author": "Zahiriddin Muhammad Bobur",
+      "genre": "Tarix va memuar",
+      "year": "1529",
+      "shelfIndex": 1,
+      "accentColor": "#155e75",
+      "stripeColor": "#e2c07d",
+      "chapters": 2
+    },
+    {
+      "id": "qodiriy-otkan-kunlar",
+      "title": "O'tkan kunlar",
+      "author": "Abdulla Qodiriy",
+      "genre": "Roman",
+      "year": "1925",
+      "shelfIndex": 2,
+      "accentColor": "#7c2d12",
+      "stripeColor": "#f0c27b",
+      "chapters": 2
+    },
+    {
+      "id": "cholpon-sherlar",
+      "title": "Tanlangan she'rlar",
+      "author": "Abdulhamid Cho'lpon",
+      "genre": "She'riyat",
+      "year": "1922",
+      "shelfIndex": 3,
+      "accentColor": "#14532d",
+      "stripeColor": "#d9b98b",
+      "chapters": 2
+    }
+  ]
+}

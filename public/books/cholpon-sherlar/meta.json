@@ -1,0 +1,13 @@
+{
+  "id": "cholpon-sherlar",
+  "title": "Tanlangan she'rlar",
+  "author": "Abdulhamid Cho'lpon",
+  "genre": "She'riyat",
+  "year": "1922",
+  "summary": "Vatan, tabiat, uyg'onish va yorug' kelajak haqidagi lirik she'rlar namunasi.",
+  "source": "O'zbek adabiyoti merosi (ochiq mulk)",
+  "chapters": [
+    { "id": "chapter-01", "title": "Tong va bahor", "file": "chapter-01.md" },
+    { "id": "chapter-02", "title": "Go'zal yurt", "file": "chapter-02.md" }
+  ]
+}

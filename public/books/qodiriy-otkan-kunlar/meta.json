@@ -1,0 +1,13 @@
+{
+  "id": "qodiriy-otkan-kunlar",
+  "title": "O'tkan kunlar",
+  "author": "Abdulla Qodiriy",
+  "genre": "Roman",
+  "year": "1925",
+  "summary": "Birinchi o'zbek romani — tarixiy voqealar, insoniy muhabbat, vafo va or-nomus haqida o'lmas asar.",
+  "source": "O'zbek adabiyoti merosi (ochiq mulk)",
+  "chapters": [
+    { "id": "chapter-01", "title": "Toshkentdan Marg'ilonga", "file": "chapter-01.md" },
+    { "id": "chapter-02", "title": "Qishki suhbat", "file": "chapter-02.md" }
+  ]
+}

@@ -76,7 +76,7 @@ export function classifyRoomBucket(
 
   // 4. Side wings & main corridor segments
   if (x < -38) {
-    return { id: `leftwing-f${floorBand}`, floorBand, isOpenArea: false };
+    return { id: `leftwing-f${floorBand}`, floorBand, isOpenArea: floorBand === 1 };
   }
   if (x > 38) {
     // Double-height sports hall

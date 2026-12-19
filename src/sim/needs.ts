@@ -101,6 +101,17 @@ export class PlayerNeeds {
     this.bladder = clamp100(this.bladder + fx.bladder);
   }
 
+  public onReadPage(): void {
+    this.mood = clamp100(this.mood + 1.5);
+  }
+
+  public recoverRest(deltaGameMinutes: number): void {
+    if (deltaGameMinutes <= 0) return;
+    const hrs = deltaGameMinutes / 60;
+    this.energy = clamp100(this.energy + 18 * hrs);
+    this.mood = clamp100(this.mood + 2 * hrs);
+  }
+
   /** Going home after 13:45: refills energy completely and partially restores hunger & bladder. */
   public onSleepHome(): void {
     this.energy = 100;

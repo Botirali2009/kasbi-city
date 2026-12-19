@@ -788,12 +788,33 @@ function buildRestroom(gb: GeometryBuilder, r: RoomInfo, y: number, isBoys: bool
     gb.box(ux0 + 0.34, y + 0.48, uWallZ, ux0 + 0.37, y + 1.48, uWallZ + 0.42, 'lockerGrey');
   }
 
-  // Shared vanity countertop along east wall with recessed ceramic sinks, sensor faucets & large wall mirror
+  // Shared vanity countertop along east wall with TRUE cutouts around each oval sink basin
   const vx0 = r.x1 - 0.56;
   const vx1 = r.x1 - 0.04;
   const vz0 = r.z0 + 0.52;
   const vz1 = r.z0 + 3.48;
-  gb.box(vx0, y + 0.72, vz0, vx1, y + 0.82, vz1, 'white');
+  const sinkHalfZ = 0.22;
+  const sinkFrontX = vx0 + 0.075; // front narrow lip apron
+  const sinkBackX = vx1 - 0.115; // rear faucet deck
+  // Front lip apron & rear faucet deck (continuous full length)
+  gb.box(vx0, y + 0.72, vz0, sinkFrontX, y + 0.82, vz1, 'white');
+  gb.box(sinkBackX, y + 0.72, vz0, vx1, y + 0.82, vz1, 'white');
+  // Segmented side bridges between each sink cutout so basins remain hollow and deep
+  let curZ = vz0;
+  for (let i = 0; i < 3; i++) {
+    const mz = r.z0 + 1.0 + i * 0.96;
+    const cutA = mz - sinkHalfZ;
+    const cutB = mz + sinkHalfZ;
+    if (cutA > curZ + 0.01) {
+      gb.box(sinkFrontX, y + 0.72, curZ, sinkBackX, y + 0.82, cutA, 'white');
+    }
+    curZ = cutB;
+  }
+  if (vz1 > curZ + 0.01) {
+    gb.box(sinkFrontX, y + 0.72, curZ, sinkBackX, y + 0.82, vz1, 'white');
+  }
+  // Recessed dark under-vanity apron fascia for crisp architectural realism
+  gb.box(vx0 + 0.01, y + 0.65, vz0, vx0 + 0.04, y + 0.72, vz1, 'lockerGrey');
   gb.box(vx0 + 0.04, y, vz0 + 0.04, vx1 - 0.04, y + 0.72, vz0 + 0.09, 'lockerGrey');
   gb.box(vx0 + 0.04, y, vz1 - 0.09, vx1 - 0.04, y + 0.72, vz1 - 0.04, 'lockerGrey');
   // Wide framed wall mirror

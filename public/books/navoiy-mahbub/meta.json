@@ -1,0 +1,13 @@
+{
+  "id": "navoiy-mahbub",
+  "title": "Mahbub ul-qulub",
+  "author": "Alisher Navoiy",
+  "genre": "Mumtoz nasr",
+  "year": "1500",
+  "summary": "Buyuk mutafakkirning inson odobi, ilm, do'stlik va halollik haqidagi falsafiy asaridan tanlangan boblar.",
+  "source": "O'zbek mumtoz adabiyoti merosi (ochiq mulk)",
+  "chapters": [
+    { "id": "chapter-01", "title": "Ilm va ustoz qadri", "file": "chapter-01.md" },
+    { "id": "chapter-02", "title": "Adab va xushmuomalalik", "file": "chapter-02.md" }
+  ]
+}

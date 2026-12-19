@@ -89,17 +89,17 @@ function buildStair(gb: GeometryBuilder, x0: number, x1: number, isOpenCentral =
     for (let i = 0; i < N; i++) {
       const top = y + rise * (i + 1);
       const z = -3 - run * i;
-      gb.box(x0, top - 0.32, z - run, xm - 0.1, top, z, { d: 'concrete', py: 'stairTread' });
+      gb.box(x0, top - 0.42, z - run, xm - 0.1, top, z, { d: 'concrete', py: 'stairTread' });
     }
-    gb.box(x0, y + 1.75 - 0.22, -7.2, x1, y + 1.75, -6, { d: 'concrete', py: 'corTile', ny: 'ceiling' });
-    // Landing edge trim
-    gb.box(x0, y + 1.745, -6.06, x1, y + 1.76, -5.99, 'metal');
+    gb.box(x0, y + 1.75 - 0.24, -7.2, x1, y + 1.75, -6, { d: 'concrete', py: 'corTile', ny: 'ceiling' });
+    // Landing edge trim raised cleanly off slab surface (zero z-fighting)
+    gb.box(x0, y + 1.752, -6.06, x1, y + 1.766, -5.995, 'metal');
     gb.addPlat(x0, -7.5, x1, -6, y + 1.75);
     gb.addRamp(xm + 0.1, -6, x1, -3, y + 1.75, y + 3.5);
     for (let i = 0; i < N; i++) {
       const top = y + 1.75 + rise * (i + 1);
       const z = -6 + run * i;
-      gb.box(xm + 0.1, top - 0.32, z, x1, top, z + run, { d: 'concrete', py: 'stairTread' });
+      gb.box(xm + 0.1, top - 0.42, z, x1, top, z + run, { d: 'concrete', py: 'stairTread' });
     }
     if (isOpenCentral) {
       railSlopeGlass(gb, xm - 0.13, y, -3, y + 1.75, -6);
@@ -661,9 +661,9 @@ export function buildMainBuilding(gb: GeometryBuilder): void {
   gb.box(-6.568, 0, -21.5, -6.508, 0.74, -7.5, 'plinth');
   gb.box(6.508, 0, -21.5, 6.568, 0.74, -7.5, 'plinth');
 
-  // Seamless doorway floor threshold slabs bridging exterior walls (ZERO visible cracks or dips!)
-  gb.box(-1.62, 0.45, 7.18, 1.62, L1, 7.52, { d: 'concrete', py: 'corTile' });
-  gb.box(-1.02, 0.45, -21.52, 1.02, L1, -21.18, { d: 'concrete', py: 'corTile' });
+  // Seamless doorway floor threshold slabs bridging exterior walls (no overlap with corridor tiles)
+  gb.box(-1.62, 0.45, 7.20, 1.62, L1 - 0.002, 7.50, { d: 'concrete', py: 'marbleSteps' });
+  gb.box(-1.02, 0.45, -21.50, 1.02, L1 - 0.002, -21.20, { d: 'concrete', py: 'marbleSteps' });
 
   // --- Front marble porch, wide terrace wings, stainless railings & 5 marble steps ---
   gb.box(-13.5, 0, 7.5, 13.5, L1, 10.6, { d: 'plinth', py: 'marbleSteps' });
@@ -812,12 +812,12 @@ function buildLink(
   const dop: WallOpening[] = [{ a: mid - 0.75, b: mid + 0.75, y0: 0, y1: 2.3, k: 'd' }];
   const f2Y = floorY(2); // 4.25m
 
-  // 1st floor enclosed connecting bridge (extended smoothly across end doorways -> ZERO threshold dips!)
-  gb.box(xa, 0.45, -1.7, xb, L1, 1.7, { d: 'concrete', py: 'corTile' });
-  gb.box(xa - 0.32, 0.45, -1.15, xa, L1, 1.15, { d: 'concrete', py: 'corTile' });
-  gb.box(xb, 0.45, -1.15, xb + 0.32, L1, 1.15, { d: 'concrete', py: 'corTile' });
-  gb.box(mid - 0.78, 0.45, 1.7, mid + 0.78, L1, 2.02, { d: 'concrete', py: 'corTile' });
-  gb.box(mid - 0.78, 0.45, -2.02, mid + 0.78, L1, -1.7, { d: 'concrete', py: 'corTile' });
+  // 1st floor enclosed connecting bridge (trimmed cleanly at building walls & steps -> ZERO z-fighting!)
+  gb.box(xa + 0.01, 0.45, -1.7, xb - 0.01, L1, 1.7, { d: 'concrete', py: 'corTile' });
+  gb.box(xa - 0.28, 0.45, -1.15, xa + 0.01, L1 - 0.003, 1.15, { d: 'concrete', py: 'marbleSteps' });
+  gb.box(xb - 0.01, 0.45, -1.15, xb + 0.28, L1 - 0.003, 1.15, { d: 'concrete', py: 'marbleSteps' });
+  gb.box(mid - 0.78, 0.45, 1.7, mid + 0.78, L1 - 0.003, 1.99, { d: 'concrete', py: 'marbleSteps' });
+  gb.box(mid - 0.78, 0.45, -1.99, mid + 0.78, L1 - 0.003, -1.7, { d: 'concrete', py: 'marbleSteps' });
   gb.addPlat(xa - 0.35, -1.7, xb + 0.35, 1.7, L1);
   gb.wall({ ax: 'x', c: 1.85, t: 0.3, a0: xa, a1: xb, y0: 0, y1: 4.0, yb: L1, mn: 'corWall', mp: 'plaster', ops: dop });
   gb.wall({ ax: 'x', c: -1.85, t: 0.3, a0: xa, a1: xb, y0: 0, y1: 4.0, yb: L1, mn: 'plaster', mp: 'corWall', ops: dop });
@@ -827,9 +827,9 @@ function buildLink(
 
   if (twoStory) {
     // 2nd floor enclosed glazed skybridge (YC connects Main Building 2F directly to Left Block 2F!)
-    gb.box(xa, f2Y - 0.25, -1.7, xb, f2Y, 1.7, { d: 'concrete', py: 'corTile', ny: 'ceiling' });
-    gb.box(xa - 0.32, f2Y - 0.25, -1.15, xa, f2Y, 1.15, { d: 'concrete', py: 'corTile', ny: 'ceiling' });
-    gb.box(xb, f2Y - 0.25, -1.15, xb + 0.32, f2Y, 1.15, { d: 'concrete', py: 'corTile', ny: 'ceiling' });
+    gb.box(xa + 0.01, f2Y - 0.25, -1.7, xb - 0.01, f2Y, 1.7, { d: 'concrete', py: 'corTile', ny: 'ceiling' });
+    gb.box(xa - 0.28, f2Y - 0.25, -1.15, xa + 0.01, f2Y - 0.003, 1.15, { d: 'concrete', py: 'marbleSteps', ny: 'ceiling' });
+    gb.box(xb - 0.01, f2Y - 0.25, -1.15, xb + 0.28, f2Y - 0.003, 1.15, { d: 'concrete', py: 'marbleSteps', ny: 'ceiling' });
     gb.addPlat(xa - 0.35, -1.7, xb + 0.35, 1.7, f2Y);
     const wops2: WallOpening[] = [
       { a: xa + 0.8, b: mid - 0.35, y0: 0.9, y1: 2.65, k: 'w' },
@@ -1384,59 +1384,68 @@ function buildLeftBlock(gb: GeometryBuilder): void {
       mp: 'plaster',
       ops: [
         { a: -1.1, b: 1.1, y0: 0, y1: 2.35, k: 'd' },
-        ...wn([-32.5, -27.5, -22.5, -17.5, -12.5, -7.5, 5.2], 0.9, 2.75),
+        ...wn([-27.5, -22.5, -17.5, -12.5, -7.5, 5.2], 0.9, 2.75),
+        ...(f === 2 ? [{ a: -33.8, b: -31.8, y0: 1.05, y1: 2.85, k: 'w' as const }] : []),
       ],
     });
     gb.wall({ ax: 'z', c: X0 + 0.15, t: 0.3, a0: Z0, a1: Z1, y0, y1, yb, mn: 'plaster', mp: 'gymWall', ops: wn([-31, -25.5, -19.5, -14.5, -8.5, -3.0, 2.5, 6.2], 0.9, 2.75) });
     gb.wall({ ax: 'x', c: Z1 - 0.15, t: 0.3, a0: X0 + 0.3, a1: X1 - 0.3, y0, y1, yb, mn: 'gymWall', mp: 'plaster', ops: f === 1 ? wn([-61, -55, -49, -43.5], 0.9, 2.75) : wn([-43.5], 0.9, 2.75) });
-    gb.wall({ ax: 'x', c: Z0 + 0.15, t: 0.3, a0: X0 + 0.3, a1: X1 - 0.3, y0, y1, yb, mn: 'plaster', mp: 'gymWall', ops: wn([-62, -56, -51, -43.5], 0.9, 2.75) });
+    gb.wall({ ax: 'x', c: Z0 + 0.15, t: 0.3, a0: X0 + 0.3, a1: X1 - 0.3, y0, y1, yb, mn: 'plaster', mp: 'gymWall', ops: f === 1 ? wn([-62, -56, -51], 0.9, 2.75) : wn([-62, -56, -51, -43.5], 0.9, 2.75) });
   });
 
   // --- REAR STAIRCASE ("zina" at far north-east corner of 1X: x = -46.5..-40.3, z = -34.7..-30.8, connecting 1F & 2F!) ---
   {
     const midY = (F1 + F2) / 2; // 2.50m
-    // Lower flight: rises eastward along south edge of stairwell (z = -32.6..-31.0, x = -45.2 -> -41.4)
+    // Lower flight: rises eastward along south edge of stairwell (z = -32.65..-30.9, x = -45.2 -> -41.4)
     const steps1 = 10;
     const dx1 = 3.8 / steps1;
     const dy1 = (midY - F1) / steps1;
     for (let i = 0; i < steps1; i++) {
       const top = F1 + dy1 * (i + 1);
       const sx = -45.2 + dx1 * i;
-      gb.box(sx, top - 0.28, -32.65, sx + dx1, top, -30.9, { d: 'concrete', py: 'stairTread' });
+      gb.box(sx, Math.max(F1, top - 0.42), -32.65, sx + dx1, top, -30.9, { d: 'concrete', py: 'stairTread' });
     }
-    gb.addRamp(-45.2, -32.65, -41.4, -30.9, F1, midY);
+    gb.addRampX(-45.2, -32.65, -41.4, -30.9, F1, midY);
     // Mid-landing on east end (x = -41.4..-40.3, z = -34.7..-30.9)
-    gb.box(-41.4, midY - 0.22, -34.7, -40.3, midY, -30.9, { d: 'concrete', py: 'corTile' });
+    gb.box(-41.4, midY - 0.24, -34.7, -40.3, midY, -30.9, { d: 'concrete', py: 'corTile' });
+    gb.box(-41.42, midY + 0.002, -34.68, -41.36, midY + 0.016, -30.92, 'metal');
     gb.addPlat(-41.4, -34.7, -40.3, -30.9, midY);
-    // Upper flight: rises westward back to 2F landing (z = -34.6..-32.85, x = -41.4 -> -44.6)
+    // Upper flight: rises westward back to 2F landing (z = -34.65..-32.85, x = -41.4 -> -44.6)
     const steps2 = 10;
     const dx2 = 3.2 / steps2;
     const dy2 = (F2 - midY) / steps2;
     for (let i = 0; i < steps2; i++) {
       const top = midY + dy2 * (i + 1);
       const sx = -41.4 - dx2 * (i + 1);
-      gb.box(sx, top - 0.28, -34.65, sx + dx2, top, -32.85, { d: 'concrete', py: 'stairTread' });
+      gb.box(sx, Math.max(midY - 0.24, top - 0.42), -34.65, sx + dx2, top, -32.85, { d: 'concrete', py: 'stairTread' });
     }
-    gb.addRamp(-44.6, -34.65, -41.4, -32.85, F2, midY);
-    // Protective handrail at 2F stairwell opening
+    gb.addRampX(-44.6, -34.65, -41.4, -32.85, F2, midY);
+    // Sloped stainless handrails along both flights + protective handrail at 2F opening
+    railSlopeX(gb, -32.72, -45.2, F1, -41.4, midY);
+    railSlopeX(gb, -32.78, -41.4, midY, -44.6, F2);
+    railSlopeX(gb, -30.92, -45.2, F1, -41.4, midY);
     gb.hrailX(-44.6, -40.4, -30.95, F2);
     gb.hrailZ(-32.8, -30.95, -44.6, F2);
-    // Stairwell partition wall separating stairwell from 1F canteen & 2F informatics
-    gb.wall({ ax: 'x', c: Z_ZINA, a0: X_COR_E, a1: X1 - 0.3, y0: F1, y1: TOP, mn: 'corWall', mp: 'intWall' });
+    // Stairwell partition walls ONLY on 2F (y0: F2) so 1F canteen opens directly & cleanly onto the staircase!
+    gb.wall({ ax: 'x', c: Z_ZINA, a0: X_COR_E, a1: X1 - 0.3, y0: F2, y1: TOP, mn: 'corWall', mp: 'intWall' });
     gb.wall({
       ax: 'z',
       c: X_COR_E,
       a0: Z0 + 0.3,
       a1: Z_ZINA,
-      y0: F1,
+      y0: F2,
       y1: TOP,
       yb: F2,
       mn: 'corWall',
       mp: 'corWall',
       ops: [{ a: -34.4, b: -32.8, y0: 0, y1: 2.35, k: 'd' }], // 2F corridor entrance to zina
     });
+    // Support column under the west edge of the 2F stairwell wall
+    gb.box(X_COR_E - 0.14, F1, Z_ZINA - 0.14, X_COR_E + 0.14, F2, Z_ZINA + 0.14, 'colWhite');
+    gb.addCol(X_COR_E - 0.14, Z_ZINA - 0.14, X_COR_E + 0.14, Z_ZINA + 0.14, F1, F2);
     gb.plateZ('ZINA', -33.6, X_COR_E - 0.08, -1, F2);
     gb.lampAt(-43.0, -32.8, F2 + 0.85);
+    gb.lampAt(-43.0, -32.2, F1 + 0.15);
   }
 
   // --- 1ST FLOOR: Spacious North-South Canteen (Oshxona) ---
@@ -1669,9 +1678,9 @@ function buildLeftBlock(gb: GeometryBuilder): void {
       label: 'Kutubxonachi kompyuteri',
       deskTopY: y2 + 0.98,
       floorY: y2,
-      sx: -50.72,
+      sx: -50.92,
       sz: -14.62,
-      nx: -1,
+      nx: 1,
       nz: 0,
       screenW: 0.46,
       screenH: 0.28,
@@ -2091,8 +2100,27 @@ function buildRearRestroomBuilding(gb: GeometryBuilder): void {
     gb.restroomUrinals.push({ x: X0 + 0.32, y, z: uz, yaw: Math.PI * 0.5 });
     gb.box(X0 + 0.32, y + 0.48, uz + 0.52, X0 + 0.8, y + 1.48, uz + 0.56, 'lockerGrey');
   }
-  // 5 Recessed Sinks + curved sensor faucets + wide mirror + soap dispensers along center wall
-  gb.box(XM - 0.72, y + 0.76, -53.6, XM - 0.14, y + 0.84, -48.0, 'white');
+  // 5 Recessed Sinks with TRUE countertop cutouts + curved sensor faucets + wide mirror + soap dispensers
+  {
+    const bvx0 = XM - 0.72;
+    const bvx1 = XM - 0.14;
+    const bvz0 = -53.6;
+    const bvz1 = -48.0;
+    const bFrontX = bvx0 + 0.08;
+    const bBackX = bvx1 - 0.115;
+    gb.box(bvx0, y + 0.76, bvz0, bFrontX, y + 0.84, bvz1, 'white');
+    gb.box(bBackX, y + 0.76, bvz0, bvx1, y + 0.84, bvz1, 'white');
+    let curZ = bvz0;
+    for (let i = 0; i < 5; i++) {
+      const sz = -53.1 + i * 1.1;
+      const cutA = sz - 0.22;
+      const cutB = sz + 0.22;
+      if (cutA > curZ + 0.01) gb.box(bFrontX, y + 0.76, curZ, bBackX, y + 0.84, cutA, 'white');
+      curZ = cutB;
+    }
+    if (bvz1 > curZ + 0.01) gb.box(bFrontX, y + 0.76, curZ, bBackX, y + 0.84, bvz1, 'white');
+    gb.box(bvx0 + 0.01, y + 0.69, bvz0, bvx0 + 0.04, y + 0.76, bvz1, 'lockerGrey');
+  }
   gb.box(XM - 0.18, y + 1.05, -53.5, XM - 0.13, y + 1.98, -48.1, { d: 'rail', nx: 'mirror' });
   for (let i = 0; i < 5; i++) {
     const sz = -53.1 + i * 1.1;
@@ -2170,8 +2198,27 @@ function buildRearRestroomBuilding(gb: GeometryBuilder): void {
   }
   gb.box(X1 - 2.15, y + 0.14, -50.4, X1 - 0.32, y + 2.05, -50.355, 'lockerGrey');
   gb.addCol(X1 - 2.15, -50.41, X1 - 0.32, -50.345, y, y + 2.05);
-  // 6 Recessed Sinks + curved sensor faucets + long mirror along center dividing wall
-  gb.box(XM + 0.14, y + 0.76, -53.8, XM + 0.72, y + 0.84, -47.8, 'white');
+  // 6 Recessed Sinks with TRUE countertop cutouts + curved sensor faucets + long mirror along center dividing wall
+  {
+    const gvx0 = XM + 0.14;
+    const gvx1 = XM + 0.72;
+    const gvz0 = -53.8;
+    const gvz1 = -47.8;
+    const gBackX = gvx0 + 0.115;
+    const gFrontX = gvx1 - 0.08;
+    gb.box(gvx0, y + 0.76, gvz0, gBackX, y + 0.84, gvz1, 'white');
+    gb.box(gFrontX, y + 0.76, gvz0, gvx1, y + 0.84, gvz1, 'white');
+    let curZ = gvz0;
+    for (let i = 0; i < 6; i++) {
+      const sz = -53.3 + i * 0.98;
+      const cutA = sz - 0.22;
+      const cutB = sz + 0.22;
+      if (cutA > curZ + 0.01) gb.box(gBackX, y + 0.76, curZ, gFrontX, y + 0.84, cutA, 'white');
+      curZ = cutB;
+    }
+    if (gvz1 > curZ + 0.01) gb.box(gBackX, y + 0.76, curZ, gFrontX, y + 0.84, gvz1, 'white');
+    gb.box(gvx1 - 0.04, y + 0.69, gvz0, gvx1 - 0.01, y + 0.76, gvz1, 'lockerGrey');
+  }
   gb.box(XM + 0.13, y + 1.05, -53.7, XM + 0.18, y + 1.98, -47.9, { d: 'rail', px: 'mirror' });
   for (let i = 0; i < 6; i++) {
     const sz = -53.3 + i * 0.98;

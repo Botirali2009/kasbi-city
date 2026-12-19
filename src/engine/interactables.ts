@@ -583,22 +583,22 @@ export class InteractableManager {
         push('doorWood', gLo, 0.008, -halfD, gHi, gy0, halfD);
         push('doorWood', gLo, gy1, -halfD, gHi, H - 0.014, halfD);
 
-        // Anodized aluminum perimeter trim & glazing beads
-        push('rail', 0.003, 0.006, -halfD - 0.002, 0.018, H - 0.004, halfD + 0.002);
-        push('rail', w - 0.018, 0.006, -halfD - 0.002, w - 0.003, H - 0.004, halfD + 0.002);
-        push('rail', 0.003, H - 0.018, -halfD - 0.002, w - 0.003, H - 0.004, halfD + 0.002);
-        push('rail', gLo - 0.008, gy0 - 0.014, -halfD - 0.002, gHi + 0.008, gy0 + 0.012, halfD + 0.002);
-        push('rail', gLo - 0.008, gy1 - 0.012, -halfD - 0.002, gHi + 0.008, gy1 + 0.014, halfD + 0.002);
-        push('rail', gLo - 0.01, gy0, -halfD - 0.002, gLo + 0.006, gy1, halfD + 0.002);
-        push('rail', gHi - 0.006, gy0, -halfD - 0.002, gHi + 0.01, gy1, halfD + 0.002);
+        // Anodized aluminum perimeter trim & glazing beads (offset cleanly off wood leaf to prevent z-fighting)
+        push('rail', 0.002, 0.006, -halfD - 0.006, 0.018, H - 0.004, halfD + 0.006);
+        push('rail', w - 0.018, 0.006, -halfD - 0.006, w - 0.002, H - 0.004, halfD + 0.006);
+        push('rail', 0.002, H - 0.018, -halfD - 0.006, w - 0.002, H - 0.004, halfD + 0.006);
+        push('rail', gLo - 0.008, gy0 - 0.014, -halfD - 0.006, gHi + 0.008, gy0 + 0.012, halfD + 0.006);
+        push('rail', gLo - 0.008, gy1 - 0.012, -halfD - 0.006, gHi + 0.008, gy1 + 0.014, halfD + 0.006);
+        push('rail', gLo - 0.01, gy0, -halfD - 0.006, gLo + 0.006, gy1, halfD + 0.006);
+        push('rail', gHi - 0.006, gy0, -halfD - 0.006, gHi + 0.01, gy1, halfD + 0.006);
 
         // Narrow frosted vision glass
         push('frosted', gLo, gy0, -0.007, gHi, gy1, 0.007);
 
         // Brushed stainless kickplate, backplate & overhead closer (lever animated separately!)
-        push('closer', 0.02, 0.012, -halfD - 0.003, w - 0.02, 0.21, halfD + 0.003);
+        push('closer', 0.02, 0.012, -halfD - 0.008, w - 0.02, 0.21, halfD + 0.008);
         const hx = w - 0.095;
-        push('closer', hx - 0.022, 0.92, -halfD - 0.008, hx + 0.022, 1.06, halfD + 0.008);
+        push('closer', hx - 0.022, 0.92, -halfD - 0.011, hx + 0.022, 1.06, halfD + 0.011);
         push('closer', hx - 0.014, 0.992, -halfD - 0.024, hx + 0.014, 1.022, halfD + 0.024);
 
         const cz0 = cSide > 0 ? halfD : -halfD - 0.044;
@@ -1958,8 +1958,9 @@ export class InteractableManager {
         const dz = d.centerZ - pz;
         const dy = Math.abs(d.centerY - (py + 1.4));
         const isEntrance = d.spec.style === 'entranceGlass';
+        const isRearRestroomDoor = d.centerZ < -45.0 && d.centerZ > -58.0;
         if (
-          (!isEntrance && farOutdoors) ||
+          (!isEntrance && !isRearRestroomDoor && farOutdoors) ||
           dx * dx + dz * dz > maxDoorDistSq ||
           (indoors && !isEntrance && dy > 2.2 && Math.abs(d.centerX) > 10.5)
         ) {

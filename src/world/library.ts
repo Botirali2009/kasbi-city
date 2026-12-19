@@ -4,6 +4,17 @@ import type { GeometryBuilder } from '../engine/geometryBuilder';
 import type { QualityPreset } from '../types/scene';
 import type { Stage2ModuleHandle } from './classroomFurniture';
 import { buildRoomChunkRecord, finalizeInstancedMesh } from './roomPartition';
+import type { InteractionRegistry } from '../engine/interaction';
+
+export interface LibraryInteractCallbacks {
+  onOpenShelf: (shelfIndex: number) => void;
+  onSitReadingChair: (seatPos: THREE.Vector3, lookYaw: number, eyeOffset?: number) => void;
+}
+
+export interface LibraryHandle extends Stage2ModuleHandle {
+  registerInteractables: (registry: InteractionRegistry, callbacks: LibraryInteractCallbacks) => void;
+  isInsideLibrary: (x: number, y: number, z: number) => boolean;
+}
 
 function seededRand(seed: number): number {
   const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
@@ -397,7 +408,7 @@ export function buildLibraryInterior(
   gb: GeometryBuilder,
   mats: Record<string, THREE.Material>,
   initialQuality: QualityPreset,
-): Stage2ModuleHandle {
+): LibraryHandle {
   const group = new THREE.Group();
   group.name = 'stage3_library';
   const disposables: Array<{ dispose: () => void }> = [];
@@ -407,6 +418,8 @@ export function buildLibraryInterior(
     return {
       group,
       setQuality: () => {},
+      registerInteractables: () => {},
+      isInsideLibrary: () => false,
       dispose: () => {},
     };
   }
@@ -758,9 +771,9 @@ export function buildLibraryInterior(
     scanGrp.add(sBase, sArm, sHead, sLaser);
     group.add(scanGrp);
 
-    // Wooden Book Return Drop Box on the south side of the L-counter (-50.85, y, -12.78)
+    // Wooden Book Return Drop Box cleanly beside the west edge of the L-counter (-51.25) with zero clipping
     const retGrp = new THREE.Group();
-    retGrp.position.set(-51.35, y, -12.85);
+    retGrp.position.set(-51.65, y, -12.92);
     const boxGeos: THREE.BufferGeometry[] = [];
     pushBox(boxGeos, 0, 0.42, 0, 0.56, 0.84, 0.52);
     pushBox(boxGeos, 0, 0.86, 0, 0.6, 0.04, 0.56);
@@ -1080,12 +1093,114 @@ export function buildLibraryInterior(
   setQuality(initialQuality);
 
   const cullChunks = [buildRoomChunkRecord('library-c2', 2, false, group)];
+  const registeredIds: string[] = [];
+  let savedRegistry: InteractionRegistry | null = null;
+
+  const isInsideLibrary = (px: number, py: number, pz: number): boolean =>
+    Math.abs(py - y) < 2.2 &&
+    px >= zone.x0 - 0.3 &&
+    px <= zone.x1 + 0.3 &&
+    pz >= zone.z0 - 0.3 &&
+    pz <= zone.z1 + 0.3;
+
+  const registerInteractables = (
+    registry: InteractionRegistry,
+    callbacks: LibraryInteractCallbacks,
+  ) => {
+    savedRegistry = registry;
+    const shelfLabels = [
+      'Mumtoz nasr javoni',
+      'Tarix va memuar javoni',
+      'Badiiy adabiyot javoni',
+      "She'riyat javoni",
+      'Barcha kitoblar javoni',
+    ];
+    stackXs.forEach((sx, idx) => {
+      const shelfLabel = shelfLabels[idx] ?? 'Kitob javoni';
+      [-15.35, -18.25].forEach((sz, bayIdx) => {
+        const id = `lib-shelf-${idx}-${bayIdx}`;
+        registeredIds.push(id);
+        registry.register(
+          {
+            id,
+            kind: 'libraryShelf',
+            position: new THREE.Vector3(sx, y + 1.32, sz),
+            radius: 2.15,
+            icon: 'book-open',
+            minDot: 0.32,
+            action: 'Kitob tanlash',
+            label: shelfLabel,
+            canUse: (ctx) => !ctx.isFly && !ctx.isBusy && !ctx.inElevator,
+            use: () => callbacks.onOpenShelf(idx === 4 ? -1 : idx),
+          },
+          ['left-library-2'],
+        );
+      });
+    });
+
+    // North perimeter wall shelf right beside the study tables so books are reachable near the entrance too
+    [
+      { id: 'lib-wall-shelf-e', x: -52.8, z: -20.95, idx: -1, label: 'Kutubxona javoni' },
+      { id: 'lib-wall-shelf-w', x: -55.2, z: -20.95, idx: 0, label: 'Mumtoz nasr javoni' },
+    ].forEach((ws) => {
+      registeredIds.push(ws.id);
+      registry.register(
+        {
+          id: ws.id,
+          kind: 'libraryShelf',
+          position: new THREE.Vector3(ws.x, y + 1.32, ws.z),
+          radius: 1.9,
+          icon: 'book-open',
+          minDot: 0.38,
+          action: 'Kitob tanlash',
+          label: ws.label,
+          canUse: (ctx) => !ctx.isFly && !ctx.isBusy && !ctx.inElevator,
+          use: () => callbacks.onOpenShelf(ws.idx),
+        },
+        ['left-library-2'],
+      );
+    });
+
+    // Interactive study table chairs (EXACT coordinates matching interiorBuilder.ts) + blue reading lounge sofa
+    const seats: Array<{ id: string; x: number; z: number; yaw: number; eyeOffset: number; label: string; radius: number }> = [
+      { id: 'lib-seat-1', x: -53.9, z: -18.74, yaw: 0, eyeOffset: 1.08, label: "O'qish stuli", radius: 1.15 },
+      { id: 'lib-seat-2', x: -53.2, z: -18.74, yaw: 0, eyeOffset: 1.08, label: "O'qish stuli", radius: 1.15 },
+      { id: 'lib-seat-3', x: -52.5, z: -18.74, yaw: 0, eyeOffset: 1.08, label: "O'qish stuli", radius: 1.15 },
+      { id: 'lib-seat-4', x: -51.02, z: -18.74, yaw: 0, eyeOffset: 1.08, label: "O'qish stuli", radius: 1.15 },
+      { id: 'lib-seat-5', x: -50.28, z: -18.74, yaw: 0, eyeOffset: 1.08, label: "O'qish stuli", radius: 1.1 },
+      { id: 'lib-sofa-1', x: -53.6, z: -12.82, yaw: 0, eyeOffset: 1.02, label: "O'qish divani", radius: 1.45 },
+    ];
+    seats.forEach((s) => {
+      registeredIds.push(s.id);
+      const seatPos = new THREE.Vector3(s.x, y, s.z);
+      registry.register(
+        {
+          id: s.id,
+          kind: 'readingSeat',
+          position: new THREE.Vector3(s.x, y + 0.52, s.z),
+          radius: s.radius,
+          icon: 'armchair',
+          minDot: 0.58,
+          action: "O'tirib o'qish / dam olish",
+          label: s.label,
+          canUse: (ctx) => !ctx.isFly && !ctx.isBusy && !ctx.inElevator,
+          use: () => callbacks.onSitReadingChair(seatPos, s.yaw, s.eyeOffset),
+        },
+        ['left-library-2'],
+      );
+    });
+  };
 
   return {
     group,
     cullChunks,
     setQuality,
+    registerInteractables,
+    isInsideLibrary,
     dispose: () => {
+      if (savedRegistry) {
+        registeredIds.forEach((id) => savedRegistry?.unregister(id));
+      }
       disposables.forEach((d) => d.dispose());
     },
   };

@@ -87,7 +87,9 @@ export type InteractionKind =
   | 'fireCabinet'
   | 'extinguisher'
   | 'buffet'
-  | 'goHome';
+  | 'goHome'
+  | 'libraryShelf'
+  | 'readingSeat';
 
 export type InteractionIconName =
   | 'door-open'
@@ -111,7 +113,12 @@ export type InteractionIconName =
   | 'fire-extinguisher'
   | 'flame'
   | 'utensils'
-  | 'house';
+  | 'house'
+  | 'croissant'
+  | 'cookie'
+  | 'coffee'
+  | 'book-open'
+  | 'armchair';
 
 export interface InteractionPrompt {
   id: string;
@@ -190,7 +197,7 @@ export interface HudSnapshot {
   inElevator: boolean;
   currentFloor: number;
   interaction: InteractionPrompt | null;
-  heldItem: 'cup' | 'extinguisher' | null;
+  heldItem: 'cup' | 'extinguisher' | 'book' | null;
   extinguisherSpraying?: boolean;
   toast: string | null;
   busy: boolean;
@@ -204,6 +211,12 @@ export interface HudSnapshot {
   toiletFadeOpacity: number;
   toiletBlackoutActive: boolean;
   tiredVignette: number;
+  libraryShelfOpen: boolean;
+  libraryShelfIndex: number;
+  heldBookId: string | null;
+  bookReaderOpen: boolean;
+  readerBellAlert: boolean;
+  seatedReading: boolean;
 }
 
 export interface JoystickState {

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import type { GeometryBuilder } from '../engine/geometryBuilder';
 import type { QualityPreset } from '../types/scene';
 
@@ -1012,6 +1014,8 @@ export function buildStreetAndYard(
     group.add(wireGrp);
   }
 
+  let sedanQualityHook: ((q: QualityPreset) => void) | null = null;
+
   // --- 10. 8 PARKED BRAND-FREE VEHICLES (BATCHED VIA INSTANCED PAINT + TIRES + RIMS) ---
   {
     const wheelGeo = new THREE.CylinderGeometry(0.31, 0.31, 0.22, 14);
@@ -1032,10 +1036,50 @@ export function buildStreetAndYard(
       { x: 35.5, z: 59.95, yaw: 0, kind: 'sedan', color: 0xd8dee6 },
     ];
 
-    const tireInst = new THREE.InstancedMesh(wheelGeo, tireMat, vehicles.length * 4);
-    const rimInst = new THREE.InstancedMesh(rimGeo, rimMat, vehicles.length * 4);
+    const nonSedanVehicles = vehicles.filter((v) => v.kind !== 'sedan');
+    const sedanVehicles = vehicles.filter((v) => v.kind === 'sedan');
+
+    const tireInst = new THREE.InstancedMesh(wheelGeo, tireMat, nonSedanVehicles.length * 4);
+    const rimInst = new THREE.InstancedMesh(rimGeo, rimMat, nonSedanVehicles.length * 4);
+    const sedanFallbackGroup = new THREE.Group();
+    sedanFallbackGroup.name = 'sedan-fallback-boxes';
+    const sedanGlbGroup = new THREE.Group();
+    sedanGlbGroup.name = 'sedan-glb-mockups';
+    const sedanGlbMeshes: THREE.Mesh[] = [];
+    const fallbackBoxGeo = new THREE.BoxGeometry(1, 1, 1);
+    disposables.push(fallbackBoxGeo);
     const dummy = new THREE.Object3D();
     let wi = 0;
+    const sedanTires: Array<{ x: number; y: number; z: number; yaw: number }> = [];
+
+    const addSedanFallbackBox = (
+      vx: number,
+      cy: number,
+      vz: number,
+      yaw: number,
+      lx: number,
+      ly: number,
+      lz: number,
+      sx: number,
+      sy: number,
+      sz: number,
+      mat: THREE.Material,
+      color?: number,
+    ) => {
+      const m =
+        color !== undefined
+          ? new THREE.MeshStandardMaterial({ color, roughness: 0.24, metalness: 0.45 })
+          : mat;
+      if (color !== undefined) disposables.push(m);
+      const mesh = new THREE.Mesh(fallbackBoxGeo, m);
+      const cos = Math.cos(yaw);
+      const sin = Math.sin(yaw);
+      mesh.position.set(vx + lx * cos + lz * sin, cy + ly, vz - lx * sin + lz * cos);
+      mesh.rotation.y = yaw;
+      mesh.scale.set(sx, sy, sz);
+      mesh.receiveShadow = true;
+      sedanFallbackGroup.add(mesh);
+    };
 
     vehicles.forEach(({ x, z, yaw, kind, color }) => {
       const cy = 0.06;
@@ -1045,13 +1089,31 @@ export function buildStreetAndYard(
       if (kind === 'sedan') {
         L = 4.45;
         W = 1.78;
-        pushLocalBox(x, cy, z, yaw, 0, 0.56, 0, L, 0.58, W, carPaintMat, true, color);
-        pushLocalBox(x, cy, z, yaw, 0, 0.34, 0, L + 0.08, 0.18, W + 0.03, darkSteelMat);
-        pushLocalBox(x, cy, z, yaw, -0.16, 1.08, 0, 2.18, 0.52, W - 0.16, carPaintMat, true, color);
-        pushLocalBox(x, cy, z, yaw, 0.96, 1.05, 0, 0.16, 0.44, W - 0.24, glassTintMat, false);
-        pushLocalBox(x, cy, z, yaw, -1.26, 1.05, 0, 0.14, 0.42, W - 0.26, glassTintMat, false);
-        pushLocalBox(x, cy, z, yaw, -0.16, 1.07, 0, 1.88, 0.38, W - 0.13, glassTintMat, false);
-      } else if (kind === 'hatchback') {
+        addSedanFallbackBox(x, cy, z, yaw, 0, 0.56, 0, L, 0.58, W, carPaintMat, color);
+        addSedanFallbackBox(x, cy, z, yaw, 0, 0.34, 0, L + 0.08, 0.18, W + 0.03, darkSteelMat);
+        addSedanFallbackBox(x, cy, z, yaw, -0.16, 1.08, 0, 2.18, 0.52, W - 0.16, carPaintMat, color);
+        addSedanFallbackBox(x, cy, z, yaw, 0.96, 1.05, 0, 0.16, 0.44, W - 0.24, glassTintMat);
+        addSedanFallbackBox(x, cy, z, yaw, -1.26, 1.05, 0, 0.14, 0.42, W - 0.26, glassTintMat);
+        addSedanFallbackBox(x, cy, z, yaw, -0.16, 1.07, 0, 1.88, 0.38, W - 0.13, glassTintMat);
+
+        const cos = Math.cos(yaw);
+        const sin = Math.sin(yaw);
+        const wheelX = L * 0.32;
+        const wheelZ = W * 0.48;
+        [
+          [-wheelX, -wheelZ],
+          [-wheelX, wheelZ],
+          [wheelX, -wheelZ],
+          [wheelX, wheelZ],
+        ].forEach(([lx, lz]) => {
+          sedanTires.push({ x: x + lx * cos + lz * sin, y: cy + 0.31, z: z - lx * sin + lz * cos, yaw });
+        });
+
+        gb.addCol(x - L * 0.52, z - W * 0.54, x + L * 0.52, z + W * 0.54, 0, 1.6);
+        return;
+      }
+
+      if (kind === 'hatchback') {
         L = 3.92;
         W = 1.72;
         pushLocalBox(x, cy, z, yaw, 0, 0.56, 0, L, 0.58, W, carPaintMat, true, color);
@@ -1113,9 +1175,123 @@ export function buildStreetAndYard(
       gb.addCol(x - L * 0.52, z - W * 0.54, x + L * 0.52, z + W * 0.54, 0, kind === 'minibus' ? 2.1 : 1.6);
     });
 
+    const sedanTireFallback = new THREE.InstancedMesh(wheelGeo, tireMat, sedanTires.length);
+    const sedanRimFallback = new THREE.InstancedMesh(rimGeo, rimMat, sedanTires.length);
+    sedanTires.forEach((t, i) => {
+      dummy.position.set(t.x, t.y, t.z);
+      dummy.rotation.set(0, t.yaw, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      sedanTireFallback.setMatrixAt(i, dummy.matrix);
+      sedanRimFallback.setMatrixAt(i, dummy.matrix);
+    });
+    finalizeInst(sedanTireFallback, false, true);
+    finalizeInst(sedanRimFallback, false, true);
+    sedanFallbackGroup.add(sedanTireFallback, sedanRimFallback);
+
     finalizeInst(tireInst, true, true);
     finalizeInst(rimInst, false, true);
-    group.add(tireInst, rimInst);
+    group.add(tireInst, rimInst, sedanFallbackGroup, sedanGlbGroup);
+
+    // Load optimized compact sedan GLB asynchronously and swap in multi-color parked mockups
+    let disposedFlag = false;
+    let curQualityForSedan: QualityPreset = initialQuality;
+    const syncSedanShadows = (q: QualityPreset) => {
+      curQualityForSedan = q;
+      const cast = q !== 'low';
+      for (let i = 0; i < sedanGlbMeshes.length; i++) {
+        sedanGlbMeshes[i].castShadow = cast;
+      }
+    };
+    const gltfLoader = new GLTFLoader();
+    gltfLoader.setMeshoptDecoder(MeshoptDecoder);
+    gltfLoader.load(
+      '/models/sedan_compact.glb',
+      (gltf) => {
+        if (disposedFlag) return;
+        const base = gltf.scene;
+        base.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(base);
+        const size = new THREE.Vector3();
+        const center = new THREE.Vector3();
+        box.getSize(size);
+        box.getCenter(center);
+
+        // Normalize longest horizontal axis to 4.45m and align along road X-axis
+        const isZLong = size.z >= size.x;
+        const longAxis = isZLong ? size.z : size.x;
+        const scale = longAxis > 0.01 ? 4.45 / longAxis : 1;
+        const baseRotY = isZLong ? Math.PI * 0.5 : 0;
+
+        // Track shared geometries & materials for clean disposal
+        const seenGeos = new Set<THREE.BufferGeometry>();
+        const seenMats = new Set<THREE.Material>();
+        let primaryMatTemplate: THREE.MeshStandardMaterial | null = null;
+
+        base.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            if (obj.geometry && !seenGeos.has(obj.geometry)) {
+              seenGeos.add(obj.geometry);
+              disposables.push(obj.geometry);
+            }
+            const matsArr = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const m of matsArr) {
+              if (!m) continue;
+              if (!seenMats.has(m)) {
+                seenMats.add(m);
+                disposables.push(m);
+              }
+              if (m.name === 'primary' && m instanceof THREE.MeshStandardMaterial && !primaryMatTemplate) {
+                primaryMatTemplate = m;
+              }
+            }
+          }
+        });
+
+        sedanVehicles.forEach(({ x, z, yaw, color }, idx) => {
+          const clone = idx === 0 ? base : base.clone(true);
+          const paintMat = primaryMatTemplate
+            ? primaryMatTemplate.clone()
+            : new THREE.MeshStandardMaterial({ color, roughness: 0.22, metalness: 0.42 });
+          paintMat.color.setHex(color);
+          paintMat.roughness = 0.24;
+          paintMat.metalness = 0.42;
+          disposables.push(paintMat);
+
+          clone.traverse((obj) => {
+            if (!(obj instanceof THREE.Mesh)) return;
+            obj.frustumCulled = true;
+            obj.receiveShadow = true;
+            obj.castShadow = curQualityForSedan !== 'low';
+            if (obj.material && !Array.isArray(obj.material) && obj.material.name === 'primary') {
+              obj.material = paintMat;
+            }
+            sedanGlbMeshes.push(obj);
+          });
+
+          const wrapper = new THREE.Group();
+          wrapper.position.set(x, 0.06, z);
+          wrapper.rotation.y = yaw + baseRotY;
+          clone.scale.setScalar(scale);
+          clone.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+          wrapper.add(clone);
+          sedanGlbGroup.add(wrapper);
+        });
+
+        sedanFallbackGroup.visible = false;
+      },
+      undefined,
+      () => {
+        // Keep lightweight box fallback visible if GLB fails to load
+      },
+    );
+
+    disposables.push({
+      dispose() {
+        disposedFlag = true;
+      },
+    });
+    sedanQualityHook = syncSedanShadows;
   }
 
   // --- 11. ORNAMENTAL SIDEWALK & COURTYARD SHRUBS (BUTALAR, InstancedMesh) ---
@@ -1242,6 +1418,7 @@ export function buildStreetAndYard(
     for (let i = 0; i < highOnlyObjects.length; i++) {
       highOnlyObjects[i].visible = showHigh;
     }
+    sedanQualityHook?.(q);
   };
   setQuality(initialQuality);
 

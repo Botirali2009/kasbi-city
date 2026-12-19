@@ -23,7 +23,7 @@ import { buildTeacherAndBoards, type TeacherBoardsHandle } from '../world/teache
 import { buildComputerLabStations } from '../world/computerLab';
 import { buildCorridorFurniture, type CorridorFurnitureHandle } from '../world/corridorFurniture';
 import { buildRestroomFixtures, type RestroomsHandle } from '../world/restrooms';
-import { buildLibraryInterior } from '../world/library';
+import { buildLibraryInterior, type LibraryHandle } from '../world/library';
 import { buildAssemblyHall, type AssemblyHallHandle } from '../world/assemblyHall';
 import { buildElevatorSystem, type ElevatorHandle } from '../world/elevator';
 import { buildStreetAndYard, type StreetYardHandle } from '../world/streetAndYard';
@@ -260,10 +260,24 @@ export class SchoolEngine {
   private interactables!: InteractableManager;
   private interactionRegistry = new InteractionRegistry();
   private archZones: ArchitecturalZone[] = [];
-  private heldItem: 'cup' | 'extinguisher' | null = null;
+  private heldItem: 'cup' | 'extinguisher' | 'book' | null = null;
   private extinguisherSpraying = false;
   private heldItems: HeldItemsHandle | null = null;
   private canteenBuffet: CanteenBuffetHandle | null = null;
+  private library: LibraryHandle | null = null;
+  private heldBookId: string | null = null;
+  private libraryShelfOpen = false;
+  private libraryShelfIndex = -1;
+  private bookReaderOpen = false;
+  private readerBellAlert = false;
+  private seatedReading: {
+    seatPos: THREE.Vector3;
+    lookYaw: number;
+    eyeOffset: number;
+    prevPos: THREE.Vector3;
+    prevYaw: number;
+    prevPitch: number;
+  } | null = null;
   private needs = new PlayerNeeds();
   private dayNight = new DayNightController();
   private bellUnsub: (() => void) | null = null;
@@ -399,6 +413,10 @@ export class SchoolEngine {
     this.bellUnsub = gameClock.subscribe('bell', ({ kind, lesson }) => {
       if (!this.started || this.isPreloading) return;
       this.footsteps.playSchoolBell(kind);
+      if (this.bookReaderOpen) {
+        this.readerBellAlert = true;
+        this.emitHud();
+      }
       this.showToast(kind === 'start' ? `${lesson.lesson} boshlandi` : `${lesson.lesson} tugadi`);
     });
 
@@ -557,6 +575,7 @@ export class SchoolEngine {
     const corridorFurn = buildCorridorFurniture(gb, this.matLib.mats, this.settings.quality);
     const restrooms = buildRestroomFixtures(gb, this.matLib.mats, this.settings.quality);
     const library = buildLibraryInterior(gb, this.matLib.mats, this.settings.quality);
+    this.library = library;
     this.assemblyHall = buildAssemblyHall(gb, this.matLib.mats, this.settings.quality);
     this.corridorFurn = corridorFurn;
     this.restrooms = restrooms;
@@ -597,11 +616,15 @@ export class SchoolEngine {
     this.interactables.attachAssemblyHall(this.assemblyHall);
     this.interactables.setPlayerGenderGetter(() => this.settings.playerGender);
     this.registerAllInteractables(gb);
+    library.registerInteractables(this.interactionRegistry, {
+      onOpenShelf: (shelfIndex) => this.openLibraryShelf(shelfIndex),
+      onSitReadingChair: (seatPos, lookYaw, eyeOffset) => this.sitAtReadingChair(seatPos, lookYaw, eyeOffset),
+    });
     this.canteenBuffet = buildCanteenBuffetAndGate(
       this.scene,
       gb,
       {
-        onOpenBuffet: () => this.openBuffetMenu(),
+        onEatFood: (food) => this.selectBuffetFood(food),
         onGoHome: () => this.startSleepTransition(),
       },
       this.interactionRegistry,
@@ -668,7 +691,7 @@ export class SchoolEngine {
       this.smoothEyeY = this.pos.y;
     }
 
-    this.canteenBuffet?.update(gameClock.now());
+    this.canteenBuffet?.update(gameClock.now(), 0);
     this.dayNight.update(
       {
         minutes: gameClock.now(),
@@ -1175,6 +1198,16 @@ export class SchoolEngine {
     this.mouseDragging = false;
     this.setExtinguisherSpraying(false);
     this.buffetOpen = false;
+    this.libraryShelfOpen = false;
+    this.bookReaderOpen = false;
+    this.readerBellAlert = false;
+    this.seatedReading = null;
+    this.heldBookId = null;
+    if (this.heldItem === 'book') {
+      this.heldItem = null;
+      this.heldItems?.setHeldItem(null);
+    }
+    gameClock.setTimeScale(1, 'reading');
     this.drinkFocus = null;
     if (this.pcFocus) {
       this.pcFocus = null;
@@ -1433,9 +1466,135 @@ export class SchoolEngine {
     this.emitHud();
   }
 
+  public openLibraryShelf(shelfIndex: number): void {
+    if (this.libraryShelfOpen || this.bookReaderOpen) return;
+    this.libraryShelfOpen = true;
+    this.libraryShelfIndex = shelfIndex;
+    this.keys.clear();
+    this.velX = 0;
+    this.velZ = 0;
+    this.mouseDragging = false;
+    this.setExtinguisherSpraying(false);
+    if (document.pointerLockElement === this.renderer?.domElement) {
+      document.exitPointerLock?.();
+    }
+    this.emitHud();
+  }
+
+  public closeLibraryShelf(): void {
+    if (!this.libraryShelfOpen) return;
+    this.libraryShelfOpen = false;
+    this.emitHud();
+  }
+
+  public selectLibraryBook(bookId: string): void {
+    this.footsteps.unlock();
+    this.heldBookId = bookId;
+    this.heldItem = 'book';
+    this.heldItems?.setHeldItem('book');
+    this.libraryShelfOpen = false;
+    if (this.seatedReading) {
+      this.bookReaderOpen = true;
+      this.readerBellAlert = false;
+      gameClock.setTimeScale(0.25, 'reading');
+      if (document.pointerLockElement === this.renderer?.domElement) {
+        document.exitPointerLock?.();
+      }
+    } else {
+      this.showToast("Kitob olindi — o'qish stuli yoki divanga o'tiring");
+    }
+    this.emitHud();
+  }
+
+  public sitAtReadingChair(seatPos: THREE.Vector3, lookYaw: number, eyeOffset = 1.08): void {
+    if (this.seatedReading) return;
+    // Normalize current yaw so turning to lookYaw takes the shortest path (never spins 360°)
+    const normYaw = Math.atan2(Math.sin(this.yaw - lookYaw), Math.cos(this.yaw - lookYaw)) + lookYaw;
+    this.yaw = normYaw;
+    this.seatedReading = {
+      seatPos: seatPos.clone(),
+      lookYaw,
+      eyeOffset,
+      prevPos: this.pos.clone(),
+      prevYaw: normYaw,
+      prevPitch: this.pitch,
+    };
+    this.keys.clear();
+    this.velX = 0;
+    this.velZ = 0;
+    this.mouseDragging = false;
+    this.targetYaw = lookYaw;
+    this.targetPitch = -0.14;
+    if (this.heldItem === 'book' && this.heldBookId) {
+      this.bookReaderOpen = true;
+      this.readerBellAlert = false;
+      gameClock.setTimeScale(0.25, 'reading');
+      if (document.pointerLockElement === this.renderer?.domElement) {
+        document.exitPointerLock?.();
+      }
+    } else {
+      this.showToast("Dam olish · Kitob olish yoki E — turish");
+    }
+    this.emitHud();
+  }
+
+  public closeBookReader(): void {
+    if (!this.bookReaderOpen) return;
+    this.bookReaderOpen = false;
+    this.readerBellAlert = false;
+    gameClock.setTimeScale(1, 'reading');
+    this.emitHud();
+  }
+
+  public openHeldBookReader(): void {
+    if (!this.seatedReading || this.heldItem !== 'book' || !this.heldBookId || this.bookReaderOpen) return;
+    this.bookReaderOpen = true;
+    this.readerBellAlert = false;
+    gameClock.setTimeScale(0.25, 'reading');
+    if (document.pointerLockElement === this.renderer?.domElement) {
+      document.exitPointerLock?.();
+    }
+    this.emitHud();
+  }
+
+  public standUpFromReading(): void {
+    if (!this.seatedReading) return;
+    this.bookReaderOpen = false;
+    this.readerBellAlert = false;
+    gameClock.setTimeScale(1, 'reading');
+    const prev = this.seatedReading;
+    this.pos.copy(prev.prevPos);
+    this.smoothEyeY = prev.prevPos.y;
+    this.yaw = prev.prevYaw;
+    this.targetYaw = prev.prevYaw;
+    this.pitch = prev.prevPitch;
+    this.targetPitch = prev.prevPitch;
+    this.seatedReading = null;
+    this.emitHud();
+  }
+
+  public onBookPageTurn(totalPages: number): void {
+    const safeTotal = Math.max(1, totalPages);
+    const deltaMin = 17 / safeTotal;
+    const nextMin = gameClock.now() + deltaMin;
+    gameClock.skipTo(nextMin % 1440, { nextDay: nextMin >= 1440, silent: false });
+    this.needs.onReadPage();
+    this.emitHud();
+  }
+
   public startNewDay(): void {
     clearSavedGame();
     this.buffetOpen = false;
+    this.libraryShelfOpen = false;
+    this.bookReaderOpen = false;
+    this.readerBellAlert = false;
+    this.seatedReading = null;
+    this.heldBookId = null;
+    if (this.heldItem === 'book') {
+      this.heldItem = null;
+      this.heldItems?.setHeldItem(null);
+    }
+    gameClock.setTimeScale(1, 'reading');
     this.sleepTransition = null;
     this.sleepFadeOpacity = 0;
     this.toiletTransition = null;
@@ -1451,19 +1610,6 @@ export class SchoolEngine {
     this.dayNight.resetShadowSchedule();
     this.flushSave();
     this.showToast('Yangi kun · 07:00');
-  }
-
-  private openBuffetMenu(): void {
-    this.buffetOpen = true;
-    this.keys.clear();
-    this.velX = 0;
-    this.velZ = 0;
-    this.mouseDragging = false;
-    this.setExtinguisherSpraying(false);
-    if (document.pointerLockElement === this.renderer?.domElement) {
-      document.exitPointerLock?.();
-    }
-    this.emitHud();
   }
 
   private startSleepTransition(): void {
@@ -2007,6 +2153,21 @@ export class SchoolEngine {
       this.closeBuffetMenu();
       return;
     }
+    if (this.libraryShelfOpen && e.code === 'Escape') {
+      e.preventDefault();
+      this.closeLibraryShelf();
+      return;
+    }
+    if (this.bookReaderOpen && e.code === 'Escape') {
+      e.preventDefault();
+      this.closeBookReader();
+      return;
+    }
+    if (this.seatedReading && !this.bookReaderOpen && (e.code === 'KeyE' || e.code === 'Escape') && !e.repeat) {
+      e.preventDefault();
+      this.standUpFromReading();
+      return;
+    }
     if (this.pcFocus && e.code === 'Tab') {
       e.preventDefault();
       this.exitPc(false);
@@ -2020,6 +2181,9 @@ export class SchoolEngine {
       this.drinkFocus ||
       this.pcFocus ||
       this.buffetOpen ||
+      this.libraryShelfOpen ||
+      this.bookReaderOpen ||
+      this.seatedReading ||
       this.sleepTransition ||
       this.toiletTransition
     ) {
@@ -2062,7 +2226,7 @@ export class SchoolEngine {
       this.exitPc(false);
       return;
     }
-    if (this.paused || this.drinkFocus || this.pcFocus || this.toiletTransition) return;
+    if (this.paused || this.drinkFocus || this.pcFocus || this.libraryShelfOpen || this.bookReaderOpen || this.toiletTransition) return;
     const isTouchOnly = window.matchMedia?.('(pointer: coarse)').matches;
     if (!isTouchOnly && !this.pointerLocked) {
       this.requestPointerLock();
@@ -2070,7 +2234,7 @@ export class SchoolEngine {
   };
 
   private onMouseDown = (e: MouseEvent): void => {
-    if (!this.started || this.paused || this.drinkFocus || this.pcFocus || this.toiletTransition || e.button !== 0) return;
+    if (!this.started || this.paused || this.drinkFocus || this.pcFocus || this.libraryShelfOpen || this.bookReaderOpen || this.toiletTransition || e.button !== 0) return;
     this.footsteps.unlock();
     if (this.pointerLocked && this.basketball?.isHolding()) {
       this.basketball.startCharge();
@@ -2234,7 +2398,37 @@ export class SchoolEngine {
       return;
     }
 
-    if (this.paused || this.isPreloading || this.buffetOpen || this.sleepTransition || this.toiletTransition) return;
+    if (this.seatedReading) {
+      const sr = this.seatedReading;
+      const alpha = 1 - Math.exp(-8 * dt);
+      const seatEyeY = sr.seatPos.y + sr.eyeOffset;
+      this.camera.position.x += (sr.seatPos.x - this.camera.position.x) * alpha;
+      this.camera.position.y += (seatEyeY - this.camera.position.y) * alpha;
+      this.camera.position.z += (sr.seatPos.z - this.camera.position.z) * alpha;
+      if (!this.bookReaderOpen) {
+        this.yaw = this.lerpAngle(this.yaw, this.targetYaw, alpha);
+        this.pitch += (this.targetPitch - this.pitch) * alpha;
+      } else {
+        this.yaw = this.lerpAngle(this.yaw, sr.lookYaw, alpha);
+        this.pitch += (-0.28 - this.pitch) * alpha;
+      }
+      this.camera.rotation.y = this.yaw;
+      this.camera.rotation.x = this.pitch;
+      this.skyMesh.position.set(this.camera.position.x, 0, this.camera.position.z);
+      return;
+    }
+
+    if (
+      this.paused ||
+      this.isPreloading ||
+      this.buffetOpen ||
+      this.libraryShelfOpen ||
+      this.bookReaderOpen ||
+      this.sleepTransition ||
+      this.toiletTransition
+    ) {
+      return;
+    }
 
     // Small, responsive turning inertia
     const turnAlpha = 1 - Math.exp(-28 * dt);
@@ -2529,7 +2723,16 @@ export class SchoolEngine {
     const location = resolveLocationName(this.pos.x, this.pos.y, this.pos.z, this.fly, this.rooms);
     const dev = formatDevInfo(this.pos.x, this.pos.y, this.pos.z, this.yaw, this.fly, this.rooms);
     const currentFloor = clamp(Math.round((this.pos.y - L1) / FH) + 1, 1, NF);
-    const busy = Boolean(this.drinkFocus || this.pcFocus || this.buffetOpen || this.sleepTransition || this.toiletTransition);
+    const busy = Boolean(
+      this.drinkFocus ||
+      this.pcFocus ||
+      this.buffetOpen ||
+      this.libraryShelfOpen ||
+      this.bookReaderOpen ||
+      this.seatedReading ||
+      this.sleepTransition ||
+      this.toiletTransition,
+    );
     const bball = this.basketball
       ? this.basketball.getHudState()
       : { nearCourt: false, canPickup: false, holding: false, charge: 0, score: 0, lastPoints: 0 };
@@ -2570,6 +2773,12 @@ export class SchoolEngine {
       toiletFadeOpacity: this.toiletFadeOpacity,
       toiletBlackoutActive: this.toiletBlackoutActive,
       tiredVignette: this.needs.getTiredVignette(),
+      libraryShelfOpen: this.libraryShelfOpen,
+      libraryShelfIndex: this.libraryShelfIndex,
+      heldBookId: this.heldBookId,
+      bookReaderOpen: this.bookReaderOpen,
+      readerBellAlert: this.readerBellAlert,
+      seatedReading: Boolean(this.seatedReading),
     });
   }
 
@@ -2664,7 +2873,29 @@ export class SchoolEngine {
       }
 
       this.updatePlayer(dt);
-      const busy = Boolean(this.drinkFocus || this.pcFocus || this.buffetOpen || this.sleepTransition || this.toiletTransition);
+      // Auto-return held library book if player leaves the library
+      if (
+        this.heldItem === 'book' &&
+        !this.seatedReading &&
+        this.library &&
+        !this.library.isInsideLibrary(this.pos.x, this.pos.y, this.pos.z)
+      ) {
+        this.heldItem = null;
+        this.heldBookId = null;
+        this.heldItems?.setHeldItem(null);
+        this.showToast('Kitob javonga qaytarildi');
+      }
+
+      const busy = Boolean(
+        this.drinkFocus ||
+        this.pcFocus ||
+        this.buffetOpen ||
+        this.libraryShelfOpen ||
+        this.bookReaderOpen ||
+        this.seatedReading ||
+        this.sleepTransition ||
+        this.toiletTransition,
+      );
       const outdoorExp =
         !this.fly && !this.isPlayerIndoors()
           ? 1.0
@@ -2688,8 +2919,11 @@ export class SchoolEngine {
           isNightAwake: gNow >= 22 * 60 || gNow < 6 * 60,
           openAirExposure: outdoorExp,
         });
+        if (this.seatedReading && !this.bookReaderOpen) {
+          this.needs.recoverRest(dGameMin);
+        }
       }
-      this.canteenBuffet?.update(gameClock.now());
+      this.canteenBuffet?.update(gameClock.now(), dt);
 
       if (this.started && !this.isPreloading) {
         this.saveTimer += rawDt;
@@ -2712,7 +2946,16 @@ export class SchoolEngine {
       );
       this.corridorFurn?.update(dt);
       this.restrooms?.update(dt, this.pos.x, this.pos.y, this.pos.z);
-      if (this.started && !this.paused && !this.buffetOpen && !this.sleepTransition && !this.toiletTransition) {
+      if (
+        this.started &&
+        !this.paused &&
+        !this.buffetOpen &&
+        !this.libraryShelfOpen &&
+        !this.bookReaderOpen &&
+        !this.seatedReading &&
+        !this.sleepTransition &&
+        !this.toiletTransition
+      ) {
         this.interactionRegistry.update(dt, this.buildInteractContext());
       }
 
@@ -2936,6 +3179,8 @@ export class SchoolEngine {
     this.heldItems = null;
     this.canteenBuffet?.dispose();
     this.canteenBuffet = null;
+    this.library = null;
+    gameClock.setTimeScale(1, 'reading');
     this.stage2Modules.forEach((m) => m.dispose());
     this.stage2Modules = [];
     this.interactables?.dispose();

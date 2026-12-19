@@ -474,8 +474,8 @@ export class SceneOptimizer {
       if (!elevVis) culled++;
     }
 
-    // Classrooms & teacher desks: visible through front windows up to z < 42 on Medium/High; culled sooner on Low
-    const showClassrooms = fly || (quality === 'low' ? !outdoorsFromMain : !veryFarOutdoors);
+    // Classrooms & teacher desks: always visible indoors across all wings (even Low quality!), and through front windows outdoors
+    const showClassrooms = fly || indoors || (quality === 'low' ? !outdoorsFromMain : !veryFarOutdoors);
     setVis(targets.classroomFurn, showClassrooms, true);
     setVis(targets.teacherBoards, showClassrooms, true);
 
@@ -515,7 +515,9 @@ export class SceneOptimizer {
             culled++;
             continue;
           }
-          if (chunk.id.includes('leftwing') && !inLeftWing) {
+          const viewingLeftCanteen =
+            chunk.id === 'leftwing-f1' && curFloor === 1 && px < -22;
+          if (chunk.id.includes('leftwing') && !inLeftWing && !viewingLeftCanteen) {
             chunk.group.visible = false;
             culled++;
             continue;
