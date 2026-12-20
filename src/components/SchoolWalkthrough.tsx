@@ -44,6 +44,7 @@ import {
   Trash2,
   Tv,
   User,
+  Users,
   Utensils,
   Volume2,
   Wind,
@@ -240,6 +241,7 @@ const INITIAL_SETTINGS: UserSettings = {
   headBob: true,
   sound: true,
   playerGender: 'boy',
+  showNpcs: true,
 };
 
 const INITIAL_LOADING: LoadingProgress = {
@@ -357,7 +359,7 @@ export default function SchoolWalkthrough() {
     const onKey = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
-      if (e.code === 'KeyH' && !e.repeat && hudRef.current.started && !hudRef.current.paused) {
+      if (e.code === 'KeyH' && !e.repeat && hudRef.current.started && !hudRef.current.paused && !pcSessionRef.current) {
         setHudCollapsed((v) => !v);
         setOpenPanel('none');
       } else if (e.code === 'Escape' && !e.repeat) {
@@ -889,12 +891,15 @@ export default function SchoolWalkthrough() {
         </div>
       )}
 
-      {/* Diegetic School PC OS rendered directly inside the physical 3D monitor */}
+      {/* Fullscreen INFIOS Desktop when sitting at a school PC */}
       {pcSession && (
         <SchoolPcModal
           session={pcSession}
           onStandUp={(shutdown = false) => {
             engineRef.current?.exitPc(shutdown);
+          }}
+          onTeleport={(spot) => {
+            engineRef.current?.teleportToSpot(spot);
           }}
         />
       )}
@@ -1116,6 +1121,18 @@ export default function SchoolWalkthrough() {
                   type="checkbox"
                   checked={settings.sound}
                   onChange={(e) => handleUpdateSetting({ sound: e.target.checked })}
+                  className="w-4 h-4 accent-[#1f53bd] cursor-pointer"
+                />
+              </label>
+              <label className="flex items-center justify-between text-xs text-slate-200 cursor-pointer">
+                <span className="flex items-center gap-2">
+                  <Users className="w-4 h-4 text-sky-300" aria-hidden="true" />
+                  <span>O'quvchi va o'qituvchilar</span>
+                </span>
+                <input
+                  type="checkbox"
+                  checked={settings.showNpcs}
+                  onChange={(e) => handleUpdateSetting({ showNpcs: e.target.checked })}
                   className="w-4 h-4 accent-[#1f53bd] cursor-pointer"
                 />
               </label>
@@ -1635,6 +1652,18 @@ export default function SchoolWalkthrough() {
                       className="w-4 h-4 accent-[#1f53bd] cursor-pointer"
                     />
                   </label>
+                  <label className="flex items-center justify-between text-xs text-slate-200 cursor-pointer">
+                    <span className="flex items-center gap-2">
+                      <Users className="w-4 h-4 text-sky-300" aria-hidden="true" />
+                      <span>O'quvchi va o'qituvchilar</span>
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={settings.showNpcs}
+                      onChange={(e) => handleUpdateSetting({ showNpcs: e.target.checked })}
+                      className="w-4 h-4 accent-[#1f53bd] cursor-pointer"
+                    />
+                  </label>
                 </div>
               </div>
             )}
@@ -1986,6 +2015,18 @@ export default function SchoolWalkthrough() {
                       type="checkbox"
                       checked={settings.sound}
                       onChange={(e) => handleUpdateSetting({ sound: e.target.checked })}
+                      className="w-4 h-4 accent-[#1f53bd] cursor-pointer"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between text-xs text-slate-200 cursor-pointer">
+                    <span className="flex items-center gap-2">
+                      <Users className="w-4 h-4 text-sky-300" aria-hidden="true" />
+                      <span>O'quvchi va o'qituvchilar</span>
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={settings.showNpcs}
+                      onChange={(e) => handleUpdateSetting({ showNpcs: e.target.checked })}
                       className="w-4 h-4 accent-[#1f53bd] cursor-pointer"
                     />
                   </label>

@@ -65,6 +65,7 @@ export interface UserSettings {
   headBob: boolean;
   sound: boolean;
   playerGender: PlayerGender;
+  showNpcs: boolean;
 }
 
 export type InteractionKind =

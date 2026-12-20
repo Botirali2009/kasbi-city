@@ -32,6 +32,8 @@ import { buildInteractiveWindows, type InteractiveWindowsHandle } from '../world
 import { createHeldItemsManager, type HeldItemsHandle } from '../world/heldItems';
 import { DayNightController } from '../world/dayNightCycle';
 import { buildCanteenBuffetAndGate, type CanteenBuffetHandle } from '../world/canteenBuffet';
+import { buildNpcSystem, type NpcSystemHandle } from './npcSystem';
+import { dailyTasks } from '../sim/dailyTasks';
 import { gameClock } from '../sim/gameClock';
 import { PlayerNeeds, type BuffetFoodId } from '../sim/needs';
 import { clearSavedGame, hasSavedGame, loadSavedGame, saveGameState } from '../sim/persistence';
@@ -158,6 +160,7 @@ function loadSavedSettings(defaultQuality: QualityPreset): UserSettings {
     headBob: true,
     sound: true,
     playerGender: 'boy',
+    showNpcs: true,
   };
   try {
     const raw = window.localStorage.getItem(SETTINGS_KEY);
@@ -180,6 +183,7 @@ function loadSavedSettings(defaultQuality: QualityPreset): UserSettings {
       headBob: typeof parsed.headBob === 'boolean' ? parsed.headBob : fallback.headBob,
       sound: typeof parsed.sound === 'boolean' ? parsed.sound : fallback.sound,
       playerGender: parsed.playerGender === 'girl' ? 'girl' : 'boy',
+      showNpcs: typeof parsed.showNpcs === 'boolean' ? parsed.showNpcs : fallback.showNpcs,
     };
   } catch {
     return fallback;
@@ -265,6 +269,7 @@ export class SchoolEngine {
   private heldItems: HeldItemsHandle | null = null;
   private canteenBuffet: CanteenBuffetHandle | null = null;
   private library: LibraryHandle | null = null;
+  private npcs: NpcSystemHandle | null = null;
   private heldBookId: string | null = null;
   private libraryShelfOpen = false;
   private libraryShelfIndex = -1;
@@ -607,7 +612,8 @@ export class SchoolEngine {
       onSwish: (pts) => {
         this.footsteps.playBasketballSwish();
         this.needs.onBasketballScore(pts === 3 ? 3 : 2);
-        this.showToast(`+${pts}`);
+        const doneTitle = dailyTasks.complete('play_basketball');
+        this.showToast(doneTitle ? `+${pts} · Vazifa bajarildi!` : `+${pts}`);
       },
     });
     this.scene.add(this.basketball.group);
@@ -633,6 +639,15 @@ export class SchoolEngine {
     this.col = gb.col;
     this.sur = gb.sur;
     this.rooms = gb.rooms;
+
+    this.npcs = buildNpcSystem({
+      colliders: this.col,
+      rooms: this.rooms,
+      studentChairs: gb.studentChairs,
+      teacherStations: gb.teacherStations,
+    });
+    this.npcs.setVisible(this.settings.showNpcs);
+    this.scene.add(this.npcs.group);
 
     this.zoneTargets = {
       archDetails: this.archDetails.group,
@@ -1299,6 +1314,9 @@ export class SchoolEngine {
     if (partial.playerGender !== undefined) {
       this.interactionRegistry.invalidate();
     }
+    if (partial.showNpcs !== undefined) {
+      this.npcs?.setVisible(this.settings.showNpcs && gameClock.phase() !== 'tun');
+    }
 
     this.callbacks.onSettingsChange({ ...this.settings });
     this.emitHud();
@@ -1456,8 +1474,9 @@ export class SchoolEngine {
     this.footsteps.playEatFood(food);
     this.buffetOpen = false;
     this.flushSave();
+    const doneFood = dailyTasks.complete('eat_food');
     const msg = food === 'somsa' ? 'Somsa yeyildi' : food === 'non' ? 'Non yeyildi' : 'Choy ichildi';
-    this.showToast(msg);
+    this.showToast(doneFood ? `${msg} · Vazifa bajarildi!` : msg);
   }
 
   public closeBuffetMenu(): void {
@@ -1579,11 +1598,13 @@ export class SchoolEngine {
     const nextMin = gameClock.now() + deltaMin;
     gameClock.skipTo(nextMin % 1440, { nextDay: nextMin >= 1440, silent: false });
     this.needs.onReadPage();
+    dailyTasks.complete('read_book');
     this.emitHud();
   }
 
   public startNewDay(): void {
     clearSavedGame();
+    dailyTasks.resetForNewDay();
     this.buffetOpen = false;
     this.libraryShelfOpen = false;
     this.bookReaderOpen = false;
@@ -1859,6 +1880,7 @@ export class SchoolEngine {
     const height = Math.max(1, this.container.clientHeight || window.innerHeight);
     this.camera.updateMatrixWorld();
     const rect = this.interactables.projectMonitorRect(this.pcFocus.pc, this.camera, width, height);
+    dailyTasks.complete('open_pc');
     this.callbacks.onPcSessionChange({
       id: this.pcFocus.pc.id,
       label: this.pcFocus.pc.label,
@@ -1970,11 +1992,16 @@ export class SchoolEngine {
       getBladder: () => this.needs.getSnapshot().bladder,
       onFaucetToggle: (running) => {
         this.footsteps.playFaucetWater(running);
-        if (running && this.needsHandwash) {
-          this.needsHandwash = false;
-          this.needs.onWashHands();
-          this.flushSave();
-          this.showToast("Qo'l yuvildi (+5)");
+        if (running) {
+          const doneWash = dailyTasks.complete('wash_hands');
+          if (this.needsHandwash) {
+            this.needsHandwash = false;
+            this.needs.onWashHands();
+            this.flushSave();
+            this.showToast(doneWash ? "Qo'l yuvildi (+5) · Vazifa bajarildi!" : "Qo'l yuvildi (+5)");
+          } else if (doneWash) {
+            this.showToast("Qo'l yuvildi · Vazifa bajarildi!");
+          }
         }
       },
       onBinUse: (thrownCup, binTargetPos) => {
@@ -2168,7 +2195,7 @@ export class SchoolEngine {
       this.standUpFromReading();
       return;
     }
-    if (this.pcFocus && e.code === 'Tab') {
+    if (this.pcFocus && e.code === 'Tab' && !e.altKey) {
       e.preventDefault();
       this.exitPc(false);
       return;
@@ -2924,6 +2951,12 @@ export class SchoolEngine {
         }
       }
       this.canteenBuffet?.update(gameClock.now(), dt);
+      this.npcs?.update(
+        dt,
+        gameClock.phase(),
+        this.paused || Boolean(this.pcFocus),
+        this.settings.showNpcs,
+      );
 
       if (this.started && !this.isPreloading) {
         this.saveTimer += rawDt;
@@ -3179,6 +3212,8 @@ export class SchoolEngine {
     this.heldItems = null;
     this.canteenBuffet?.dispose();
     this.canteenBuffet = null;
+    this.npcs?.dispose();
+    this.npcs = null;
     this.library = null;
     gameClock.setTimeScale(1, 'reading');
     this.stage2Modules.forEach((m) => m.dispose());

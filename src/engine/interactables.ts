@@ -1200,7 +1200,7 @@ export class InteractableManager {
         ctx.fillRect(0, 0, w, h);
         ctx.font = 'bold 14px monospace';
         ctx.fillStyle = '#38bdf8';
-        ctx.fillText('KASBI-UEFI BIOS v3.4  [Kasbi Ixtisoslashtirilgan Maktabi]', 20, 32);
+        ctx.fillText('INFIOS-UEFI v1.0  [Kasbi Ixtisoslashtirilgan Maktabi]', 20, 32);
         ctx.fillStyle = '#94a3b8';
         ctx.font = '13px monospace';
         ctx.fillText('CPU : School-CPU 6-Core @ 4.20 GHz', 20, 62);
@@ -1208,29 +1208,29 @@ export class InteractableManager {
         if (p > 0.2) ctx.fillText('NVMe: 512 GB School-SSD   [OK]', 20, 106);
         if (p > 0.3) ctx.fillText(`HOST: ${spec.label}`, 20, 128);
         if (p > 0.38) {
-          ctx.fillStyle = '#4ade80';
-          ctx.fillText('Booting KasbiOS 2.5 LTS ...', 20, 166);
+          ctx.fillStyle = '#60a5fa';
+          ctx.fillText('Booting INFIOS Desktop ...', 20, 166);
         }
       } else {
-        // Phase 2: Sleek KasbiOS Boot Splash
+        // Phase 2: Sleek INFIOS Boot Splash
         const bp = smoothstep(0.46, 0.96, p);
         const grad = ctx.createLinearGradient(0, 0, w, h);
-        grad.addColorStop(0, '#091529');
-        grad.addColorStop(1, '#10284c');
+        grad.addColorStop(0, '#050b18');
+        grad.addColorStop(1, '#0d1f44');
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, w, h);
 
-        // Emblem circle
-        ctx.strokeStyle = '#38bdf8';
+        // Emblem rounded rect
+        ctx.strokeStyle = '#3b82f6';
         ctx.lineWidth = 4;
         ctx.beginPath();
         ctx.arc(w * 0.5, h * 0.4, 34, 0, Math.PI * 2);
         ctx.stroke();
 
         ctx.fillStyle = '#f8fafc';
-        ctx.font = 'bold 26px sans-serif';
+        ctx.font = 'bold 28px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('KasbiOS', w * 0.5, h * 0.62);
+        ctx.fillText('INFIOS', w * 0.5, h * 0.62);
         ctx.font = '12px sans-serif';
         ctx.fillStyle = '#93c5fd';
         ctx.fillText('Tizim yuklanmoqda...', w * 0.5, h * 0.71);
@@ -1241,7 +1241,7 @@ export class InteractableManager {
         const by = h * 0.78;
         ctx.fillStyle = 'rgba(255,255,255,0.14)';
         ctx.fillRect(bx, by, bw, 7);
-        ctx.fillStyle = '#38bdf8';
+        ctx.fillStyle = '#3b82f6';
         ctx.fillRect(bx, by, bw * bp, 7);
         ctx.textAlign = 'left';
       }
@@ -1249,57 +1249,44 @@ export class InteractableManager {
       return;
     }
 
-    // State === 'on': Live glowing desktop visible right on the 3D monitor in the classroom!
+    // State === 'on': Live glowing INFIOS desktop visible on the 3D monitor in the classroom!
     const grad = ctx.createLinearGradient(0, 0, w, h);
-    grad.addColorStop(0, '#0f2547');
-    grad.addColorStop(0.55, '#193b6b');
-    grad.addColorStop(1, '#0d1f3a');
+    grad.addColorStop(0, '#050b18');
+    grad.addColorStop(0.52, '#0c214a');
+    grad.addColorStop(1, '#060f24');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle geometric desktop wallpaper waves
+    // Subtle electric blue desktop wallpaper arcs
+    ctx.fillStyle = 'rgba(37, 99, 235, 0.22)';
+    ctx.beginPath();
+    ctx.arc(w * 0.72, h * 0.36, 130, 0, Math.PI * 2);
+    ctx.fill();
     ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
     ctx.beginPath();
-    ctx.arc(w * 0.78, h * 0.32, 120, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(245, 158, 11, 0.1)';
-    ctx.beginPath();
-    ctx.arc(w * 0.24, h * 0.72, 95, 0, Math.PI * 2);
+    ctx.arc(w * 0.28, h * 0.72, 95, 0, Math.PI * 2);
     ctx.fill();
 
-    // Desktop shortcut icons on left column
-    const iconColors = ['#38bdf8', '#22c55e', '#f59e0b', '#a855f7', '#ec4899'];
+    // Two primary desktop shortcut icons (INFINITY GAMES & SIELTA)
+    const iconColors = ['#2563eb', '#0ea5e9'];
     for (let i = 0; i < iconColors.length; i++) {
-      const iy = 22 + i * 44;
+      const iy = 24 + i * 52;
       ctx.fillStyle = iconColors[i];
-      ctx.fillRect(20, iy, 24, 24);
-      ctx.fillStyle = 'rgba(255,255,255,0.75)';
-      ctx.fillRect(16, iy + 28, 34, 4);
+      ctx.fillRect(22, iy, 28, 28);
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.fillRect(16, iy + 34, 40, 4);
     }
 
-    // Open sample window on desktop
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
-    ctx.fillRect(110, 34, 340, 210);
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(110, 34, 340, 24);
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = 'bold 11px sans-serif';
-    ctx.fillText(spec.label, 122, 50);
-    ctx.fillStyle = '#38bdf8';
-    ctx.font = '11px monospace';
-    ctx.fillText('// KasbiOS 2.5 — Tayyor', 124, 82);
-    ctx.fillStyle = '#cbd5e1';
-    ctx.fillText('Dars jadvali · Kod Studio · Terminal', 124, 104);
-
-    // Taskbar at bottom
-    ctx.fillStyle = 'rgba(8, 13, 24, 0.92)';
-    ctx.fillRect(0, h - 30, w, 30);
+    // Centered taskbar at bottom
+    ctx.fillStyle = 'rgba(5, 11, 24, 0.9)';
+    ctx.fillRect(0, h - 32, w, 32);
     ctx.fillStyle = '#2563eb';
-    ctx.fillRect(8, h - 24, 20, 18);
+    ctx.fillRect(w * 0.5 - 42, h - 25, 20, 18);
     ctx.fillStyle = '#e2e8f0';
+    ctx.font = 'bold 11px sans-serif';
+    ctx.fillText('INFIOS', w * 0.5 - 16, h - 12);
     ctx.font = '11px monospace';
-    ctx.fillText('KasbiOS', 36, h - 11);
-    ctx.fillText('12:30', w - 44, h - 11);
+    ctx.fillText('12:30', w - 44, h - 12);
 
     mon.texture.needsUpdate = true;
   }
