@@ -1,8 +1,11 @@
 import * as THREE from 'three';
 import { floorY } from './constants';
 import type { CollisionBox, StudentChairSpec, TeacherStationSpec } from './geometryBuilder';
-import type { RoomInfo } from '../types/scene';
+import type { QualityPreset, RoomInfo } from '../types/scene';
+import { FACE_ASSET_BUDGET, getActiveClassmateFaces } from '../sim/faces';
 import type { SchedulePhase } from '../sim/schedule';
+
+export type NpcRole = 'student' | 'teacher' | 'guard' | 'janitor';
 
 interface GraphNode {
   id: string;
@@ -18,11 +21,14 @@ type NpcActivity =
   | { kind: 'sitBench'; x: number; y: number; z: number; yaw: number; seatH: number }
   | { kind: 'teach'; x: number; y: number; z: number; yaw: number }
   | { kind: 'chat'; x: number; y: number; z: number; yaw: number }
+  | { kind: 'guard'; x: number; y: number; z: number; yaw: number }
+  | { kind: 'sweep'; graph: Record<string, GraphNode>; startNodeId: string; speed: number }
   | { kind: 'walk'; graph: Record<string, GraphNode>; startNodeId: string; speed: number };
 
 type NpcRoutineMap = Record<Exclude<SchedulePhase, 'tun'>, NpcActivity>;
 
 interface NpcActor {
+  id: number;
   root: THREE.Group;
   bodyGroup: THREE.Group;
   shadow: THREE.Mesh;
@@ -35,13 +41,20 @@ interface NpcActor {
   leftElbowPivot: THREE.Group;
   rightElbowPivot: THREE.Group;
   headGroup: THREE.Group;
-  role: 'student' | 'teacher';
+  defaultHeadGroup: THREE.Group;
+  defaultFaceFeaturesGroup: THREE.Group;
+  customHeadRoot: THREE.Group | null;
+  customFaceMesh: THREE.Mesh | null;
+  customHeadLoaded: boolean;
+  customFaceLoaded: boolean;
+  broomPivot: THREE.Group | null;
+  greetSprite: THREE.Sprite;
+  role: NpcRole;
   scale: number;
   radius: number;
   routines: NpcRoutineMap;
   appliedPhase: Exclude<SchedulePhase, 'tun'> | null;
   active: NpcActivity;
-  // Walk state
   currentNodeId: string;
   targetNodeId: string;
   prevNodeId: string | null;
@@ -49,8 +62,15 @@ interface NpcActor {
   pauseTimer: number;
   idlePhase: number;
   stuckTimer: number;
+  greetTimer: number;
+  waveTimer: number;
+  lastGreetDay: number;
+  recoilTimer: number;
+  recoilDirX: number;
+  recoilDirZ: number;
   yaw: number;
   baseY: number;
+  distFrameSkip: number;
 }
 
 export interface NpcWorldData {
@@ -60,10 +80,31 @@ export interface NpcWorldData {
   teacherStations: TeacherStationSpec[];
 }
 
+export type NpcReactionKind = 'runWarning' | 'skipClass' | 'lateEntry';
+
+export interface NpcPlayerContext {
+  x: number;
+  y: number;
+  z: number;
+  speed: number;
+  dayIndex: number;
+  quality: QualityPreset;
+  /** Minutes elapsed since current active lesson started (null when not in 'dars'). */
+  lessonMinutesElapsed?: number | null;
+  onReaction?: (kind: NpcReactionKind, speaker: string) => void;
+}
+
 export interface NpcSystemHandle {
   group: THREE.Group;
   setVisible: (visible: boolean) => void;
-  update: (dt: number, phase: SchedulePhase, suspended: boolean, enabled?: boolean) => void;
+  getAnchor: (key: 'guard' | 'teacher1' | 'teacher2') => { x: number; y: number; z: number } | null;
+  update: (
+    dt: number,
+    phase: SchedulePhase,
+    suspended: boolean,
+    enabled?: boolean,
+    player?: NpcPlayerContext,
+  ) => void;
   dispose: () => void;
 }
 
@@ -79,6 +120,10 @@ function angleDiff(a: number, b: number): number {
 
 function lerpAngle(current: number, target: number, alpha: number): number {
   return current + angleDiff(current, target) * Math.min(1, Math.max(0, alpha));
+}
+
+function clamp(v: number, min: number, max: number): number {
+  return v < min ? min : v > max ? max : v;
 }
 
 function buildGraph(
@@ -156,14 +201,55 @@ function createContactShadowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-/** Converts chair yaw from furnitureHelpers (`atan2(-dirZ, dirX)`) to NPC facing yaw (`+Z` forward) */
+/** Crisp canvas-rendered Uzbek greeting pill (no emoji, pure clean vector text) */
+function createGreetingBadgeTexture(text = 'Assalomu alaykum'): THREE.CanvasTexture {
+  const w = 320;
+  const h = 76;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, w, h);
+    const r = 18;
+    const x = 10;
+    const y = 8;
+    const bw = w - 20;
+    const bh = h - 22;
+    ctx.beginPath();
+    ctx.roundRect(x, y, bw, bh, r);
+    ctx.fillStyle = 'rgba(11, 20, 38, 0.88)';
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = 'rgba(96, 165, 250, 0.65)';
+    ctx.stroke();
+
+    // Small tail triangle
+    ctx.beginPath();
+    ctx.moveTo(w / 2 - 9, y + bh - 1);
+    ctx.lineTo(w / 2 + 9, y + bh - 1);
+    ctx.lineTo(w / 2, y + bh + 10);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(11, 20, 38, 0.88)';
+    ctx.fill();
+
+    ctx.font = '600 24px Inter, system-ui, sans-serif';
+    ctx.fillStyle = '#f1f5f9';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, w / 2, y + bh / 2 + 1);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
 function chairYawToNpcYaw(chairYaw: number): number {
   const dirX = Math.cos(chairYaw);
   const dirZ = -Math.sin(chairYaw);
   return Math.atan2(dirX, dirZ);
 }
 
-/** Picks up to `count` evenly spaced real chairs inside a classroom facing toward the teacher board (-X) */
 function pickClassroomSeats(
   room: RoomInfo | undefined,
   chairs: StudentChairSpec[],
@@ -179,12 +265,10 @@ function pickClassroomSeats(
       c.z > room.z0 + 0.5 &&
       c.z < room.z1 - 0.5,
   );
-  // Sort row-by-row from front to back so the front desks feel naturally populated
   inside.sort((a, b) => a.x - b.x || a.z - b.z);
   const out: Array<{ x: number; y: number; z: number; yaw: number }> = [];
   if (inside.length === 0) return out;
 
-  // Spread across available chairs instead of clumping only on one side
   const picks = [0, 3, 6, 9, 2, 5, 8, 1];
   for (const p of picks) {
     if (out.length >= count) break;
@@ -221,6 +305,18 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
   const browGeo = new THREE.BoxGeometry(0.042, 0.01, 0.012);
   const noseGeo = new THREE.SphereGeometry(0.015, 6, 6);
 
+  // Guard peaked cap
+  const capCrownGeo = new THREE.CylinderGeometry(0.138, 0.132, 0.09, 12);
+  const capVisorGeo = new THREE.BoxGeometry(0.16, 0.02, 0.11);
+
+  // Janitor wooden broom
+  const broomHandleGeo = new THREE.CylinderGeometry(0.017, 0.017, 1.32, 6);
+  broomHandleGeo.translate(0, -0.45, 0);
+  const broomHeadGeo = new THREE.BoxGeometry(0.28, 0.055, 0.065);
+  broomHeadGeo.translate(0, -1.11, 0);
+  const broomBristleGeo = new THREE.BoxGeometry(0.32, 0.11, 0.08);
+  broomBristleGeo.translate(0, -1.18, 0);
+
   // Joint-origin-aligned limbs (pivot at exact top of limb!)
   const thighGeo = new THREE.CylinderGeometry(0.066, 0.055, 0.40, 10);
   thighGeo.translate(0, -0.20, 0);
@@ -256,6 +352,9 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
     polygonOffsetFactor: -2,
   });
 
+  const greetTex = createGreetingBadgeTexture('Assalomu alaykum');
+  const guardGreetTex = createGreetingBadgeTexture('Xush kelibsiz');
+
   const skinMats = [
     new THREE.MeshStandardMaterial({ color: 0xebc3a1, roughness: 0.72 }),
     new THREE.MeshStandardMaterial({ color: 0xdcaa84, roughness: 0.74 }),
@@ -270,6 +369,11 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
   const shirtWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf4f6f9, roughness: 0.75 });
   const vestNavyMat = new THREE.MeshStandardMaterial({ color: 0x1b335c, roughness: 0.78 });
   const tieMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.65 });
+  const guardUniformMat = new THREE.MeshStandardMaterial({ color: 0x172536, roughness: 0.76 });
+  const guardBadgeMat = new THREE.MeshStandardMaterial({ color: 0xd4a024, roughness: 0.4, metalness: 0.45 });
+  const janitorVestMat = new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.8 });
+  const woodMat = new THREE.MeshStandardMaterial({ color: 0x92623a, roughness: 0.85 });
+  const bristleMat = new THREE.MeshStandardMaterial({ color: 0xc9a35d, roughness: 0.92 });
   const teacherJacketMats = [
     new THREE.MeshStandardMaterial({ color: 0x1e354d, roughness: 0.78 }),
     new THREE.MeshStandardMaterial({ color: 0x374151, roughness: 0.8 }),
@@ -291,15 +395,18 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
   const allGeos: THREE.BufferGeometry[] = [
     pelvisGeo, skirtGeo, torsoGeo, collarGeo, tieGeo, neckGeo, headGeo,
     hairCapGeo, hairBackGeo, ponytailGeo, eyeGeo, browGeo, noseGeo,
+    capCrownGeo, capVisorGeo, broomHandleGeo, broomHeadGeo, broomBristleGeo,
     thighGeo, kneeCapGeo, calfGeo, shoeGeo, shoeSoleGeo,
     shoulderGeo, upperArmGeo, forearmGeo, handGeo,
     bagBodyGeo, bagPocketGeo, bagStrapGeo, folderGeo, shadowGeo,
   ];
   const allMats: THREE.Material[] = [
     shadowMat, eyeMat, shirtWhiteMat, vestNavyMat, tieMat,
+    guardUniformMat, guardBadgeMat, janitorVestMat, woodMat, bristleMat,
     pantsMat, skirtMat, shoeMat, shoeSoleMat, folderMat,
     ...skinMats, ...hairMats, ...teacherJacketMats, ...bagMats,
   ];
+  const extraMats: THREE.Material[] = [];
 
   // --- VERIFIED CONNECTED WALKWAY GRAPHS ---
   const f1 = floorY(1);
@@ -360,6 +467,20 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
     ],
   );
 
+  // Dedicated clean hallway graph for janitor sweeping (1F main corridor only)
+  const janitorCorridorGraph = buildGraph(
+    [
+      { id: 'jc_w', x: -20.0, y: f1, z: -0.2, pauseWeight: 0.45 },
+      { id: 'jc_m1', x: -10.5, y: f1, z: -0.2, pauseWeight: 0.55 },
+      { id: 'jc_c', x: 0.0, y: f1, z: -0.1, pauseWeight: 0.5 },
+      { id: 'jc_m2', x: 10.5, y: f1, z: -0.2, pauseWeight: 0.55 },
+      { id: 'jc_e', x: 20.0, y: f1, z: -0.2, pauseWeight: 0.45 },
+    ],
+    [
+      ['jc_w', 'jc_m1'], ['jc_m1', 'jc_c'], ['jc_c', 'jc_m2'], ['jc_m2', 'jc_e'],
+    ],
+  );
+
   const floor2Graph = buildGraph(
     [
       { id: 'f2_w25', x: -25.0, y: f2, z: 0.0, pauseWeight: 0.45 },
@@ -409,17 +530,15 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
     ],
   );
 
-  // --- Exact verified courtyard park bench seats (matching src/world/streetAndYard.ts:600-606) ---
   const courtyardBenchSeats: Array<{ x: number; y: number; z: number; yaw: number }> = [
-    { x: -11.35, y: extY, z: 16.75, yaw: Math.PI * 0.5 },  // facing +X plaza
+    { x: -11.35, y: extY, z: 16.75, yaw: Math.PI * 0.5 },
     { x: -11.35, y: extY, z: 17.65, yaw: Math.PI * 0.5 },
-    { x: 11.35, y: extY, z: 16.75, yaw: -Math.PI * 0.5 },  // facing -X plaza
+    { x: 11.35, y: extY, z: 16.75, yaw: -Math.PI * 0.5 },
     { x: 11.35, y: extY, z: 21.3, yaw: -Math.PI * 0.5 },
-    { x: -7.15, y: extY, z: 33.5, yaw: Math.PI * 0.5 },    // facing +X avenue
-    { x: 7.15, y: extY, z: 33.5, yaw: -Math.PI * 0.5 },    // facing -X avenue
+    { x: -7.15, y: extY, z: 33.5, yaw: Math.PI * 0.5 },
+    { x: 7.15, y: extY, z: 33.5, yaw: -Math.PI * 0.5 },
   ];
 
-  // --- Find real active classrooms for live lessons during 'dars' ---
   const room1 =
     data.rooms.find((r) => r.id === 101) ??
     data.rooms.find((r) => r.f === 1 && r.kind === 'class');
@@ -439,21 +558,22 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
 
   const actors: NpcActor[] = [];
 
-  const createNpc = (
-    idx: number,
-    role: 'student' | 'teacher',
-    routines: NpcRoutineMap,
-  ) => {
-    const isFemale = role === 'student' ? idx % 2 === 1 : idx % 2 === 0;
+  const createNpc = (idx: number, role: NpcRole, routines: NpcRoutineMap) => {
+    const isFemale = role === 'student' ? idx % 2 === 1 : role === 'teacher' ? idx % 2 === 0 : false;
     const skinMat = skinMats[idx % skinMats.length];
     const hairMat = hairMats[idx % hairMats.length];
     const jacketMat =
-      role === 'teacher'
-        ? teacherJacketMats[idx % teacherJacketMats.length]
-        : idx % 3 === 0
-          ? vestNavyMat
-          : shirtWhiteMat;
-    const sleeveMat = role === 'teacher' ? jacketMat : shirtWhiteMat;
+      role === 'guard'
+        ? guardUniformMat
+        : role === 'janitor'
+          ? janitorVestMat
+          : role === 'teacher'
+            ? teacherJacketMats[idx % teacherJacketMats.length]
+            : idx % 3 === 0
+              ? vestNavyMat
+              : shirtWhiteMat;
+    const sleeveMat =
+      role === 'teacher' || role === 'guard' ? jacketMat : shirtWhiteMat;
 
     const root = new THREE.Group();
     const shadow = new THREE.Mesh(shadowGeo, shadowMat);
@@ -463,23 +583,17 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
     const bodyGroup = new THREE.Group();
     root.add(bodyGroup);
 
-    // Legs (Hip y=0.84 -> Thigh 0.40 -> Knee -> Calf 0.36 -> Shoe bottom -0.08 => exact y=0.00!)
     const makeLeg = (side: -1 | 1): { hip: THREE.Group; knee: THREE.Group } => {
       const hip = new THREE.Group();
       hip.position.set(side * 0.095, 0.84, 0);
-      const thigh = new THREE.Mesh(thighGeo, pantsMat);
-      hip.add(thigh);
+      hip.add(new THREE.Mesh(thighGeo, pantsMat));
 
       const knee = new THREE.Group();
       knee.position.set(0, -0.40, 0);
-      const kneeCap = new THREE.Mesh(kneeCapGeo, pantsMat);
-      const calf = new THREE.Mesh(calfGeo, pantsMat);
       const shoeGroup = new THREE.Group();
       shoeGroup.position.set(0, -0.36, 0);
-      const shoe = new THREE.Mesh(shoeGeo, shoeMat);
-      const sole = new THREE.Mesh(shoeSoleGeo, shoeSoleMat);
-      shoeGroup.add(shoe, sole);
-      knee.add(kneeCap, calf, shoeGroup);
+      shoeGroup.add(new THREE.Mesh(shoeGeo, shoeMat), new THREE.Mesh(shoeSoleGeo, shoeSoleMat));
+      knee.add(new THREE.Mesh(kneeCapGeo, pantsMat), new THREE.Mesh(calfGeo, pantsMat), shoeGroup);
       hip.add(knee);
       return { hip, knee };
     };
@@ -510,9 +624,18 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
     collar.scale.set(1, 1, 0.8);
     bodyGroup.add(collar);
 
-    const tie = new THREE.Mesh(tieGeo, role === 'teacher' ? vestNavyMat : tieMat);
-    tie.position.set(0, 1.19, 0.125);
-    bodyGroup.add(tie);
+    if (role !== 'janitor') {
+      const tie = new THREE.Mesh(tieGeo, role === 'teacher' ? vestNavyMat : role === 'guard' ? guardUniformMat : tieMat);
+      tie.position.set(0, 1.19, 0.125);
+      bodyGroup.add(tie);
+    }
+
+    if (role === 'guard') {
+      const badge = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.055, 0.018), guardBadgeMat);
+      badge.position.set(-0.08, 1.24, 0.13);
+      bodyGroup.add(badge);
+      allGeos.push(badge.geometry);
+    }
 
     if (role === 'student') {
       const bagMat = bagMats[idx % bagMats.length];
@@ -529,16 +652,13 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
       bodyGroup.add(bag, pocket, strapL, strapR);
     }
 
+    let broomPivot: THREE.Group | null = null;
     const makeArm = (side: -1 | 1): { shoulder: THREE.Group; elbow: THREE.Group } => {
       const shoulder = new THREE.Group();
       shoulder.position.set(side * 0.215, 1.30, 0);
-      const cap = new THREE.Mesh(shoulderGeo, jacketMat);
-      const upper = new THREE.Mesh(upperArmGeo, sleeveMat);
       const elbow = new THREE.Group();
       elbow.position.set(0, -0.26, 0);
-      const forearm = new THREE.Mesh(forearmGeo, sleeveMat);
-      const hand = new THREE.Mesh(handGeo, skinMat);
-      elbow.add(forearm, hand);
+      elbow.add(new THREE.Mesh(forearmGeo, sleeveMat), new THREE.Mesh(handGeo, skinMat));
 
       if (role === 'teacher' && side === 1) {
         const folder = new THREE.Mesh(folderGeo, folderMat);
@@ -547,7 +667,7 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
         elbow.add(folder);
       }
 
-      shoulder.add(cap, upper, elbow);
+      shoulder.add(new THREE.Mesh(shoulderGeo, jacketMat), new THREE.Mesh(upperArmGeo, sleeveMat), elbow);
       return { shoulder, elbow };
     };
 
@@ -555,34 +675,54 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
     const rightArm = makeArm(1);
     bodyGroup.add(leftArm.shoulder, rightArm.shoulder);
 
+    if (role === 'janitor') {
+      broomPivot = new THREE.Group();
+      broomPivot.position.set(0.06, 1.05, 0.28);
+      broomPivot.rotation.set(0.28, 0, 0.08);
+      const handle = new THREE.Mesh(broomHandleGeo, woodMat);
+      const bHead = new THREE.Mesh(broomHeadGeo, woodMat);
+      const bristle = new THREE.Mesh(broomBristleGeo, bristleMat);
+      broomPivot.add(handle, bHead, bristle);
+      bodyGroup.add(broomPivot);
+    }
+
     const neck = new THREE.Mesh(neckGeo, skinMat);
     neck.position.set(0, 1.39, 0);
     bodyGroup.add(neck);
 
     const headGroup = new THREE.Group();
     headGroup.position.set(0, 1.52, 0);
-
+    const defaultHeadGroup = new THREE.Group();
     const head = new THREE.Mesh(headGeo, skinMat);
     head.scale.set(0.95, 1.06, 0.98);
-    headGroup.add(head);
+    defaultHeadGroup.add(head);
 
-    const hairCap = new THREE.Mesh(hairCapGeo, hairMat);
-    hairCap.position.set(0, 0.015, -0.012);
-    hairCap.scale.set(0.96, 1.04, 1.02);
-    headGroup.add(hairCap);
-
-    if (isFemale) {
-      const hairBack = new THREE.Mesh(hairBackGeo, hairMat);
-      hairBack.position.set(0, -0.02, -0.095);
-      headGroup.add(hairBack);
-      if (idx % 4 === 1) {
-        const pony = new THREE.Mesh(ponytailGeo, hairMat);
-        pony.position.set(0, -0.05, -0.165);
-        pony.rotation.x = 0.25;
-        headGroup.add(pony);
+    if (role === 'guard') {
+      const crown = new THREE.Mesh(capCrownGeo, guardUniformMat);
+      crown.position.set(0, 0.085, 0);
+      const visor = new THREE.Mesh(capVisorGeo, shoeMat);
+      visor.position.set(0, 0.048, 0.11);
+      visor.rotation.x = 0.08;
+      defaultHeadGroup.add(crown, visor);
+    } else {
+      const hairCap = new THREE.Mesh(hairCapGeo, hairMat);
+      hairCap.position.set(0, 0.015, -0.012);
+      hairCap.scale.set(0.96, 1.04, 1.02);
+      defaultHeadGroup.add(hairCap);
+      if (isFemale) {
+        const hairBack = new THREE.Mesh(hairBackGeo, hairMat);
+        hairBack.position.set(0, -0.02, -0.095);
+        defaultHeadGroup.add(hairBack);
+        if (idx % 4 === 1) {
+          const pony = new THREE.Mesh(ponytailGeo, hairMat);
+          pony.position.set(0, -0.05, -0.165);
+          pony.rotation.x = 0.25;
+          defaultHeadGroup.add(pony);
+        }
       }
     }
 
+    const defaultFaceFeaturesGroup = new THREE.Group();
     const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
     leftEye.position.set(-0.042, 0.012, 0.116);
     const rightEye = new THREE.Mesh(eyeGeo, eyeMat);
@@ -593,15 +733,33 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
     rightBrow.position.set(0.042, 0.044, 0.114);
     const nose = new THREE.Mesh(noseGeo, skinMat);
     nose.position.set(0, -0.012, 0.125);
-    headGroup.add(leftEye, rightEye, leftBrow, rightBrow, nose);
-
+    defaultFaceFeaturesGroup.add(leftEye, rightEye, leftBrow, rightBrow, nose);
+    defaultHeadGroup.add(defaultFaceFeaturesGroup);
+    headGroup.add(defaultHeadGroup);
     bodyGroup.add(headGroup);
 
-    const scale = role === 'teacher' ? 1.06 : 0.94 + (idx % 3) * 0.032;
+    // Floating greeting badge sprite (hidden until player approaches once per game day)
+    const spriteMat = new THREE.SpriteMaterial({
+      map: role === 'guard' ? guardGreetTex : greetTex,
+      transparent: true,
+      opacity: 0,
+      depthTest: true,
+      depthWrite: false,
+    });
+    extraMats.push(spriteMat);
+    const greetSprite = new THREE.Sprite(spriteMat);
+    greetSprite.scale.set(0.95, 0.23, 1);
+    greetSprite.position.set(0, 1.96, 0);
+    greetSprite.visible = false;
+    root.add(greetSprite);
+
+    const scale =
+      role === 'guard' ? 1.09 : role === 'teacher' ? 1.06 : role === 'janitor' ? 1.04 : 0.94 + (idx % 3) * 0.032;
     root.scale.setScalar(scale);
     group.add(root);
 
     actors.push({
+      id: idx,
       root,
       bodyGroup,
       shadow,
@@ -614,6 +772,14 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
       leftElbowPivot: leftArm.elbow,
       rightElbowPivot: rightArm.elbow,
       headGroup,
+      defaultHeadGroup,
+      defaultFaceFeaturesGroup,
+      customHeadRoot: null,
+      customFaceMesh: null,
+      customHeadLoaded: false,
+      customFaceLoaded: false,
+      broomPivot,
+      greetSprite,
       role,
       scale,
       radius: NPC_RADIUS * scale,
@@ -627,18 +793,24 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
       pauseTimer: 0,
       idlePhase: idx * 0.87,
       stuckTimer: 0,
+      greetTimer: 0,
+      waveTimer: 0,
+      lastGreetDay: -1,
+      recoilTimer: 0,
+      recoilDirX: 0,
+      recoilDirZ: 0,
       yaw: 0,
       baseY: 0,
+      distFrameSkip: 0,
     });
   };
 
-  // --- PURPOSEFUL SCHEDULE-DRIVEN ROSTER (14 NPCs) ---
-  // Helper: fallback seat if a room wasn't found
   const fallbackDesk = (x: number, y: number, z: number): NpcActivity => ({
     kind: 'sitDesk', x, y, z, yaw: -Math.PI * 0.5, seatH: 0.44,
   });
 
-  // 1) CLASS 1A TEACHER (Room 101): Teaches at board during 'dars', chats/walks atrium otherwise
+  // --- PURPOSEFUL SCHEDULE-DRIVEN ROSTER (16 NPCs) ---
+  // 0) CLASS 1A TEACHER (Room 101)
   createNpc(0, 'teacher', {
     dars: { kind: 'teach', ...teacher1Spot },
     tanaffus: { kind: 'walk', graph: floor1Graph, startNodeId: 'f1_w9', speed: 0.92 },
@@ -646,7 +818,7 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
     'maktabdan keyin': { kind: 'walk', graph: floor1Graph, startNodeId: 'f1_atr_n', speed: 0.88 },
   });
 
-  // 2) CLASS 2A TEACHER (Room 201): Teaches at board during 'dars', patrols 2F corridor on breaks
+  // 1) CLASS 2A TEACHER (Room 201)
   createNpc(1, 'teacher', {
     dars: { kind: 'teach', ...teacher2Spot },
     tanaffus: { kind: 'walk', graph: floor2Graph, startNodeId: 'f2_w8', speed: 0.94 },
@@ -654,7 +826,7 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
     'maktabdan keyin': { kind: 'chat', x: 0.6, y: f2, z: 0.1, yaw: Math.PI * 0.2 },
   });
 
-  // 3) 1F HALL MONITOR TEACHER: Calmly oversees 1F corridor & atrium
+  // 2) 1F HALL MONITOR TEACHER
   createNpc(2, 'teacher', {
     dars: { kind: 'walk', graph: floor1Graph, startNodeId: 'f1_atr_n', speed: 0.72 },
     tanaffus: { kind: 'walk', graph: floor1Graph, startNodeId: 'f1_e9', speed: 0.96 },
@@ -662,7 +834,7 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
     'maktabdan keyin': { kind: 'walk', graph: exteriorGraph, startNodeId: 'c_n', speed: 0.92 },
   });
 
-  // 4) 2F LIBRARIAN / CURATOR TEACHER: Outside Library & Robotics in 2F Left Spine
+  // 3) 2F LIBRARIAN / CURATOR TEACHER
   createNpc(3, 'teacher', {
     dars: { kind: 'walk', graph: leftSpine2FGraph, startNodeId: 'ls_2', speed: 0.66 },
     tanaffus: { kind: 'walk', graph: leftSpine2FGraph, startNodeId: 'ls_1', speed: 0.84 },
@@ -670,7 +842,7 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
     'maktabdan keyin': { kind: 'walk', graph: leftSpine2FGraph, startNodeId: 'ls_2', speed: 0.7 },
   });
 
-  // 5–9) CLASS 1A STUDENTS (5 students sitting in real Room 101 chairs during 'dars'!)
+  // 4–8) CLASS 1A STUDENTS (5 real seats in Room 101 during 'dars')
   const s1BreakActivities: NpcActivity[] = [
     { kind: 'sitBench', ...courtyardBenchSeats[0], seatH: 0.44 },
     { kind: 'sitBench', ...courtyardBenchSeats[1], seatH: 0.44 },
@@ -702,7 +874,7 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
     });
   }
 
-  // 10–14) CLASS 2A STUDENTS (5 students sitting in real Room 201 chairs during 'dars'!)
+  // 9–13) CLASS 2A STUDENTS (5 real seats in Room 201 during 'dars')
   const s2BreakActivities: NpcActivity[] = [
     { kind: 'sitBench', ...courtyardBenchSeats[5], seatH: 0.44 },
     { kind: 'walk', graph: floor2Graph, startNodeId: 'f2_w16', speed: 1.18 },
@@ -734,6 +906,22 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
     });
   }
 
+  // 14) GATE SECURITY GUARD (Qorovul — always stationed cleanly beside the main gate!)
+  createNpc(14, 'guard', {
+    dars: { kind: 'guard', x: 3.4, y: extY, z: 47.4, yaw: -Math.PI * 0.85 },
+    tanaffus: { kind: 'guard', x: 3.4, y: extY, z: 47.4, yaw: -Math.PI * 0.85 },
+    ertalab: { kind: 'guard', x: 3.4, y: extY, z: 47.4, yaw: -Math.PI * 0.85 },
+    'maktabdan keyin': { kind: 'guard', x: 3.4, y: extY, z: 47.4, yaw: -Math.PI * 0.85 },
+  });
+
+  // 15) SCHOOL JANITOR (Farrosh — slowly sweeps the 1F main corridor with broom!)
+  createNpc(15, 'janitor', {
+    dars: { kind: 'sweep', graph: janitorCorridorGraph, startNodeId: 'jc_m1', speed: 0.58 },
+    tanaffus: { kind: 'sweep', graph: janitorCorridorGraph, startNodeId: 'jc_e', speed: 0.52 },
+    ertalab: { kind: 'sweep', graph: janitorCorridorGraph, startNodeId: 'jc_w', speed: 0.58 },
+    'maktabdan keyin': { kind: 'sweep', graph: janitorCorridorGraph, startNodeId: 'jc_m2', speed: 0.62 },
+  });
+
   const chooseNextNode = (a: NpcActor, graph: Record<string, GraphNode>): string => {
     const cur = graph[a.currentNodeId];
     if (!cur || cur.neighbors.length === 0) return a.currentNodeId;
@@ -753,10 +941,11 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
     a.active = act;
     a.stuckTimer = 0;
     a.pauseTimer = 0;
+    a.recoilTimer = 0;
     a.headGroup.rotation.set(0, 0, 0);
     a.bodyGroup.rotation.set(0, 0, 0);
 
-    if (act.kind === 'walk') {
+    if (act.kind === 'walk' || act.kind === 'sweep') {
       const start = act.graph[act.startNodeId];
       a.baseY = start.y;
       a.root.position.set(start.x, start.y, start.z);
@@ -773,11 +962,9 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
       a.root.position.set(act.x, act.y, act.z);
       a.yaw = act.yaw;
       a.root.rotation.y = act.yaw;
-      // Scale-aware seat drop so hips sit snugly on chair/bench top (0.44m)
-      const drop = (act.seatH / a.scale) - 0.84 + 0.04;
+      const drop = act.seatH / a.scale - 0.84 + 0.04;
       a.bodyGroup.position.set(0, drop, 0);
       a.shadow.visible = true;
-      // Bent thighs forward (~-83°), shins straight down (+83°)
       a.leftLegPivot.rotation.x = -Math.PI * 0.46;
       a.rightLegPivot.rotation.x = -Math.PI * 0.46;
       a.leftKneePivot.rotation.x = Math.PI * 0.46;
@@ -793,7 +980,7 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
         a.leftElbowPivot.rotation.x = -0.95;
         a.rightElbowPivot.rotation.x = -0.95;
       }
-    } else if (act.kind === 'teach' || act.kind === 'chat') {
+    } else {
       a.baseY = act.y;
       a.root.position.set(act.x, act.y, act.z);
       a.bodyGroup.position.set(0, 0, 0);
@@ -821,10 +1008,196 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
   };
 
   let explicitVisible = true;
+  let disposed = false;
+  let frameCounter = 0;
+  let runWarnCooldown = 0;
+  let skipWarnCooldown = 0;
+  let lastLateWarnKey = '';
+
+  const customFaceGeos: THREE.BufferGeometry[] = [];
+  const customFaceMats: THREE.Material[] = [];
+  const customFaceTextures: THREE.Texture[] = [];
+
+  const disposeObject3D = (root: THREE.Object3D): void => {
+    root.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        obj.geometry?.dispose();
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        mats.forEach((m) => {
+          if (!m) return;
+          if ('map' in m && m.map instanceof THREE.Texture) m.map.dispose();
+          m.dispose();
+        });
+      }
+    });
+  };
+
+  // Stage 8: Load optional consenting classmate faces (public/faces/<id>/head.glb or face.webp)
+  const applyClassmateFaces = async (): Promise<void> => {
+    const entries = getActiveClassmateFaces();
+    if (entries.length === 0) return;
+
+    const class1Slots = [4, 5, 6, 7, 8];
+    const class2Slots = [9, 10, 11, 12, 13];
+    const usedIds = new Set<number>();
+
+    const pickUniqueActor = (role: 'classmate' | 'student'): NpcActor | null => {
+      const pool = role === 'classmate' ? class1Slots : class2Slots;
+      for (let i = 0; i < pool.length; i++) {
+        const idx = pool[i];
+        if (!usedIds.has(idx) && actors[idx]) {
+          usedIds.add(idx);
+          return actors[idx];
+        }
+      }
+      return null;
+    };
+
+    const probeAsset = async (url: string, expectedPrefix: string | null): Promise<boolean> => {
+      try {
+        const res = await fetch(url, { method: 'HEAD' });
+        if (!res.ok) return false;
+        const ct = (res.headers.get('content-type') ?? '').toLowerCase();
+        if (ct.includes('text/html')) return false;
+        if (expectedPrefix && ct && !ct.startsWith(expectedPrefix)) return false;
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    const buildCurvedFacePatch = (): THREE.BufferGeometry => {
+      const geo = new THREE.PlaneGeometry(0.175, 0.195, 10, 10);
+      const pos = geo.attributes.position as THREE.BufferAttribute;
+      const rx = 0.128 * 0.95 + 0.005;
+      const ry = 0.128 * 1.06 + 0.005;
+      const rz = 0.128 * 0.98 + 0.005;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const y = pos.getY(i);
+        const nx = Math.min(0.92, Math.abs(x) / rx);
+        const ny = Math.min(0.92, Math.abs(y) / ry);
+        const radSq = Math.min(0.96, nx * nx + ny * ny);
+        const z = rz * Math.sqrt(Math.max(0.04, 1 - radSq));
+        pos.setZ(i, z);
+      }
+      geo.computeVertexNormals();
+      return geo;
+    };
+
+    for (let i = 0; i < entries.length; i++) {
+      if (disposed) return;
+      const entry = entries[i];
+      const actor = pickUniqueActor(entry.role);
+      if (!actor) continue;
+      const basePath = `/faces/${encodeURIComponent(entry.id)}`;
+
+      // 1) Try 3D head.glb first
+      if (entry.headGlb !== false) {
+        const headUrl = `${basePath}/head.glb`;
+        const exists = await probeAsset(headUrl, null);
+        if (disposed) return;
+        if (exists) {
+          try {
+            const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+            const loader = new GLTFLoader();
+            const gltf = await loader.loadAsync(headUrl);
+            if (disposed) {
+              disposeObject3D(gltf.scene);
+              return;
+            }
+            const wrapper = new THREE.Group();
+            const box = new THREE.Box3().setFromObject(gltf.scene);
+            const size = new THREE.Vector3();
+            const center = new THREE.Vector3();
+            box.getSize(size);
+            box.getCenter(center);
+            const maxDim = Math.max(0.001, size.y);
+            const normScale = 0.265 / maxDim;
+            gltf.scene.scale.setScalar(normScale);
+            gltf.scene.position.set(-center.x * normScale, -center.y * normScale + 0.008, -center.z * normScale);
+            gltf.scene.traverse((obj) => {
+              if (obj instanceof THREE.Mesh) {
+                obj.castShadow = false;
+                obj.receiveShadow = false;
+                if (obj.geometry) customFaceGeos.push(obj.geometry);
+                const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+                mats.forEach((m) => {
+                  if (!m) return;
+                  customFaceMats.push(m);
+                  if ('map' in m && m.map instanceof THREE.Texture) {
+                    customFaceTextures.push(m.map);
+                  }
+                });
+              }
+            });
+            wrapper.add(gltf.scene);
+            actor.headGroup.add(wrapper);
+            actor.customHeadRoot = wrapper;
+            actor.customHeadLoaded = true;
+            actor.defaultHeadGroup.visible = false;
+            continue;
+          } catch {
+            // Gracefully fall back to face.webp or default procedural head
+          }
+        }
+      }
+
+      // 2) Fallback: front-facing face.webp texture patch
+      if (entry.faceTexture !== false) {
+        const texUrl = `${basePath}/face.webp`;
+        const exists = await probeAsset(texUrl, 'image/');
+        if (disposed) return;
+        if (exists) {
+          try {
+            const loader = new THREE.TextureLoader();
+            const tex = await loader.loadAsync(texUrl);
+            if (disposed) {
+              tex.dispose();
+              return;
+            }
+            tex.colorSpace = THREE.SRGBColorSpace;
+            tex.anisotropy = 2;
+            const patchGeo = buildCurvedFacePatch();
+            const patchMat = new THREE.MeshStandardMaterial({
+              map: tex,
+              roughness: 0.78,
+              metalness: 0.0,
+              transparent: true,
+              alphaTest: 0.08,
+            });
+            const patch = new THREE.Mesh(patchGeo, patchMat);
+            patch.position.set(0, -0.004, 0);
+            actor.headGroup.add(patch);
+            actor.customFaceMesh = patch;
+            actor.customFaceLoaded = true;
+            actor.defaultFaceFeaturesGroup.visible = false;
+            customFaceGeos.push(patchGeo);
+            customFaceMats.push(patchMat);
+            customFaceTextures.push(tex);
+          } catch {
+            // Leave default random procedural face untouched
+          }
+        }
+      }
+    }
+  };
+  void applyClassmateFaces();
 
   const setVisible = (visible: boolean): void => {
     explicitVisible = visible;
     group.visible = visible;
+  };
+
+  const getAnchor = (key: 'guard' | 'teacher1' | 'teacher2'): { x: number; y: number; z: number } | null => {
+    const idx = key === 'guard' ? 14 : key === 'teacher1' ? 0 : 1;
+    const actor = actors[idx];
+    if (!actor) return null;
+    return {
+      x: actor.root.position.x,
+      y: actor.root.position.y,
+      z: actor.root.position.z,
+    };
   };
 
   const update = (
@@ -832,6 +1205,7 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
     phase: SchedulePhase,
     suspended: boolean,
     enabled = explicitVisible,
+    player?: NpcPlayerContext,
   ): void => {
     explicitVisible = enabled;
     const isNight = phase === 'tun';
@@ -839,8 +1213,59 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
     group.visible = shouldShow;
     if (!shouldShow || suspended || dt <= 0) return;
 
+    frameCounter++;
     const activePhase = phase as Exclude<SchedulePhase, 'tun'>;
     const clampedDt = Math.min(dt, 0.05);
+    const isLow = player?.quality === 'low';
+    if (runWarnCooldown > 0) runWarnCooldown -= clampedDt;
+    if (skipWarnCooldown > 0) skipWarnCooldown -= clampedDt;
+
+    // --- Stage 7: Teacher reactions (corridor running, skipping class, late classroom arrival) ---
+    if (player?.onReaction && sameFloorAnyTeacher(player, actors)) {
+      const inMainCorridor = Math.abs(player.z) < 2.2 && Math.abs(player.x) < 30 && player.y > 0.5;
+      if (inMainCorridor) {
+        const nearTeacher = actors.find(
+          (act) =>
+            act.role === 'teacher' &&
+            Math.abs(player.y - (act.baseY + 1.6)) < 1.9 &&
+            Math.hypot(player.x - act.root.position.x, player.z - act.root.position.z) < 6.8,
+        );
+        if (nearTeacher) {
+          if (player.speed > 3.2 && runWarnCooldown <= 0) {
+            runWarnCooldown = 12;
+            player.onReaction('runWarning', 'O‘qituvchi');
+          } else if (activePhase === 'dars' && skipWarnCooldown <= 0 && nearTeacher.id === 2) {
+            skipWarnCooldown = 18;
+            player.onReaction('skipClass', 'Navbatchi o‘qituvchi');
+          }
+        }
+      }
+
+      // Late entry warning when player enters active Room 101 or 201 > 3 game minutes into class
+      if (activePhase === 'dars' && typeof player.lessonMinutesElapsed === 'number' && player.lessonMinutesElapsed >= 3) {
+        const activeRooms = [
+          { room: room1, key: 'r1', speaker: 'O‘qituvchi (101)' },
+          { room: room2, key: 'r2', speaker: 'O‘qituvchi (201)' },
+        ];
+        for (const item of activeRooms) {
+          if (!item.room) continue;
+          const ry = floorY(item.room.f);
+          const inside =
+            Math.abs(player.y - (ry + 1.6)) < 1.8 &&
+            player.x > item.room.x0 + 0.3 &&
+            player.x < item.room.x1 - 0.3 &&
+            player.z > item.room.z0 + 0.3 &&
+            player.z < item.room.z1 - 0.3;
+          if (inside) {
+            const lessonBucket = `${player.dayIndex}-${item.key}-${Math.floor((player.lessonMinutesElapsed ?? 0) / 45)}`;
+            if (lastLateWarnKey !== lessonBucket) {
+              lastLateWarnKey = lessonBucket;
+              player.onReaction('lateEntry', item.speaker);
+            }
+          }
+        }
+      }
+    }
 
     for (let i = 0; i < actors.length; i++) {
       const a = actors[i];
@@ -848,11 +1273,138 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
         applyActivity(a, activePhase);
       }
 
+      // --- Distance-based LOD visibility & animation throttling ---
+      let distToPlayer = 999;
+      let horizDist = 999;
+      let sameFloor = false;
+      if (player) {
+        const pdx = player.x - a.root.position.x;
+        const pdz = player.z - a.root.position.z;
+        horizDist = Math.hypot(pdx, pdz);
+        distToPlayer = Math.hypot(pdx, player.y - (a.root.position.y + 1.0), pdz);
+        sameFloor = Math.abs(player.y - (a.baseY + 1.6)) < 1.9;
+      }
+
+      if (isLow && distToPlayer > 36) {
+        a.root.visible = false;
+        continue;
+      }
+      a.root.visible = true;
+
+      // Stage 8: Distance LOD swap for custom classmate heads/faces
+      if (a.customHeadLoaded && a.customHeadRoot) {
+        const lodDist = isLow
+          ? FACE_ASSET_BUDGET.lodSwapDistanceLow
+          : FACE_ASSET_BUDGET.lodSwapDistanceHigh;
+        const useCustom = distToPlayer <= lodDist;
+        a.customHeadRoot.visible = useCustom;
+        a.defaultHeadGroup.visible = !useCustom;
+      } else if (a.customFaceLoaded && a.customFaceMesh) {
+        const lodDist = isLow
+          ? FACE_ASSET_BUDGET.lodSwapDistanceLow
+          : FACE_ASSET_BUDGET.lodSwapDistanceHigh;
+        const useCustom = distToPlayer <= lodDist;
+        a.customFaceMesh.visible = useCustom;
+        a.defaultFaceFeaturesGroup.visible = !useCustom;
+      }
+
+      // Throttle far animations cleanly (zero wasted CPU across distant rooms!)
+      if (distToPlayer > 38) {
+        continue;
+      } else if (distToPlayer > 18) {
+        a.distFrameSkip++;
+        if ((a.distFrameSkip + a.id) % 3 !== 0) continue;
+      }
+
       a.idlePhase += clampedDt * 1.45;
       const act = a.active;
 
+      // --- Greeting sprite fade timer ---
+      if (a.greetTimer > 0) {
+        a.greetTimer -= clampedDt;
+        const mat = a.greetSprite.material as THREE.SpriteMaterial;
+        if (a.greetTimer <= 0) {
+          a.greetSprite.visible = false;
+          mat.opacity = 0;
+        } else {
+          a.greetSprite.visible = true;
+          const fadeIn = Math.min(1, (2.4 - a.greetTimer) / 0.25);
+          const fadeOut = Math.min(1, a.greetTimer / 0.45);
+          mat.opacity = Math.min(fadeIn, fadeOut);
+          a.greetSprite.position.y = 1.95 + (1 - fadeIn) * 0.08;
+        }
+      }
+
+      if (a.waveTimer > 0) {
+        a.waveTimer -= clampedDt;
+      }
+
+      // --- Once-per-day greeting trigger when player enters 3.2m on the same floor ---
+      if (
+        player &&
+        sameFloor &&
+        horizDist < 3.2 &&
+        horizDist > 0.7 &&
+        act.kind !== 'sitDesk' &&
+        act.kind !== 'teach' &&
+        a.lastGreetDay !== player.dayIndex
+      ) {
+        a.lastGreetDay = player.dayIndex;
+        a.greetTimer = 2.4;
+        if (act.kind !== 'sweep') {
+          a.waveTimer = 1.4;
+        }
+      }
+
+      // --- Sprint bump recoil when player runs straight into an NPC ---
+      if (
+        player &&
+        sameFloor &&
+        player.speed > 3.2 &&
+        horizDist < 0.74 &&
+        act.kind !== 'sitDesk' &&
+        act.kind !== 'sitBench' &&
+        a.recoilTimer <= 0
+      ) {
+        const inv = horizDist > 0.001 ? 1 / horizDist : 1;
+        a.recoilDirX = (a.root.position.x - player.x) * inv;
+        a.recoilDirZ = (a.root.position.z - player.z) * inv;
+        a.recoilTimer = 0.55;
+      }
+
+      if (a.recoilTimer > 0) {
+        a.recoilTimer -= clampedDt;
+        const p = Math.sin(clamp(a.recoilTimer / 0.55, 0, 1) * Math.PI);
+        a.bodyGroup.rotation.x = -p * 0.22;
+        if (a.recoilTimer <= 0) {
+          a.bodyGroup.rotation.x = 0;
+        }
+      }
+
+      // Helper: natural head turn toward player within 4m (clamped ±55° so neck never twists!)
+      const applyHeadLook = (fallbackYaw: number, fallbackPitch: number) => {
+        if (player && sameFloor && horizDist < 4.0 && horizDist > 0.2) {
+          const toPlayerYaw = Math.atan2(player.x - a.root.position.x, player.z - a.root.position.z);
+          const rel = clamp(angleDiff(a.root.rotation.y, toPlayerYaw), -0.95, 0.95);
+          a.headGroup.rotation.y = lerpAngle(a.headGroup.rotation.y, rel, clampedDt * 6.5);
+          a.headGroup.rotation.x = THREE.MathUtils.lerp(a.headGroup.rotation.x, -0.04, clampedDt * 5);
+        } else {
+          a.headGroup.rotation.y = lerpAngle(a.headGroup.rotation.y, fallbackYaw, clampedDt * 4.5);
+          a.headGroup.rotation.x = THREE.MathUtils.lerp(a.headGroup.rotation.x, fallbackPitch, clampedDt * 4);
+        }
+      };
+
+      // Friendly right-hand wave helper (when idle/walking/guarding)
+      const applyWaveIfActive = (): boolean => {
+        if (a.waveTimer <= 0) return false;
+        const w = Math.sin(a.idlePhase * 7.5);
+        a.rightArmPivot.rotation.x = -1.95;
+        a.rightArmPivot.rotation.z = -0.35 + w * 0.22;
+        a.rightElbowPivot.rotation.x = -0.45 + w * 0.12;
+        return true;
+      };
+
       if (act.kind === 'sitDesk') {
-        // Subtle attentive classroom animations: looking at teacher / writing notes
         a.headGroup.rotation.y = Math.sin(a.idlePhase * 0.65) * 0.16;
         a.headGroup.rotation.x = 0.08 + Math.sin(a.idlePhase * 0.9) * 0.07;
         a.rightElbowPivot.rotation.x = -0.82 + Math.sin(a.idlePhase * 2.2) * 0.08;
@@ -860,47 +1412,79 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
       }
 
       if (act.kind === 'sitBench') {
-        // Relaxed bench posture looking around courtyard
-        a.headGroup.rotation.y = Math.sin(a.idlePhase * 0.55) * 0.3;
-        a.headGroup.rotation.x = Math.sin(a.idlePhase * 0.4) * 0.04;
+        applyHeadLook(Math.sin(a.idlePhase * 0.55) * 0.3, Math.sin(a.idlePhase * 0.4) * 0.04);
+        if (!applyWaveIfActive()) {
+          a.rightArmPivot.rotation.x = -0.22;
+          a.rightArmPivot.rotation.z = 0;
+          a.rightElbowPivot.rotation.x = -0.95;
+        }
         continue;
       }
 
       if (act.kind === 'teach') {
-        // Expressive teacher explaining the lesson in front of the smartboard
         const wave = Math.sin(a.idlePhase * 1.25);
         a.headGroup.rotation.y = wave * 0.35;
         a.headGroup.rotation.x = -0.02 + Math.sin(a.idlePhase * 0.7) * 0.05;
-        // Left arm gestures toward the board and students
         a.leftArmPivot.rotation.x = -0.45 - Math.max(0, wave) * 0.55;
         a.leftArmPivot.rotation.z = -0.15 - Math.max(0, -wave) * 0.18;
         a.leftElbowPivot.rotation.x = -0.55 - Math.sin(a.idlePhase * 1.6) * 0.22;
-        // Right arm holds the lesson folder naturally
         a.rightArmPivot.rotation.x = -0.18;
         a.rightElbowPivot.rotation.x = -0.48;
         a.root.rotation.y = a.yaw + Math.sin(a.idlePhase * 0.45) * 0.28;
         continue;
       }
 
-      if (act.kind === 'chat') {
-        // Friendly standing conversation with gentle nods & hand movement
-        a.headGroup.rotation.y = Math.sin(a.idlePhase * 0.9) * 0.2;
-        a.headGroup.rotation.x = Math.sin(a.idlePhase * 1.8) * 0.06;
-        const g = Math.sin(a.idlePhase * 1.1);
-        a.leftArmPivot.rotation.x = -0.18 - Math.max(0, g) * 0.28;
-        a.leftElbowPivot.rotation.x = -0.45 - Math.max(0, g) * 0.22;
-        a.rightArmPivot.rotation.x = -0.12 - Math.max(0, -g) * 0.22;
-        a.rightElbowPivot.rotation.x = -0.35;
+      if (act.kind === 'guard') {
+        applyHeadLook(Math.sin(a.idlePhase * 0.35) * 0.38, 0);
+        if (!applyWaveIfActive()) {
+          a.leftArmPivot.rotation.x = -0.08;
+          a.leftElbowPivot.rotation.x = -0.25;
+          a.rightArmPivot.rotation.x = -0.08;
+          a.rightArmPivot.rotation.z = 0;
+          a.rightElbowPivot.rotation.x = -0.25;
+        }
         continue;
       }
 
-      // --- Purposeful graph walking with real AABB collision & NPC separation ---
+      if (act.kind === 'chat') {
+        applyHeadLook(Math.sin(a.idlePhase * 0.9) * 0.2, Math.sin(a.idlePhase * 1.8) * 0.06);
+        const g = Math.sin(a.idlePhase * 1.1);
+        a.leftArmPivot.rotation.x = -0.18 - Math.max(0, g) * 0.28;
+        a.leftElbowPivot.rotation.x = -0.45 - Math.max(0, g) * 0.22;
+        if (!applyWaveIfActive()) {
+          a.rightArmPivot.rotation.x = -0.12 - Math.max(0, -g) * 0.22;
+          a.rightArmPivot.rotation.z = 0;
+          a.rightElbowPivot.rotation.x = -0.35;
+        }
+        continue;
+      }
+
+      // --- Purposeful graph walking & sweeping ---
+      const isSweeper = act.kind === 'sweep';
       const paceMult = activePhase === 'dars' ? 0.65 : activePhase === 'tanaffus' ? 1.12 : 0.95;
+
+      if (isSweeper && a.broomPivot) {
+        const sweep = Math.sin(a.idlePhase * 3.1);
+        a.broomPivot.rotation.z = sweep * 0.24;
+        a.broomPivot.rotation.x = 0.28 + Math.abs(sweep) * 0.05;
+        a.leftArmPivot.rotation.x = -0.62;
+        a.leftElbowPivot.rotation.x = -0.42 + sweep * 0.14;
+        a.rightArmPivot.rotation.x = -0.58;
+        a.rightElbowPivot.rotation.x = -0.52 - sweep * 0.14;
+      }
 
       if (a.pauseTimer > 0) {
         a.pauseTimer -= clampedDt;
-        resetWalkPose(a, Math.pow(0.08, clampedDt));
-        a.headGroup.rotation.y = Math.sin(a.idlePhase) * 0.22;
+        if (!isSweeper) {
+          resetWalkPose(a, Math.pow(0.08, clampedDt));
+          applyWaveIfActive();
+        } else {
+          a.leftLegPivot.rotation.x *= Math.pow(0.08, clampedDt);
+          a.rightLegPivot.rotation.x *= Math.pow(0.08, clampedDt);
+          a.leftKneePivot.rotation.x *= Math.pow(0.08, clampedDt);
+          a.rightKneePivot.rotation.x *= Math.pow(0.08, clampedDt);
+        }
+        applyHeadLook(Math.sin(a.idlePhase) * 0.22, 0);
         if (a.pauseTimer <= 0) {
           a.prevNodeId = a.currentNodeId;
           a.targetNodeId = chooseNextNode(a, act.graph);
@@ -922,7 +1506,7 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
       if (dist < 0.22) {
         a.currentNodeId = a.targetNodeId;
         if (Math.random() < (target.pauseWeight ?? 0.35)) {
-          a.pauseTimer = a.role === 'teacher' ? 2.0 + Math.random() * 1.8 : 1.0 + Math.random() * 1.5;
+          a.pauseTimer = a.role === 'teacher' ? 2.0 + Math.random() * 1.8 : isSweeper ? 2.6 : 1.0 + Math.random() * 1.5;
         } else {
           a.prevNodeId = a.currentNodeId;
           a.targetNodeId = chooseNextNode(a, act.graph);
@@ -933,6 +1517,18 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
 
       let dirX = dx / dist;
       let dirZ = dz / dist;
+
+      // Yield / step gently around the player if player stands right in the path
+      if (player && sameFloor && horizDist > 0.01 && horizDist < 1.5) {
+        const ox = a.root.position.x - player.x;
+        const oz = a.root.position.z - player.z;
+        const push = (1.5 - horizDist) / 1.5;
+        dirX += (ox / horizDist) * push * 0.95;
+        dirZ += (oz / horizDist) * push * 0.95;
+        const len = Math.hypot(dirX, dirZ) || 1;
+        dirX /= len;
+        dirZ /= len;
+      }
 
       // Separation steering from nearby walking NPCs on the same floor
       let sepX = 0;
@@ -959,7 +1555,7 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
         dirZ /= len;
       }
 
-      const step = Math.min(dist, act.speed * paceMult * clampedDt);
+      const step = Math.min(dist, act.speed * (isSweeper ? 1.0 : paceMult) * clampedDt);
       const curX = a.root.position.x;
       const curZ = a.root.position.z;
       const candX = curX + dirX * step;
@@ -987,7 +1583,7 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
           a.pauseTimer = 0.6;
           a.stuckTimer = 0;
         }
-        resetWalkPose(a, Math.pow(0.08, clampedDt));
+        if (!isSweeper) resetWalkPose(a, Math.pow(0.08, clampedDt));
         continue;
       }
 
@@ -996,33 +1592,57 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
       const desiredYaw = Math.atan2(dirX, dirZ);
       a.yaw = lerpAngle(a.yaw, desiredYaw, clampedDt * 8.5);
       a.root.rotation.y = a.yaw;
-      a.headGroup.rotation.y *= Math.pow(0.05, clampedDt);
+      applyHeadLook(0, 0);
 
-      const cadence = (4.5 + act.speed * 2.2) * paceMult;
+      const cadence = (4.5 + act.speed * 2.2) * (isSweeper ? 0.95 : paceMult);
       a.walkPhase += clampedDt * cadence;
       const s = Math.sin(a.walkPhase);
-      const legAmp = 0.46;
+      const legAmp = isSweeper ? 0.28 : 0.46;
 
       a.leftLegPivot.rotation.x = -s * legAmp;
       a.rightLegPivot.rotation.x = s * legAmp;
-      a.leftKneePivot.rotation.x = Math.max(0, Math.sin(a.walkPhase - 0.55)) * 0.52;
-      a.rightKneePivot.rotation.x = Math.max(0, Math.sin(a.walkPhase + Math.PI - 0.55)) * 0.52;
-      a.leftArmPivot.rotation.x = s * legAmp * 0.72;
-      a.rightArmPivot.rotation.x = -s * legAmp * 0.72;
-      a.leftElbowPivot.rotation.x = -0.18 - Math.max(0, s) * 0.25;
-      a.rightElbowPivot.rotation.x =
-        a.role === 'teacher' ? -0.45 : -0.18 - Math.max(0, -s) * 0.25;
+      a.leftKneePivot.rotation.x = Math.max(0, Math.sin(a.walkPhase - 0.55)) * (isSweeper ? 0.3 : 0.52);
+      a.rightKneePivot.rotation.x = Math.max(0, Math.sin(a.walkPhase + Math.PI - 0.55)) * (isSweeper ? 0.3 : 0.52);
+
+      if (!isSweeper) {
+        a.leftArmPivot.rotation.x = s * legAmp * 0.72;
+        a.leftElbowPivot.rotation.x = -0.18 - Math.max(0, s) * 0.25;
+        if (!applyWaveIfActive()) {
+          a.rightArmPivot.rotation.x = -s * legAmp * 0.72;
+          a.rightArmPivot.rotation.z = 0;
+          a.rightElbowPivot.rotation.x =
+            a.role === 'teacher' ? -0.45 : -0.18 - Math.max(0, -s) * 0.25;
+        }
+      }
 
       a.bodyGroup.position.y = Math.abs(Math.cos(a.walkPhase)) * 0.022;
       a.bodyGroup.rotation.z = s * 0.018;
     }
+
+    // Keep unused variable warning away if linter checks it
+    void frameCounter;
   };
 
   const dispose = (): void => {
+    disposed = true;
     allGeos.forEach((g) => g.dispose());
     allMats.forEach((m) => m.dispose());
+    extraMats.forEach((m) => m.dispose());
+    customFaceGeos.forEach((g) => g.dispose());
+    customFaceMats.forEach((m) => m.dispose());
+    customFaceTextures.forEach((t) => t.dispose());
     shadowTex.dispose();
+    greetTex.dispose();
+    guardGreetTex.dispose();
   };
 
-  return { group, setVisible, update, dispose };
+  return { group, setVisible, getAnchor, update, dispose };
+}
+
+function sameFloorAnyTeacher(player: NpcPlayerContext, actors: NpcActor[]): boolean {
+  for (let i = 0; i < actors.length; i++) {
+    const a = actors[i];
+    if (a.role === 'teacher' && Math.abs(player.y - (a.baseY + 1.6)) < 1.9) return true;
+  }
+  return false;
 }

@@ -47,7 +47,7 @@ export class PlayerNeeds {
 
   public update(
     deltaGameMinutes: number,
-    opts: { sprinting: boolean; isNightAwake: boolean; openAirExposure: number },
+    opts: { sprinting: boolean; isNightAwake: boolean; openAirExposure: number; energyDrainMult?: number },
   ): void {
     if (deltaGameMinutes <= 0) return;
     const hrs = deltaGameMinutes / 60;
@@ -56,7 +56,8 @@ export class PlayerNeeds {
 
     const energyMult =
       (opts.sprinting ? NEEDS_CONFIG.ENERGY_SPRINT_MULT : 1) *
-      (opts.isNightAwake ? NEEDS_CONFIG.ENERGY_NIGHT_AWAKE_MULT : 1);
+      (opts.isNightAwake ? NEEDS_CONFIG.ENERGY_NIGHT_AWAKE_MULT : 1) *
+      (opts.energyDrainMult ?? 1);
     this.energy = clamp100(this.energy + NEEDS_CONFIG.ENERGY_PER_GAME_HOUR * energyMult * hrs);
 
     this.bladder = clamp100(this.bladder + NEEDS_CONFIG.BLADDER_PER_GAME_HOUR * hrs);
@@ -103,6 +104,10 @@ export class PlayerNeeds {
 
   public onReadPage(): void {
     this.mood = clamp100(this.mood + 1.5);
+  }
+
+  public adjustMood(delta: number): void {
+    this.mood = clamp100(this.mood + delta);
   }
 
   public recoverRest(deltaGameMinutes: number): void {

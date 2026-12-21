@@ -5,6 +5,7 @@ import { InteractionRegistry } from '../engine/interaction';
 import { gameClock } from '../sim/gameClock';
 import { SCHOOL_END_MIN } from '../sim/schedule';
 import type { BuffetFoodId } from '../sim/needs';
+import { BUFFET_PRICES, formatSom } from '../sim/economy';
 
 export interface CanteenBuffetHandle {
   group: THREE.Group;
@@ -392,24 +393,24 @@ export function buildCanteenBuffetAndGate(
       food: 'somsa',
       ox: somsaOffset,
       icon: 'croissant',
-      label: 'Tandir somsa',
-      action: 'Somsa yeyish',
+      label: `Tandir somsa (${formatSom(BUFFET_PRICES.somsa)} so‘m)`,
+      action: `Somsa · ${formatSom(BUFFET_PRICES.somsa)} so‘m`,
     },
     {
       id: 'buffet_non',
       food: 'non',
       ox: nonOffset,
       icon: 'cookie',
-      label: 'Obi non',
-      action: 'Non yeyish',
+      label: `Obi non (${formatSom(BUFFET_PRICES.non)} so‘m)`,
+      action: `Non · ${formatSom(BUFFET_PRICES.non)} so‘m`,
     },
     {
       id: 'buffet_choy',
       food: 'choy',
       ox: teaOffset,
       icon: 'coffee',
-      label: 'Issiq choy',
-      action: 'Choy ichish',
+      label: `Issiq choy (${formatSom(BUFFET_PRICES.choy)} so‘m)`,
+      action: `Choy · ${formatSom(BUFFET_PRICES.choy)} so‘m`,
     },
   ];
 

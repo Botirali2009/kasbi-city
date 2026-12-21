@@ -4,7 +4,7 @@ import type { QualityPreset } from '../types/scene';
 export type ConsumeFoodKind = 'somsa' | 'non' | 'choy';
 
 export interface HeldItemsHandle {
-  setHeldItem: (item: 'cup' | 'extinguisher' | 'book' | null) => void;
+  setHeldItem: (item: 'cup' | 'extinguisher' | 'book' | 'journal' | null) => void;
   setSpraying: (active: boolean) => void;
   triggerCupToss: (targetWorldPos: THREE.Vector3) => void;
   triggerConsumeFood: (kind: ConsumeFoodKind) => void;
@@ -409,7 +409,28 @@ export function createHeldItemsManager(
   bookRig.visible = false;
   handRoot.add(bookRig);
 
+  // 6. Held Class Journal (Sinf jurnali) Rig — wider burgundy register with gold spine bands
+  const journalRig = new THREE.Group();
+  const journalCoverGeo = new THREE.BoxGeometry(0.195, 0.26, 0.028);
+  const journalPagesGeo = new THREE.BoxGeometry(0.184, 0.248, 0.021);
+  const journalStripeGeo = new THREE.BoxGeometry(0.197, 0.022, 0.03);
+  const journalCoverMat = new THREE.MeshStandardMaterial({ color: 0x7f1d1d, roughness: 0.58, metalness: 0.12 });
+  const jCover = new THREE.Mesh(journalCoverGeo, journalCoverMat);
+  const jPages = new THREE.Mesh(journalPagesGeo, bookPagesMat);
+  jPages.position.set(0.005, 0, 0);
+  const jStripe = new THREE.Mesh(journalStripeGeo, bookBandMat);
+  jStripe.position.set(0, 0.045, 0);
+  journalRig.add(jCover, jPages, jStripe);
+  journalRig.position.set(0.25, -0.24, -0.45);
+  journalRig.rotation.set(-0.32, -0.42, 0.1);
+  journalRig.visible = false;
+  handRoot.add(journalRig);
+
   disposables.push(
+    journalCoverGeo,
+    journalPagesGeo,
+    journalStripeGeo,
+    journalCoverMat,
     bookCoverGeo,
     bookPagesGeo,
     bookBandGeo,
@@ -459,7 +480,7 @@ export function createHeldItemsManager(
     steamGeo,
   );
 
-  let activeItem: 'cup' | 'extinguisher' | 'book' | null = null;
+  let activeItem: 'cup' | 'extinguisher' | 'book' | 'journal' | null = null;
   let consumeKind: ConsumeFoodKind | null = null;
   let consumeElapsed = 0;
   const CONSUME_DURATION = 1.85;
@@ -677,6 +698,17 @@ export function createHeldItemsManager(
       );
     } else {
       bookRig.visible = false;
+    }
+
+    if (activeItem === 'journal' && !showingConsume) {
+      journalRig.visible = true;
+      journalRig.position.set(
+        0.25 + Math.sin(bobPhase * 0.5) * 0.008 * bobAmp,
+        -0.24 + Math.abs(Math.cos(bobPhase)) * 0.01 * bobAmp,
+        -0.45,
+      );
+    } else {
+      journalRig.visible = false;
     }
 
     // Advance 3D cup toss arc

@@ -1,5 +1,8 @@
 import type { SerializedClock } from './gameClock';
 import type { NeedsState } from './needs';
+import type { EconomySaveData } from './economy';
+import type { AcademicsSaveData } from './academics';
+import type { JobsSaveData } from './jobs';
 
 const SAVE_KEY = 'kasbi3d_save_v1';
 
@@ -13,11 +16,14 @@ export interface SavedPlayerTransform {
 }
 
 export interface GameSaveData {
-  version: 1;
+  version: 1 | 2;
   savedAt: number;
   clock: SerializedClock;
   needs: NeedsState;
   player: SavedPlayerTransform;
+  economy?: EconomySaveData;
+  academics?: AcademicsSaveData;
+  jobs?: JobsSaveData;
 }
 
 function isFiniteRange(v: unknown, min: number, max: number): v is number {
@@ -29,7 +35,13 @@ export function loadSavedGame(): GameSaveData | null {
     const raw = window.localStorage.getItem(SAVE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<GameSaveData>;
-    if (!parsed || parsed.version !== 1 || !parsed.clock || !parsed.needs || !parsed.player) {
+    if (
+      !parsed ||
+      (parsed.version !== 1 && parsed.version !== 2) ||
+      !parsed.clock ||
+      !parsed.needs ||
+      !parsed.player
+    ) {
       return null;
     }
     const p = parsed.player;
@@ -47,7 +59,7 @@ export function loadSavedGame(): GameSaveData | null {
       return null;
     }
     return {
-      version: 1,
+      version: parsed.version,
       savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : Date.now(),
       clock: {
         dayIndex: Math.floor(parsed.clock.dayIndex),
@@ -67,6 +79,9 @@ export function loadSavedGame(): GameSaveData | null {
         pitch: p.pitch,
         fly: Boolean(p.fly),
       },
+      economy: parsed.economy,
+      academics: parsed.academics,
+      jobs: parsed.jobs,
     };
   } catch {
     return null;
@@ -76,7 +91,7 @@ export function loadSavedGame(): GameSaveData | null {
 export function saveGameState(data: Omit<GameSaveData, 'version' | 'savedAt'>): void {
   try {
     const payload: GameSaveData = {
-      version: 1,
+      version: 2,
       savedAt: Date.now(),
       ...data,
     };

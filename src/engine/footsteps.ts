@@ -17,6 +17,10 @@ export class FootstepSynth {
   private ambientWindSrc: AudioBufferSourceNode | null = null;
   private ambientWindFilt: BiquadFilterNode | null = null;
   private ambientWindGain: GainNode | null = null;
+  private ambientCrowdSrc: AudioBufferSourceNode | null = null;
+  private ambientCrowdFilt: BiquadFilterNode | null = null;
+  private ambientCrowdGain: GainNode | null = null;
+  private ambientCrowdPhase = 0;
   private spraySrc: AudioBufferSourceNode | null = null;
   private sprayGain: GainNode | null = null;
   private dryerSrc: AudioBufferSourceNode | null = null;
@@ -752,16 +756,21 @@ export class FootstepSynth {
   }
 
   private muteAmbient(): void {
-    if (this.ambientWindGain && this.ctx) {
+    if (this.ctx) {
       try {
-        this.ambientWindGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.15);
+        if (this.ambientWindGain) {
+          this.ambientWindGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.15);
+        }
+        if (this.ambientCrowdGain) {
+          this.ambientCrowdGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.18);
+        }
       } catch {
         // ignore
       }
     }
   }
 
-  public updateAmbient(dt: number, outdoorExposure: number, active: boolean): void {
+  public updateAmbient(dt: number, outdoorExposure: number, active: boolean, crowdLevel = 0): void {
     if (!this.enabled || !active || !this.ctx || !this.noiseBuf || this.ctx.state !== 'running') {
       this.muteAmbient();
       return;
@@ -803,6 +812,39 @@ export class FootstepSynth {
         this.nextBirdTimer = 2.6 + Math.random() * 4.2;
         this.playBirdChirp(exp);
       }
+    }
+
+    // Subtle school murmur / crowd ambience (louder on breaks, quiet in class, off at night)
+    const clampedCrowd = Math.max(0, Math.min(1, crowdLevel));
+    if (clampedCrowd > 0.01) {
+      if (!this.ambientCrowdSrc || !this.ambientCrowdFilt || !this.ambientCrowdGain) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.noiseBuf;
+        src.loop = true;
+
+        const filt = this.ctx.createBiquadFilter();
+        filt.type = 'bandpass';
+        filt.frequency.setValueAtTime(580, now);
+        filt.Q.setValueAtTime(1.15, now);
+
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.0001, now);
+
+        src.connect(filt);
+        filt.connect(gain);
+        gain.connect(this.ctx.destination);
+        src.start(now);
+
+        this.ambientCrowdSrc = src;
+        this.ambientCrowdFilt = filt;
+        this.ambientCrowdGain = gain;
+      }
+      this.ambientCrowdPhase += dt * 1.3;
+      const swell = 0.85 + 0.15 * Math.sin(this.ambientCrowdPhase);
+      this.ambientCrowdFilt.frequency.setTargetAtTime(520 + 160 * Math.sin(this.ambientCrowdPhase * 0.6), now, 0.3);
+      this.ambientCrowdGain.gain.setTargetAtTime(clampedCrowd * 0.022 * swell, now, 0.35);
+    } else if (this.ambientCrowdGain) {
+      this.ambientCrowdGain.gain.setTargetAtTime(0.0001, now, 0.25);
     }
   }
 
@@ -1119,6 +1161,7 @@ export class FootstepSynth {
       this.elevHumOsc?.stop();
       this.elevHumOsc2?.stop();
       this.ambientWindSrc?.stop();
+      this.ambientCrowdSrc?.stop();
     } catch {
       // ignore
     }
@@ -1128,6 +1171,9 @@ export class FootstepSynth {
     this.ambientWindSrc = null;
     this.ambientWindFilt = null;
     this.ambientWindGain = null;
+    this.ambientCrowdSrc = null;
+    this.ambientCrowdFilt = null;
+    this.ambientCrowdGain = null;
     if (this.ctx) {
       void this.ctx.close();
       this.ctx = null;

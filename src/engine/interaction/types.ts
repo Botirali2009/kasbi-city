@@ -8,7 +8,7 @@ export interface InteractableContext {
   isFly: boolean;
   isBusy: boolean;
   inElevator: boolean;
-  heldItem: 'cup' | 'extinguisher' | 'book' | null;
+  heldItem: 'cup' | 'extinguisher' | 'book' | 'journal' | null;
   basketballHolding: boolean;
   currentZoneId: string;
 }

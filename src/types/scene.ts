@@ -1,5 +1,8 @@
 import type { NeedsState } from '../sim/needs';
 import type { SchedulePhase } from '../sim/schedule';
+import type { ShopItemId, WalletTransaction } from '../sim/economy';
+import type { GradeRecord } from '../sim/academics';
+import type { ActiveJobState, JobId } from '../sim/jobs';
 
 export type QualityPreset = 'low' | 'medium' | 'high';
 
@@ -90,7 +93,8 @@ export type InteractionKind =
   | 'buffet'
   | 'goHome'
   | 'libraryShelf'
-  | 'readingSeat';
+  | 'readingSeat'
+  | 'npcTask';
 
 export type InteractionIconName =
   | 'door-open'
@@ -119,7 +123,9 @@ export type InteractionIconName =
   | 'cookie'
   | 'coffee'
   | 'book-open'
-  | 'armchair';
+  | 'armchair'
+  | 'id-card'
+  | 'clipboard-check';
 
 export interface InteractionPrompt {
   id: string;
@@ -198,7 +204,7 @@ export interface HudSnapshot {
   inElevator: boolean;
   currentFloor: number;
   interaction: InteractionPrompt | null;
-  heldItem: 'cup' | 'extinguisher' | 'book' | null;
+  heldItem: 'cup' | 'extinguisher' | 'book' | 'journal' | null;
   extinguisherSpraying?: boolean;
   toast: string | null;
   busy: boolean;
@@ -218,6 +224,44 @@ export interface HudSnapshot {
   bookReaderOpen: boolean;
   readerBellAlert: boolean;
   seatedReading: boolean;
+  subtitle: { speaker: string; text: string } | null;
+  activeTask: {
+    id: string;
+    title: string;
+    stepText: string;
+    icon: 'id-card' | 'book' | 'clipboard';
+    stepIndex: number;
+    totalSteps: number;
+    completedToday: number;
+    totalToday: number;
+  } | null;
+  life: LifeHudSnapshot;
+  phoneOpen: boolean;
+  quizSubject: string | null;
+  daySummaryOpen: boolean;
+}
+
+export interface LifeHudSnapshot {
+  balance: number;
+  weekday: string;
+  isSchoolDay: boolean;
+  gpa: number;
+  reputation: number;
+  ownedItems: ShopItemId[];
+  transactions: WalletTransaction[];
+  grades: GradeRecord[];
+  gradesToday: GradeRecord[];
+  activeJob: ActiveJobState | null;
+  jobLevels: Record<JobId, number>;
+  completedJobsTotal: number;
+  earnedToday: number;
+  spentToday: number;
+  jobsDoneToday: number;
+  morningAllowance: number;
+  morningStipend: number;
+  activeLessonName: string | null;
+  canTakeQuiz: boolean;
+  distanceToTarget: number | null;
 }
 
 export interface JoystickState {

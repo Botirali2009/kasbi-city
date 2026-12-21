@@ -11,9 +11,12 @@ import {
   BatteryWarning,
   BookOpen,
   CircleDot,
+  ClipboardCheck,
+  ClipboardList,
   Clock,
   Coffee,
   Cookie,
+  CreditCard,
   Croissant,
   CupSoda,
   DoorClosed,
@@ -36,6 +39,7 @@ import {
   Play,
   RotateCcw,
   SlidersHorizontal,
+  Smartphone,
   Smile,
   Sparkles,
   Sun,
@@ -47,11 +51,13 @@ import {
   Users,
   Utensils,
   Volume2,
+  Wallet,
   Wind,
   X,
 } from 'lucide-react';
 import { SPOTS } from '../engine/constants';
 import { SchoolEngine } from '../engine/schoolEngine';
+import { formatSom } from '../sim/economy';
 import { NEEDS_CONFIG } from '../sim/needs';
 import type {
   HudSnapshot,
@@ -66,6 +72,9 @@ import type {
 } from '../types/scene';
 import SchoolPcModal from './SchoolPcModal';
 import BookReader, { LibraryShelfPicker } from './BookReader';
+import { LifePhoneModal } from './LifePhoneModal';
+import { LessonQuizModal } from './LessonQuizModal';
+import { DaySummaryModal } from './DaySummaryModal';
 
 function renderInteractionIcon(name: InteractionIconName, state?: string) {
   const cls = 'w-5 h-5 shrink-0';
@@ -137,6 +146,10 @@ function renderInteractionIcon(name: InteractionIconName, state?: string) {
       return <BookOpen className={`${cls} text-amber-300`} aria-hidden="true" />;
     case 'armchair':
       return <Armchair className={`${cls} text-emerald-300`} aria-hidden="true" />;
+    case 'id-card':
+      return <CreditCard className={`${cls} text-sky-300`} aria-hidden="true" />;
+    case 'clipboard-check':
+      return <ClipboardCheck className={`${cls} text-emerald-300`} aria-hidden="true" />;
     case 'house':
       return <House className={`${cls} text-emerald-300`} aria-hidden="true" />;
     default:
@@ -228,6 +241,33 @@ const INITIAL_HUD: HudSnapshot = {
   bookReaderOpen: false,
   readerBellAlert: false,
   seatedReading: false,
+  subtitle: null,
+  activeTask: null,
+  life: {
+    balance: 25000,
+    weekday: 'Dushanba',
+    isSchoolDay: true,
+    gpa: 4.5,
+    reputation: 55,
+    ownedItems: [],
+    transactions: [],
+    grades: [],
+    gradesToday: [],
+    activeJob: null,
+    jobLevels: { courier: 1, librarian: 1, cleaner: 1, it_helper: 1 },
+    completedJobsTotal: 0,
+    earnedToday: 0,
+    spentToday: 0,
+    jobsDoneToday: 0,
+    morningAllowance: 10000,
+    morningStipend: 15000,
+    activeLessonName: null,
+    canTakeQuiz: false,
+    distanceToTarget: null,
+  },
+  phoneOpen: false,
+  quizSubject: null,
+  daySummaryOpen: false,
 };
 
 const INITIAL_SETTINGS: UserSettings = {
@@ -510,6 +550,57 @@ export default function SchoolWalkthrough() {
             <span>{hud.location}</span>
           </div>
 
+          {hud.life.activeJob && !pcSession ? (
+            <div className="inline-flex items-center gap-2 rounded-lg bg-[#101822]/88 border border-emerald-400/45 px-3 py-1.5 text-xs text-white max-w-[270px]">
+              <ClipboardCheck className="w-4 h-4 text-emerald-400 shrink-0" aria-hidden="true" />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-emerald-100 truncate">{hud.life.activeJob.title}</span>
+                  <span className="font-mono-data text-[10px] text-emerald-300 shrink-0">
+                    +{formatSom(hud.life.activeJob.reward)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2 text-[11px] text-slate-300">
+                  <span className="truncate">{hud.life.activeJob.stepText}</span>
+                  {hud.life.distanceToTarget !== null && (
+                    <span className="font-mono-data text-[10px] text-sky-300 shrink-0">
+                      {hud.life.distanceToTarget}m
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+          ) : (
+            hud.activeTask &&
+            !pcSession && (
+              <div className="inline-flex items-center gap-2 rounded-lg bg-[#101822]/85 border border-sky-400/35 px-3 py-1.5 text-xs text-white max-w-[270px]">
+                {hud.activeTask.icon === 'id-card' ? (
+                  <CreditCard className="w-4 h-4 text-sky-400 shrink-0" aria-hidden="true" />
+                ) : hud.activeTask.icon === 'book' ? (
+                  <BookOpen className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
+                ) : (
+                  <ClipboardList className="w-4 h-4 text-emerald-300 shrink-0" aria-hidden="true" />
+                )}
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-sky-100 truncate">{hud.activeTask.title}</span>
+                    <span className="font-mono-data text-[10px] text-sky-300/85 shrink-0">
+                      {hud.activeTask.completedToday}/{hud.activeTask.totalToday}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-slate-300">
+                    <span className="truncate">{hud.activeTask.stepText}</span>
+                    {hud.life.distanceToTarget !== null && (
+                      <span className="font-mono-data text-[10px] text-sky-300 shrink-0">
+                        {hud.life.distanceToTarget}m
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )
+          )}
+
           {hud.devMode && (
             <button
               type="button"
@@ -667,6 +758,32 @@ export default function SchoolWalkthrough() {
             </div>
           </div>
 
+          {/* Compact Wallet + Pocket Smartphone Button (Tab) */}
+          <div className="pointer-events-auto flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => engineRef.current?.togglePhone()}
+              title="Hamyon va maqsadlar (Tab)"
+              className="flex items-center gap-1.5 rounded-xl bg-[#101822]/88 hover:bg-[#192638] border border-white/12 px-2.5 py-1 text-xs font-mono-data font-semibold text-white shadow-xl transition-colors cursor-pointer"
+            >
+              <Wallet className="w-3.5 h-3.5 text-emerald-300 shrink-0" aria-hidden="true" />
+              <span className="tabular-nums">{formatSom(hud.life.balance)}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => engineRef.current?.togglePhone()}
+              title="Telefon (Tab)"
+              aria-label="Telefon va maqsadlar"
+              className={`w-8 h-7 rounded-xl border inline-flex items-center justify-center shadow-xl transition-colors cursor-pointer ${
+                hud.phoneOpen
+                  ? 'bg-[#1f53bd] border-sky-400/60 text-white'
+                  : 'bg-[#101822]/88 hover:bg-[#192638] border-white/12 text-sky-300'
+              }`}
+            >
+              <Smartphone className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          </div>
+
           {/* Held Item Badge + Basketball Score stacked neatly below */}
           {(hud.heldItem !== null || hud.basketball.nearCourt || hud.basketball.score > 0) && (
             <div className="flex items-center gap-2">
@@ -692,6 +809,14 @@ export default function SchoolWalkthrough() {
                   aria-label="Qo'ldagi kitob"
                 >
                   <BookOpen className="w-5 h-5 text-amber-300" aria-hidden="true" />
+                </div>
+              )}
+              {hud.heldItem === 'journal' && (
+                <div
+                  className="flex items-center justify-center w-9 h-9 rounded-xl bg-[#101822]/88 border border-rose-400/50 shadow-xl"
+                  aria-label="Qo'ldagi sinf jurnali"
+                >
+                  <ClipboardList className="w-5 h-5 text-rose-300" aria-hidden="true" />
                 </div>
               )}
               {(hud.basketball.nearCourt || hud.basketball.score > 0) && (
@@ -865,6 +990,18 @@ export default function SchoolWalkthrough() {
         <div className="fixed top-16 left-1/2 -translate-x-1/2 z-30 pointer-events-none">
           <div className="rounded-lg bg-[#101822]/90 border border-sky-400/35 px-3.5 py-1.5 text-xs font-medium text-sky-100 shadow-lg">
             {hud.toast}
+          </div>
+        </div>
+      )}
+
+      {/* NPC Dialogue Subtitle Pill */}
+      {started && hud.subtitle && !pcSession && !hud.bookReaderOpen && (
+        <div className="fixed bottom-32 left-1/2 -translate-x-1/2 z-30 pointer-events-none max-w-[90vw]">
+          <div className="rounded-xl bg-[#0d141e]/92 border border-white/15 px-4 py-2 text-center shadow-2xl">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-sky-300">
+              {hud.subtitle.speaker}
+            </div>
+            <div className="text-sm font-medium text-white mt-0.5">{hud.subtitle.text}</div>
           </div>
         </div>
       )}
@@ -1207,6 +1344,40 @@ export default function SchoolWalkthrough() {
           bellAlert={hud.readerBellAlert}
           onPageTurn={(totalPages) => engineRef.current?.onBookPageTurn(totalPages)}
           onClose={() => engineRef.current?.closeBookReader()}
+        />
+      )}
+
+      {/* Stage 9 Pocket Smartphone (Wallet, Jobs, Goals/Shop, Grades) */}
+      {started && hud.phoneOpen && !pcSession && !hud.bookReaderOpen && (
+        <LifePhoneModal
+          life={hud.life}
+          clockFormatted={hud.clock.formatted}
+          dayIndex={hud.clock.dayIndex}
+          energy={hud.needs.energy}
+          onClose={() => engineRef.current?.closePhone()}
+          onStartJob={(id) => engineRef.current?.startJob(id)}
+          onCancelJob={() => engineRef.current?.cancelJob()}
+          onBuyItem={(id) => engineRef.current?.buyShopItem(id)}
+          onOpenQuiz={() => engineRef.current?.openLessonQuiz()}
+        />
+      )}
+
+      {/* Stage 9 3-Question Lesson Quiz */}
+      {started && hud.quizSubject && !pcSession && (
+        <LessonQuizModal
+          subject={hud.quizSubject}
+          onSubmit={(subject, correct) => engineRef.current?.submitLessonQuiz(subject, correct)}
+          onClose={() => engineRef.current?.closeLessonQuiz()}
+        />
+      )}
+
+      {/* Stage 9 End-of-Day Summary */}
+      {started && hud.daySummaryOpen && !pcSession && (
+        <DaySummaryModal
+          dayIndex={hud.clock.dayIndex}
+          life={hud.life}
+          onConfirmSleep={() => engineRef.current?.confirmSleepNextDay()}
+          onCancel={() => engineRef.current?.closeDaySummary()}
         />
       )}
 

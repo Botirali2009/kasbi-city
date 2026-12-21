@@ -34,9 +34,21 @@ import { DayNightController } from '../world/dayNightCycle';
 import { buildCanteenBuffetAndGate, type CanteenBuffetHandle } from '../world/canteenBuffet';
 import { buildNpcSystem, type NpcSystemHandle } from './npcSystem';
 import { dailyTasks } from '../sim/dailyTasks';
+import { DIALOGUE, type DialogueLine } from '../sim/dialogue';
 import { gameClock } from '../sim/gameClock';
 import { PlayerNeeds, type BuffetFoodId } from '../sim/needs';
 import { clearSavedGame, hasSavedGame, loadSavedGame, saveGameState } from '../sim/persistence';
+import { getActiveLesson } from '../sim/schedule';
+import { NpcTaskManager } from '../sim/tasks';
+import {
+  BUFFET_PRICES,
+  ECONOMY_CONFIG,
+  EconomyManager,
+  formatSom,
+  type ShopItemId,
+} from '../sim/economy';
+import { AcademicsManager, getWeekdayName, isSchoolDay } from '../sim/academics';
+import { JobManager, type JobId } from '../sim/jobs';
 import { SceneOptimizer, type ZoneCullingTargets } from './optimizer';
 import type { PcStationSpec, WaterCoolerSpec } from './geometryBuilder';
 import type {
@@ -264,12 +276,33 @@ export class SchoolEngine {
   private interactables!: InteractableManager;
   private interactionRegistry = new InteractionRegistry();
   private archZones: ArchitecturalZone[] = [];
-  private heldItem: 'cup' | 'extinguisher' | 'book' | null = null;
+  private heldItem: 'cup' | 'extinguisher' | 'book' | 'journal' | null = null;
   private extinguisherSpraying = false;
   private heldItems: HeldItemsHandle | null = null;
   private canteenBuffet: CanteenBuffetHandle | null = null;
   private library: LibraryHandle | null = null;
   private npcs: NpcSystemHandle | null = null;
+  private npcTasks = new NpcTaskManager();
+  private subtitle: { speaker: string; text: string } | null = null;
+  private subtitleTimer = 0;
+  private runWarningCountDay = -1;
+  private runWarningCount = 0;
+  private taskMarker: THREE.Mesh | null = null;
+  private taskMarkerAnchor = new THREE.Vector3();
+  private taskTargetPos = new THREE.Vector3();
+  private taskInteractable: {
+    id: string;
+    kind: 'npcTask';
+    position: THREE.Vector3;
+    radius: number;
+    minDot: number;
+    icon: 'id-card' | 'book-open' | 'clipboard-check';
+    action: string;
+    label: string;
+    getPosition: () => THREE.Vector3;
+    canUse: (ctx: InteractableContext) => boolean;
+    use: () => void;
+  } | null = null;
   private heldBookId: string | null = null;
   private libraryShelfOpen = false;
   private libraryShelfIndex = -1;
@@ -284,6 +317,12 @@ export class SchoolEngine {
     prevPitch: number;
   } | null = null;
   private needs = new PlayerNeeds();
+  private economy = new EconomyManager();
+  private academics = new AcademicsManager();
+  private jobs = new JobManager();
+  private phoneOpen = false;
+  private quizSubject: string | null = null;
+  private daySummaryOpen = false;
   private dayNight = new DayNightController();
   private bellUnsub: (() => void) | null = null;
   private buffetOpen = false;
@@ -631,7 +670,7 @@ export class SchoolEngine {
       gb,
       {
         onEatFood: (food) => this.selectBuffetFood(food),
-        onGoHome: () => this.startSleepTransition(),
+        onGoHome: () => this.openDaySummary(),
       },
       this.interactionRegistry,
     );
@@ -648,6 +687,20 @@ export class SchoolEngine {
     });
     this.npcs.setVisible(this.settings.showNpcs);
     this.scene.add(this.npcs.group);
+
+    // Stage 7: Lightweight glowing 3D waypoint diamond above active NPC task target
+    const markerGeo = new THREE.OctahedronGeometry(0.18, 0);
+    const markerMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+    });
+    this.taskMarker = new THREE.Mesh(markerGeo, markerMat);
+    this.taskMarker.name = 'npc-task-marker';
+    this.taskMarker.visible = false;
+    this.taskMarker.renderOrder = 6;
+    this.scene.add(this.taskMarker);
 
     this.zoneTargets = {
       archDetails: this.archDetails.group,
@@ -694,6 +747,9 @@ export class SchoolEngine {
       this.restoredSaveOnBoot = true;
       gameClock.restore(saved.clock);
       this.needs.restore(saved.needs);
+      this.economy.restore(saved.economy);
+      this.academics.restore(saved.academics);
+      this.jobs.restore(saved.jobs);
       this.pos.set(saved.player.x, saved.player.y, saved.player.z);
       this.yaw = saved.player.yaw;
       this.targetYaw = saved.player.yaw;
@@ -1469,13 +1525,30 @@ export class SchoolEngine {
 
   public selectBuffetFood(food: BuffetFoodId): void {
     this.footsteps.unlock();
+    const price = BUFFET_PRICES[food];
+    const label = food === 'somsa' ? 'Somsa' : food === 'non' ? 'Non' : 'Choy';
+    const day = gameClock.dayIndex();
+    const time = gameClock.getFormattedTime();
+    let freeHelp = false;
+
+    if (!this.economy.spend(price, `Oshxona · ${label}`, day, time)) {
+      if (food === 'non' || food === 'choy') {
+        freeHelp = true;
+      } else {
+        this.showToast(`Mablag‘ yetarli emas (${formatSom(price)} so‘m)`);
+        return;
+      }
+    }
+
     this.needs.onEatFood(food);
     this.heldItems?.triggerConsumeFood(food);
     this.footsteps.playEatFood(food);
     this.buffetOpen = false;
     this.flushSave();
     const doneFood = dailyTasks.complete('eat_food');
-    const msg = food === 'somsa' ? 'Somsa yeyildi' : food === 'non' ? 'Non yeyildi' : 'Choy ichildi';
+    const msg = freeHelp
+      ? `${label} (bepul yordam)`
+      : `${label} (-${formatSom(price)} so‘m)`;
     this.showToast(doneFood ? `${msg} · Vazifa bajarildi!` : msg);
   }
 
@@ -1483,6 +1556,114 @@ export class SchoolEngine {
     if (!this.buffetOpen) return;
     this.buffetOpen = false;
     this.emitHud();
+  }
+
+  public togglePhone(): void {
+    if (!this.started || this.pcFocus || this.bookReaderOpen || this.sleepTransition || this.toiletTransition) return;
+    this.phoneOpen = !this.phoneOpen;
+    if (this.phoneOpen) {
+      this.keys.clear();
+      this.velX = 0;
+      this.velZ = 0;
+      this.mouseDragging = false;
+      if (document.pointerLockElement === this.renderer?.domElement) {
+        document.exitPointerLock?.();
+      }
+    }
+    this.emitHud();
+  }
+
+  public closePhone(): void {
+    if (!this.phoneOpen) return;
+    this.phoneOpen = false;
+    this.emitHud();
+  }
+
+  public startJob(id: JobId): void {
+    const res = this.jobs.startJob(id, this.academics.getGpa());
+    if (!res.ok) {
+      this.showToast(res.reason ?? 'Ishni boshlab bo‘lmadi');
+      return;
+    }
+    const active = this.jobs.getActiveJobState(this.academics.getGpa());
+    this.phoneOpen = false;
+    this.showToast(active ? `${active.title} · ${active.stepText}` : 'Ish boshlandi');
+  }
+
+  public cancelJob(): void {
+    this.jobs.cancelJob();
+    this.showToast('Ish bekor qilindi');
+  }
+
+  public buyShopItem(id: ShopItemId): void {
+    const res = this.economy.buyItem(id, gameClock.dayIndex(), gameClock.getFormattedTime());
+    if (!res.ok) {
+      this.showToast(res.reason ?? 'Sotib olib bo‘lmadi');
+      return;
+    }
+    this.needs.adjustMood(6);
+    this.flushSave();
+    this.showToast(`${res.item?.title ?? 'Buyum'} sotib olindi!`);
+  }
+
+  public openLessonQuiz(): void {
+    const lesson = getActiveLesson(gameClock.now());
+    if (!lesson) {
+      this.showToast('Hozir dars vaqti emas');
+      return;
+    }
+    if (this.academics.hasDoneQuizToday(lesson.note, gameClock.dayIndex())) {
+      this.showToast('Bugungi test topshirilgan');
+      return;
+    }
+    this.phoneOpen = false;
+    this.quizSubject = lesson.note;
+    this.keys.clear();
+    this.velX = 0;
+    this.velZ = 0;
+    this.mouseDragging = false;
+    if (document.pointerLockElement === this.renderer?.domElement) {
+      document.exitPointerLock?.();
+    }
+    this.emitHud();
+  }
+
+  public submitLessonQuiz(subject: string, correctCount: number): void {
+    const score = this.academics.recordQuizResult(subject, correctCount, gameClock.dayIndex());
+    this.needs.adjustMood(score >= 4 ? 5 : -1);
+    this.flushSave();
+    this.showToast(`${subject}: ${score} baho`);
+  }
+
+  public closeLessonQuiz(): void {
+    if (!this.quizSubject) return;
+    this.quizSubject = null;
+    this.emitHud();
+  }
+
+  public openDaySummary(): void {
+    if (this.sleepTransition || this.daySummaryOpen) return;
+    this.phoneOpen = false;
+    this.daySummaryOpen = true;
+    this.keys.clear();
+    this.velX = 0;
+    this.velZ = 0;
+    this.mouseDragging = false;
+    if (document.pointerLockElement === this.renderer?.domElement) {
+      document.exitPointerLock?.();
+    }
+    this.emitHud();
+  }
+
+  public closeDaySummary(): void {
+    if (!this.daySummaryOpen) return;
+    this.daySummaryOpen = false;
+    this.emitHud();
+  }
+
+  public confirmSleepNextDay(): void {
+    this.daySummaryOpen = false;
+    this.startSleepTransition();
   }
 
   public openLibraryShelf(shelfIndex: number): void {
@@ -1611,10 +1792,21 @@ export class SchoolEngine {
     this.readerBellAlert = false;
     this.seatedReading = null;
     this.heldBookId = null;
-    if (this.heldItem === 'book') {
+    if (this.heldItem === 'book' || this.heldItem === 'journal') {
       this.heldItem = null;
       this.heldItems?.setHeldItem(null);
     }
+    this.npcTasks.resetForNewDay(gameClock.dayIndex());
+    this.economy.resetFull();
+    this.academics.resetFull();
+    this.jobs.resetFull();
+    this.phoneOpen = false;
+    this.quizSubject = null;
+    this.daySummaryOpen = false;
+    this.subtitle = null;
+    this.subtitleTimer = 0;
+    this.runWarningCountDay = -1;
+    this.runWarningCount = 0;
     gameClock.setTimeScale(1, 'reading');
     this.sleepTransition = null;
     this.sleepFadeOpacity = 0;
@@ -1670,6 +1862,9 @@ export class SchoolEngine {
     saveGameState({
       clock: gameClock.serialize(),
       needs: this.needs.serialize(),
+      economy: this.economy.serialize(),
+      academics: this.academics.serialize(),
+      jobs: this.jobs.serialize(),
       player: {
         x: Number(this.pos.x.toFixed(3)),
         y: Number(this.pos.y.toFixed(3)),
@@ -1910,6 +2105,106 @@ export class SchoolEngine {
     this.emitHud();
   }
 
+  private showSubtitle(line: DialogueLine): void {
+    this.subtitle = { speaker: line.speaker, text: line.text };
+    this.subtitleTimer = line.duration ?? 3.4;
+    this.emitHud();
+  }
+
+  private resolveTaskTargetPos(out: THREE.Vector3): boolean {
+    const activeJob = this.jobs.getActiveJobState(this.academics.getGpa());
+    if (activeJob) {
+      out.set(activeJob.target.x, activeJob.target.y, activeJob.target.z);
+      return true;
+    }
+    const step = this.npcTasks.getCurrentStep();
+    if (!step) return false;
+    if (step.anchor === 'guard' || step.anchor === 'teacher1' || step.anchor === 'teacher2') {
+      const p = this.npcs?.getAnchor(step.anchor);
+      if (p) {
+        out.set(p.x, p.y, p.z);
+        return true;
+      }
+      if (step.anchor === 'guard') {
+        out.set(3.4, 0.06, 47.4);
+        return true;
+      }
+      if (step.anchor === 'teacher1') {
+        out.set(-14.2, floorY(1), -5.0);
+        return true;
+      }
+      out.set(-14.2, floorY(2), -5.0);
+      return true;
+    }
+    if (step.anchor === 'teachersRoom') {
+      out.set(-1.4, floorY(3), -2.4);
+      return true;
+    }
+    out.set(-3.8, floorY(1), 4.4);
+    return true;
+  }
+
+  private handleTaskInteract(): void {
+    const activeJob = this.jobs.getActiveJobState(this.academics.getGpa());
+    if (activeJob) {
+      const jobRes = this.jobs.advanceStep(this.academics.getGpa());
+      if (!jobRes) return;
+      if (jobRes.finished) {
+        this.economy.earn(jobRes.reward, jobRes.title, gameClock.dayIndex(), gameClock.getFormattedTime());
+        this.economy.recordJobCompleted();
+        this.academics.adjustReputation(4);
+        this.needs.adjustMood(6);
+        this.flushSave();
+        this.showToast(
+          jobRes.leveledUp
+            ? `${jobRes.title}: +${formatSom(jobRes.reward)} so‘m · Yangi daraja!`
+            : `${jobRes.title}: +${formatSom(jobRes.reward)} so‘m`,
+        );
+      } else {
+        const nextJob = this.jobs.getActiveJobState(this.academics.getGpa());
+        this.showToast(nextJob ? nextJob.stepText : 'Keyingi qadamga boring');
+      }
+      return;
+    }
+
+    const res = this.npcTasks.advanceCurrentStep();
+    if (!res) return;
+    if (res.pickupJournal) {
+      this.heldItem = 'journal';
+      this.heldItems?.setHeldItem('journal');
+      this.showSubtitle(DIALOGUE.journalPickup());
+      this.showToast('Sinf jurnali olindi');
+      return;
+    }
+    if (res.dropJournal && this.heldItem === 'journal') {
+      this.heldItem = null;
+      this.heldItems?.setHeldItem(null);
+    }
+    if (res.moodReward > 0) {
+      this.needs.adjustMood(res.moodReward);
+      this.academics.adjustReputation(2);
+    }
+    if (res.taskId === 'gate_pass') {
+      this.showSubtitle(DIALOGUE.guardPassOk());
+      this.showToast(`Kirish tasdiqlandi · Kayfiyat +${res.moodReward}`);
+    } else if (res.taskId === 'deliver_journal') {
+      this.showSubtitle(DIALOGUE.journalDelivered());
+      this.economy.earn(4000, 'Jurnal topshirildi (bonus)', gameClock.dayIndex(), gameClock.getFormattedTime());
+      this.flushSave();
+      this.showToast('Jurnal topshirildi · +4 000 so‘m');
+    } else if (res.taskId === 'room_message') {
+      if (!res.finished) {
+        this.showSubtitle(DIALOGUE.messagePickup());
+        this.showToast('Xabar olindi · Qabulxonaga boring');
+      } else {
+        this.showSubtitle(DIALOGUE.messageDelivered());
+        this.economy.earn(3000, 'Xabar yetkazildi (bonus)', gameClock.dayIndex(), gameClock.getFormattedTime());
+        this.flushSave();
+        this.showToast('Xabar yetkazildi · +3 000 so‘m');
+      }
+    }
+  }
+
   public toggleBasketballPickup(): void {
     if (!this.started || this.paused || this.fly || !this.basketball || this.drinkFocus || this.pcFocus) return;
     if (!this.basketball.isHolding() && this.heldItem === 'extinguisher') {
@@ -2116,6 +2411,30 @@ export class SchoolEngine {
         this.toggleBasketballPickup();
       },
     });
+
+    this.taskInteractable = {
+      id: 'npc-task-target',
+      kind: 'npcTask',
+      position: this.taskTargetPos,
+      radius: 2.9,
+      minDot: 0.25,
+      icon: 'id-card',
+      action: 'Vazifani bajarish',
+      label: 'Vazifa',
+      getPosition: () => {
+        this.resolveTaskTargetPos(this.taskTargetPos);
+        this.taskTargetPos.y += 1.25;
+        return this.taskTargetPos;
+      },
+      canUse: (ctx) => {
+        if (ctx.isFly || ctx.isBusy || ctx.inElevator) return false;
+        if (this.jobs.getActiveJobDef()) return true;
+        if (!this.settings.showNpcs || gameClock.phase() === 'tun') return false;
+        return this.npcTasks.getCurrentStep() !== null;
+      },
+      use: () => this.handleTaskInteract(),
+    };
+    this.interactionRegistry.register(this.taskInteractable, ['global']);
   }
 
   private buildInteractContext(): InteractableContext {
@@ -2175,6 +2494,26 @@ export class SchoolEngine {
       this.toggleDebugTimeSpeed();
       return;
     }
+    if (this.daySummaryOpen && e.code === 'Escape') {
+      e.preventDefault();
+      this.closeDaySummary();
+      return;
+    }
+    if (this.quizSubject && e.code === 'Escape') {
+      e.preventDefault();
+      this.closeLessonQuiz();
+      return;
+    }
+    if (this.phoneOpen && e.code === 'Escape') {
+      e.preventDefault();
+      this.closePhone();
+      return;
+    }
+    if (e.code === 'Tab' && !e.altKey && !this.pcFocus && this.started && !this.bookReaderOpen) {
+      e.preventDefault();
+      this.togglePhone();
+      return;
+    }
     if (this.buffetOpen && e.code === 'Escape') {
       e.preventDefault();
       this.closeBuffetMenu();
@@ -2208,6 +2547,9 @@ export class SchoolEngine {
       this.drinkFocus ||
       this.pcFocus ||
       this.buffetOpen ||
+      this.phoneOpen ||
+      this.quizSubject ||
+      this.daySummaryOpen ||
       this.libraryShelfOpen ||
       this.bookReaderOpen ||
       this.seatedReading ||
@@ -2516,8 +2858,9 @@ export class SchoolEngine {
       this.onGround = true;
       this.bobBlend *= Math.exp(-12 * dt);
     } else {
-      // Smooth ground acceleration & deceleration (walking feel + gentle low-energy sprint reduction)
-      const maxSpd = sprinting ? 9.8 * this.needs.getSprintSpeedScale() : 4.8;
+      // Smooth ground acceleration & deceleration (walking feel + gentle low-energy sprint reduction + sneakers perk)
+      const sneakerMult = this.economy.hasItem('sneakers') ? 1.15 : 1.0;
+      const maxSpd = (sprinting ? 9.8 * this.needs.getSprintSpeedScale() : 4.8) * sneakerMult;
       const wishX = (-sinY * fwd + cosY * right) * maxSpd;
       const wishZ = (-cosY * fwd - sinY * right) * maxSpd;
       const hasInput = inputLen > 0.04;
@@ -2754,6 +3097,9 @@ export class SchoolEngine {
       this.drinkFocus ||
       this.pcFocus ||
       this.buffetOpen ||
+      this.phoneOpen ||
+      this.quizSubject ||
+      this.daySummaryOpen ||
       this.libraryShelfOpen ||
       this.bookReaderOpen ||
       this.seatedReading ||
@@ -2765,6 +3111,21 @@ export class SchoolEngine {
       : { nearCourt: false, canPickup: false, holding: false, charge: 0, score: 0, lastPoints: 0 };
     const interaction =
       this.started && !this.paused && !busy ? this.interactionRegistry.getPrompt() : null;
+    const dayIdx = gameClock.dayIndex();
+    const gpa = this.academics.getGpa();
+    const activeLesson = getActiveLesson(gameClock.now());
+    const activeJob = this.jobs.getActiveJobState(gpa);
+    const hasTarget = this.resolveTaskTargetPos(this.taskMarkerAnchor);
+    const distanceToTarget =
+      hasTarget && this.economy.hasItem('phone')
+        ? Math.round(
+            Math.hypot(
+              this.taskMarkerAnchor.x - this.pos.x,
+              this.taskMarkerAnchor.y - this.pos.y,
+              this.taskMarkerAnchor.z - this.pos.z,
+            ),
+          )
+        : null;
     this.callbacks.onHudUpdate({
       started: this.started,
       paused: this.paused,
@@ -2789,7 +3150,7 @@ export class SchoolEngine {
       clock: {
         formatted: gameClock.getFormattedTime(),
         minutes: gameClock.now(),
-        dayIndex: gameClock.dayIndex(),
+        dayIndex: dayIdx,
         phase: gameClock.phase(),
         timeScale: gameClock.getTimeScale(),
         debug10x: this.debug10x,
@@ -2806,6 +3167,33 @@ export class SchoolEngine {
       bookReaderOpen: this.bookReaderOpen,
       readerBellAlert: this.readerBellAlert,
       seatedReading: Boolean(this.seatedReading),
+      subtitle: this.subtitle,
+      activeTask: this.settings.showNpcs && gameClock.phase() !== 'tun' ? this.npcTasks.getHud() : null,
+      life: {
+        balance: this.economy.getBalance(),
+        weekday: getWeekdayName(dayIdx),
+        isSchoolDay: isSchoolDay(dayIdx),
+        gpa,
+        reputation: this.academics.getReputation(),
+        ownedItems: this.economy.getOwnedItems(),
+        transactions: this.economy.getTransactions(),
+        grades: this.academics.getGrades(),
+        gradesToday: this.academics.getGradesToday(dayIdx),
+        activeJob,
+        jobLevels: this.jobs.getLevels(),
+        completedJobsTotal: this.jobs.getCompletedTotal(),
+        earnedToday: this.economy.getEarnedToday(),
+        spentToday: this.economy.getSpentToday(),
+        jobsDoneToday: this.economy.getJobsDoneToday(),
+        morningAllowance: ECONOMY_CONFIG.DAILY_ALLOWANCE,
+        morningStipend: this.academics.getMorningStipend(),
+        activeLessonName: activeLesson ? activeLesson.note : null,
+        canTakeQuiz: Boolean(activeLesson && !this.academics.hasDoneQuizToday(activeLesson.note, dayIdx)),
+        distanceToTarget,
+      },
+      phoneOpen: this.phoneOpen,
+      quizSubject: this.quizSubject,
+      daySummaryOpen: this.daySummaryOpen,
     });
   }
 
@@ -2823,6 +3211,13 @@ export class SchoolEngine {
       if (this.toastTimer <= 0) {
         this.toastTimer = 0;
         this.toastText = null;
+      }
+    }
+    if (this.subtitleTimer > 0) {
+      this.subtitleTimer -= dt;
+      if (this.subtitleTimer <= 0) {
+        this.subtitleTimer = 0;
+        this.subtitle = null;
       }
     }
 
@@ -2843,6 +3238,15 @@ export class SchoolEngine {
           if (!st.swapped) {
             st.swapped = true;
             gameClock.skipTo(7 * 60, { nextDay: true, silent: true });
+            const nextDay = gameClock.dayIndex();
+            this.economy.resetDayCountersOnly(nextDay);
+            this.academics.resetDayCountersOnly(nextDay);
+            const stipend = this.academics.getMorningStipend();
+            this.economy.earn(ECONOMY_CONFIG.DAILY_ALLOWANCE, 'Ertalabki cho‘ntak puli', nextDay, '07:00');
+            if (stipend > 0) {
+              this.economy.earn(stipend, `A’lo baho stipendiyasi (GPA ${this.academics.getGpa().toFixed(2)})`, nextDay, '07:00');
+            }
+            this.jobs.cancelJob();
             this.needs.onSleepHome();
             this.pos.set(0, 0, 53.5);
             this.yaw = 0;
@@ -2865,7 +3269,8 @@ export class SchoolEngine {
         } else {
           this.sleepTransition = null;
           this.sleepFadeOpacity = 0;
-          this.showToast('Yangi kun · 07:00');
+          const totalMorning = ECONOMY_CONFIG.DAILY_ALLOWANCE + this.academics.getMorningStipend();
+          this.showToast(`Yangi kun · +${formatSom(totalMorning)} so‘m`);
         }
       }
 
@@ -2945,18 +3350,104 @@ export class SchoolEngine {
           sprinting: movingFast,
           isNightAwake: gNow >= 22 * 60 || gNow < 6 * 60,
           openAirExposure: outdoorExp,
+          energyDrainMult: this.economy.hasItem('backpack') ? 0.75 : 1.0,
         });
         if (this.seatedReading && !this.bookReaderOpen) {
           this.needs.recoverRest(dGameMin);
         }
       }
       this.canteenBuffet?.update(gameClock.now(), dt);
+      const activeDay = gameClock.dayIndex();
+      this.npcTasks.ensureDay(activeDay);
+      this.economy.ensureDay(activeDay);
+      this.academics.ensureDay(activeDay);
+      const curJobState = this.jobs.getActiveJobState(this.academics.getGpa());
+      if (this.taskInteractable) {
+        if (curJobState) {
+          this.taskInteractable.action = curJobState.stepText;
+          this.taskInteractable.label = curJobState.title;
+          this.taskInteractable.icon = 'clipboard-check';
+        } else {
+          const curTask = this.npcTasks.getCurrentDef();
+          const curStep = this.npcTasks.getCurrentStep();
+          if (curTask && curStep) {
+            this.taskInteractable.action = curStep.text;
+            this.taskInteractable.label = curTask.title;
+            this.taskInteractable.icon =
+              curTask.icon === 'id-card'
+                ? 'id-card'
+                : curTask.icon === 'book'
+                  ? 'book-open'
+                  : 'clipboard-check';
+          }
+        }
+      }
+      const activeLesson = getActiveLesson(gameClock.now());
+      const lessonMinutesElapsed = activeLesson ? gameClock.now() - activeLesson.startMin : null;
+      const curPhase = gameClock.phase();
       this.npcs?.update(
         dt,
-        gameClock.phase(),
+        curPhase,
         this.paused || Boolean(this.pcFocus),
         this.settings.showNpcs,
+        {
+          x: this.pos.x,
+          y: this.pos.y,
+          z: this.pos.z,
+          speed: Math.hypot(this.velX, this.velZ),
+          dayIndex: activeDay,
+          quality: this.settings.quality,
+          lessonMinutesElapsed,
+          onReaction: (kind, speaker) => {
+            if (!this.started || this.paused || this.pcFocus || this.bookReaderOpen) return;
+            if (kind === 'runWarning') {
+              if (this.runWarningCountDay !== activeDay) {
+                this.runWarningCountDay = activeDay;
+                this.runWarningCount = 0;
+              }
+              this.runWarningCount++;
+              if (this.runWarningCount >= 2) {
+                this.needs.adjustMood(-2);
+                this.academics.adjustReputation(-2);
+              }
+              this.showSubtitle(DIALOGUE.runWarning(speaker));
+            } else if (kind === 'skipClass') {
+              this.showSubtitle(DIALOGUE.skipClass(speaker));
+            } else if (kind === 'lateEntry') {
+              this.showSubtitle(DIALOGUE.lateEntry(speaker));
+            }
+          },
+        },
       );
+
+      // Update floating 3D waypoint diamond above active job or NPC task target
+      if (this.taskMarker) {
+        const showMarker =
+          this.started &&
+          !this.pcFocus &&
+          (Boolean(curJobState) || (this.settings.showNpcs && curPhase !== 'tun')) &&
+          this.resolveTaskTargetPos(this.taskMarkerAnchor);
+        this.taskMarker.visible = showMarker;
+        if (showMarker) {
+          const mat = this.taskMarker.material as THREE.MeshBasicMaterial;
+          mat.color.setHex(curJobState ? 0x34d399 : 0x38bdf8);
+          const step = this.npcTasks.getCurrentStep();
+          const liftY = curJobState
+            ? curJobState.target.liftY
+            : step && (step.anchor === 'teachersRoom' || step.anchor === 'reception')
+              ? 1.55
+              : 2.35;
+          this.taskMarker.position.set(
+            this.taskMarkerAnchor.x,
+            this.taskMarkerAnchor.y + liftY + Math.sin(this.elapsed * 3.4) * 0.14,
+            this.taskMarkerAnchor.z,
+          );
+          this.taskMarker.rotation.y = this.elapsed * 2.1;
+          const dist = this.taskMarker.position.distanceTo(this.pos);
+          const s = clamp(0.85 + dist * 0.02, 0.85, 1.9);
+          this.taskMarker.scale.setScalar(s);
+        }
+      }
 
       if (this.started && !this.isPreloading) {
         this.saveTimer += rawDt;
@@ -3036,11 +3527,24 @@ export class SchoolEngine {
         pl.intensity = base * localScale;
       }
 
-      // Outdoor wind/bird ambient volume rises outdoors or next to open windows
+      // Outdoor wind/bird ambient volume rises outdoors or next to open windows;
+      // soft crowd murmur rises on breaks, stays hushed during class, and mutes at night or when NPCs are off.
+      const npcPhase = gameClock.phase();
+      const crowdLevel =
+        !this.settings.showNpcs || npcPhase === 'tun'
+          ? 0
+          : npcPhase === 'tanaffus'
+            ? 0.58
+            : npcPhase === 'ertalab'
+              ? 0.24
+              : npcPhase === 'maktabdan keyin'
+                ? 0.14
+                : 0.06;
       this.footsteps.updateAmbient(
         dt,
         outdoorExp,
         this.started && !this.paused && !this.contextLost && !this.isPreloading,
+        crowdLevel,
       );
 
       this.basketball?.update(dt, this.pos.x, this.pos.y, this.pos.z, this.camera, this.fly, busy);
@@ -3214,6 +3718,13 @@ export class SchoolEngine {
     this.canteenBuffet = null;
     this.npcs?.dispose();
     this.npcs = null;
+    if (this.taskMarker) {
+      this.taskMarker.geometry.dispose();
+      (this.taskMarker.material as THREE.Material).dispose();
+      this.taskMarker.removeFromParent();
+      this.taskMarker = null;
+    }
+    this.taskInteractable = null;
     this.library = null;
     gameClock.setTimeScale(1, 'reading');
     this.stage2Modules.forEach((m) => m.dispose());
