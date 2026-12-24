@@ -68,7 +68,7 @@ export const ROOM_NAMES: Record<number, string> = {
 
 export const SPOTS: Spot[] = [
   { id: 'gate', label: 'Darvoza', group: 'tashqi', x: 0, y: 0, z: 56.5, yaw: 0, pitch: 0.05, fly: false },
-  { id: 'facade', label: 'Old hovli', group: 'tashqi', x: 0, y: 0, z: 24.5, yaw: 0, pitch: 0.08, fly: false },
+  { id: 'facade', label: 'Old hovli', group: 'tashqi', x: 0, y: 0, z: 41.5, yaw: 0, pitch: 0.18, fly: false },
   { id: 'porch', label: 'Kirish ayvoni', group: 'tashqi', x: 0, y: L1, z: 11.4, yaw: 0, pitch: 0.04, fly: false },
   { id: 'atrium', label: 'Kirish zali', group: 'asosiy', x: 0, y: floorY(1), z: 5.2, yaw: 0, pitch: 0, fly: false },
   { id: 'balcony', label: '2-qavat balkoni', group: 'asosiy', x: 0, y: floorY(2), z: 0.6, yaw: Math.PI, pitch: -0.22, fly: false },

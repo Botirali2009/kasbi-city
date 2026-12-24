@@ -32,6 +32,20 @@ import { buildInteractiveWindows, type InteractiveWindowsHandle } from '../world
 import { createHeldItemsManager, type HeldItemsHandle } from '../world/heldItems';
 import { DayNightController } from '../world/dayNightCycle';
 import { buildCanteenBuffetAndGate, type CanteenBuffetHandle } from '../world/canteenBuffet';
+import { buildTransportSystem, type TransportHandle } from '../world/transportSystem';
+import { buildKasbiDistrict, type KasbiDistrictHandle } from '../world/kasbiDistrict';
+import { buildHighwayCityMap, type HighwayCityHandle } from '../world/highwayCityMap';
+import {
+  buildShowroomStage,
+  type GarageEnvironmentState,
+  type ShowroomHandle,
+} from '../world/showroomStage';
+import {
+  DEFAULT_CAR_CONFIG,
+  type CarCustomConfig,
+  type CarModelId,
+  type GarageCameraPreset,
+} from '../world/carCatalog';
 import { buildNpcSystem, type NpcSystemHandle } from './npcSystem';
 import { dailyTasks } from '../sim/dailyTasks';
 import { DIALOGUE, type DialogueLine } from '../sim/dialogue';
@@ -282,6 +296,19 @@ export class SchoolEngine {
   private canteenBuffet: CanteenBuffetHandle | null = null;
   private library: LibraryHandle | null = null;
   private npcs: NpcSystemHandle | null = null;
+  private transport: TransportHandle | null = null;
+  private kasbiDistrict: KasbiDistrictHandle | null = null;
+  private highwayCity: HighwayCityHandle | null = null;
+  private showroom: ShowroomHandle | null = null;
+  private showroomActive = false;
+  private selectedCarModel: CarModelId = 'onix';
+  private selectedCarColor = 0x1e40af;
+  private selectedCarTint = false;
+  private selectedCarConfig: CarCustomConfig = { ...DEFAULT_CAR_CONFIG };
+  private schoolCol: CollisionBox[] = [];
+  private mapMode: 'school' | 'highway' = 'school';
+  private schoolVisibilityBackups: Array<{ obj: THREE.Object3D; vis: boolean }> = [];
+  private showroomVisibilityBackups: Array<{ obj: THREE.Object3D; vis: boolean }> = [];
   private npcTasks = new NpcTaskManager();
   private subtitle: { speaker: string; text: string } | null = null;
   private subtitleTimer = 0;
@@ -353,7 +380,7 @@ export class SchoolEngine {
   private rooms: RoomInfo[] = [];
 
   // Player kinematic & smooth walking state
-  private pos = new THREE.Vector3(0, 0, 24.5);
+  private pos = new THREE.Vector3(0, 0, 41.5);
   private velX = 0;
   private velZ = 0;
   private velY = 0;
@@ -441,7 +468,7 @@ export class SchoolEngine {
   private manualVisualOverride = false;
 
   // Constants
-  private readonly PLAYER_R = 0.32;
+  private readonly PLAYER_R = 0.26;
   private readonly EYE_H = 1.52;
 
   constructor(container: HTMLElement, callbacks: EngineCallbacks) {
@@ -455,7 +482,7 @@ export class SchoolEngine {
     this.footsteps.setEnabled(this.settings.sound);
     gameClock.setTimeScale(1, 'debug');
     this.bellUnsub = gameClock.subscribe('bell', ({ kind, lesson }) => {
-      if (!this.started || this.isPreloading) return;
+      if (!this.started || this.isPreloading || this.showroomActive || this.mapMode !== 'school') return;
       this.footsteps.playSchoolBell(kind);
       if (this.bookReaderOpen) {
         this.readerBellAlert = true;
@@ -687,6 +714,48 @@ export class SchoolEngine {
     });
     this.npcs.setVisible(this.settings.showNpcs);
     this.scene.add(this.npcs.group);
+
+    // Stage 11: Surrounding Kasbi neighborhood district (cross-streets, Kasbi bog'i park, shops, mahalla blocks)
+    this.kasbiDistrict = buildKasbiDistrict(this.col, this.settings.quality);
+    this.scene.add(this.kasbiDistrict.group);
+    this.schoolCol = this.col;
+
+    // Lightweight high-FPS Highway City Test Map (toggled via setMapMode('highway'))
+    this.highwayCity = buildHighwayCityMap(this.settings.quality);
+    this.scene.add(this.highwayCity.group);
+
+    // 3D Garage / Showroom turntable stage for the main screen
+    this.showroom = buildShowroomStage();
+    this.scene.add(this.showroom.group);
+
+    // Stage 10: Rideable courtyard bicycle, drivable brand-free Sardor sedan, and crosswalk-obeying traffic
+    this.transport = buildTransportSystem(this.col, this.interactionRegistry, {
+      hasOwnedBicycle: () => this.economy.hasItem('bicycle'),
+      onEnterVehicle: () => {
+        this.keys.clear();
+        this.velX = 0;
+        this.velZ = 0;
+        this.velY = 0;
+        this.phoneOpen = false;
+        this.emitHud();
+      },
+      onExitVehicle: (_kind, ex, ey, ez, yaw) => {
+        this.pos.set(ex, ey, ez);
+        this.smoothEyeY = ey;
+        this.yaw = yaw + Math.PI;
+        this.targetYaw = yaw + Math.PI;
+        this.pitch = 0.04;
+        this.targetPitch = 0.04;
+        this.onGround = true;
+        this.wasOnGround = true;
+        this.keys.clear();
+        this.velX = 0;
+        this.velZ = 0;
+        this.emitHud();
+      },
+      onStatusToast: (msg) => this.showToast(msg),
+    });
+    this.scene.add(this.transport.group);
 
     // Stage 7: Lightweight glowing 3D waypoint diamond above active NPC task target
     const markerGeo = new THREE.OctahedronGeometry(0.18, 0);
@@ -1236,25 +1305,119 @@ export class SchoolEngine {
 
   // --- Public API for React UI ---
 
-  public startWalkthrough(): void {
+  public setGarageCar(modelId: CarModelId, colorHex: number): void {
+    this.selectedCarModel = modelId;
+    this.selectedCarColor = colorHex;
+    this.showroom?.setCar(modelId, colorHex);
+    this.transport?.setPlayerCarSelection(modelId, colorHex);
+  }
+
+  public setGaragePaint(colorHex: number): void {
+    this.selectedCarColor = colorHex;
+    this.showroom?.setPaint(colorHex);
+    this.transport?.setPlayerCarSelection(this.selectedCarModel, colorHex);
+  }
+
+  public setGarageTint(tinted: boolean): void {
+    this.selectedCarTint = tinted;
+    this.selectedCarConfig = { ...this.selectedCarConfig, tintLevel: tinted ? 95 : 0 };
+    this.showroom?.setTint(tinted);
+    this.transport?.setPlayerCarTint(tinted);
+  }
+
+  public setGarageConfig(config: CarCustomConfig): void {
+    this.selectedCarConfig = { ...config };
+    this.selectedCarTint = config.tintLevel > 0;
+    this.showroom?.setConfig(config);
+    this.transport?.setPlayerCarConfig(config);
+  }
+
+  public setGarageCamera(preset: GarageCameraPreset): void {
+    this.showroom?.setCameraPreset(preset);
+  }
+
+  public setGarageHeight(heightNorm: number): void {
+    this.showroom?.setCameraHeight(heightNorm);
+  }
+
+  public setGarageEnvironment(env: GarageEnvironmentState): void {
+    this.showroom?.setEnvironment(env);
+  }
+
+  public addShowroomDragYaw(deltaRad: number): void {
+    this.showroom?.addDragYaw(deltaRad);
+  }
+
+  public addShowroomDragPitch(deltaNorm: number): void {
+    this.showroom?.addDragPitch(deltaNorm);
+  }
+
+  private enterShowroom(): void {
+    if (!this.showroom || this.showroomActive) return;
+    this.showroomActive = true;
+    this.showroomVisibilityBackups = [];
+    for (const child of this.scene.children) {
+      if (child === this.showroom.group || child === this.camera) continue;
+      if (child.visible) {
+        this.showroomVisibilityBackups.push({ obj: child, vis: child.visible });
+        child.visible = false;
+      }
+    }
+    this.showroom.group.visible = true;
+    this.showroom.setCar(this.selectedCarModel, this.selectedCarColor);
+    this.showroom.setConfig(this.selectedCarConfig);
+    this.footsteps.updateAmbient(0.016, 0, false, 0);
+  }
+
+  private exitShowroom(): void {
+    if (!this.showroom) return;
+    this.showroom.group.visible = false;
+    if (!this.showroomActive) return;
+    this.showroomActive = false;
+    for (const entry of this.showroomVisibilityBackups) {
+      entry.obj.visible = entry.vis;
+    }
+    this.showroomVisibilityBackups = [];
+  }
+
+  public launchWithMap(mode: 'school' | 'highway'): void {
     if (this.isPreloading) return;
     this.footsteps.unlock();
+    this.exitShowroom();
     this.paused = false;
-    if (this.started) {
-      this.emitHud();
-      return;
-    }
     this.started = true;
-    if (!this.restoredSaveOnBoot) {
+    this.transport?.setPlayerCarSelection(this.selectedCarModel, this.selectedCarColor);
+    this.transport?.setPlayerCarConfig(this.selectedCarConfig);
+    this.setMapMode(mode);
+    if (mode === 'school' && !this.restoredSaveOnBoot) {
       const facade = SPOTS.find((s) => s.id === 'facade') ?? SPOTS[0];
       this.applySpot(facade);
     }
     this.emitHud();
   }
 
+  public openGarage(): void {
+    this.transport?.exitCurrentVehicle();
+    this.keys.clear();
+    this.velX = 0;
+    this.velZ = 0;
+    this.paused = false;
+    this.started = false;
+    if (document.pointerLockElement === this.renderer?.domElement) {
+      document.exitPointerLock?.();
+    }
+    this.enterShowroom();
+    this.emitHud();
+  }
+
+  public startWalkthrough(): void {
+    this.launchWithMap(this.mapMode);
+  }
+
   public startNewGame(): void {
     if (this.isPreloading) return;
     this.footsteps.unlock();
+    this.exitShowroom();
     this.paused = false;
     this.started = true;
     this.restoredSaveOnBoot = false;
@@ -1297,6 +1460,8 @@ export class SchoolEngine {
 
   public teleportToSpot(spot: Spot): void {
     this.footsteps.unlock();
+    this.exitShowroom();
+    if (this.mapMode !== 'school') this.setMapMode('school');
     this.started = true;
     this.paused = false;
     this.applySpot(spot);
@@ -1447,6 +1612,8 @@ export class SchoolEngine {
     this.teacherBoards?.setQuality(preset);
     this.assemblyHall?.setQuality(preset);
     this.streetYard?.setQuality(preset);
+    this.kasbiDistrict?.setQuality(preset);
+    this.highwayCity?.setQuality(preset);
     this.basketball?.setQuality(preset);
     this.heldItems?.setQuality(preset);
     this.stage2Modules.forEach((m) => m.setQuality(preset));
@@ -1666,6 +1833,10 @@ export class SchoolEngine {
     this.startSleepTransition();
   }
 
+  public exitVehicle(): void {
+    this.transport?.exitCurrentVehicle();
+  }
+
   public openLibraryShelf(shelfIndex: number): void {
     if (this.libraryShelfOpen || this.bookReaderOpen) return;
     this.libraryShelfOpen = true;
@@ -1803,6 +1974,7 @@ export class SchoolEngine {
     this.phoneOpen = false;
     this.quizSubject = null;
     this.daySummaryOpen = false;
+    this.transport?.exitCurrentVehicle();
     this.subtitle = null;
     this.subtitleTimer = 0;
     this.runWarningCountDay = -1;
@@ -1946,6 +2118,7 @@ export class SchoolEngine {
   }
 
   private groundAt(x: number, z: number, curY: number): number {
+    if (this.mapMode === 'highway') return 0.06;
     let best = 0;
     const elevY = this.elevator?.getFloorHeightAt(x, z);
     if (elevY !== null && elevY !== undefined && elevY <= curY + 0.72 && elevY > best) {
@@ -1992,8 +2165,9 @@ export class SchoolEngine {
   }
 
   private collide(nx: number, nz: number, py: number): [number, number] {
-    let x = clamp(nx, -155, 155);
-    let z = clamp(nz, -155, 155);
+    const lim = this.mapMode === 'highway' ? 232 : 155;
+    let x = clamp(nx, -lim, lim);
+    let z = clamp(nz, -lim, lim);
     const r = this.PLAYER_R;
     const footY = py + 0.48;
     const headY = py + this.EYE_H;
@@ -2002,32 +2176,121 @@ export class SchoolEngine {
       for (let i = 0; i < this.col.length; i++) {
         const c = this.col[i];
         if (headY <= c[4] || footY >= c[5]) continue;
-        if (x + r <= c[0] || x - r >= c[2] || z + r <= c[1] || z - r >= c[3]) continue;
-        const dxL = x + r - c[0];
-        const dxR = c[2] - (x - r);
-        const dzN = z + r - c[1];
-        const dzS = c[3] - (z - r);
-        const m = Math.min(dxL, dxR, dzN, dzS);
-        if (m === dxL) x = c[0] - r;
-        else if (m === dxR) x = c[2] + r;
-        else if (m === dzN) z = c[1] - r;
-        else z = c[3] + r;
+        const cx = Math.max(c[0], Math.min(x, c[2]));
+        const cz = Math.max(c[1], Math.min(z, c[3]));
+        const dx = x - cx;
+        const dz = z - cz;
+        const distSq = dx * dx + dz * dz;
+        if (distSq >= r * r) continue;
+        if (distSq > 1e-6) {
+          const d = Math.sqrt(distSq);
+          const push = r - d;
+          x += (dx / d) * push;
+          z += (dz / d) * push;
+        } else {
+          const dxL = x + r - c[0];
+          const dxR = c[2] - (x - r);
+          const dzN = z + r - c[1];
+          const dzS = c[3] - (z - r);
+          const m = Math.min(dxL, dxR, dzN, dzS);
+          if (m === dxL) x = c[0] - r;
+          else if (m === dxR) x = c[2] + r;
+          else if (m === dzN) z = c[1] - r;
+          else z = c[3] + r;
+        }
       }
     }
-    // Also resolve closed interactive door & open window collisions + elevator shaft/door safety collisions
-    if (this.interactables) {
-      [x, z] = this.interactables.resolveDoorCollisions(x, z, py, r, this.EYE_H);
+    // Also resolve closed interactive door & open window collisions + elevator shaft/door safety collisions (school map only)
+    if (this.mapMode === 'school') {
+      if (this.interactables) {
+        [x, z] = this.interactables.resolveDoorCollisions(x, z, py, r, this.EYE_H);
+      }
+      if (this.interactiveWindows) {
+        [x, z] = this.interactiveWindows.resolveCollisions(x, z, py, r, this.EYE_H);
+      }
+      if (this.elevator) {
+        [x, z] = this.elevator.resolveCollisions(x, z, py, r, this.EYE_H);
+      }
+      if (this.restrooms) {
+        [x, z] = this.restrooms.resolveCollisions(x, z, py, r, this.EYE_H);
+      }
     }
-    if (this.interactiveWindows) {
-      [x, z] = this.interactiveWindows.resolveCollisions(x, z, py, r, this.EYE_H);
-    }
-    if (this.elevator) {
-      [x, z] = this.elevator.resolveCollisions(x, z, py, r, this.EYE_H);
-    }
-    if (this.restrooms) {
-      [x, z] = this.restrooms.resolveCollisions(x, z, py, r, this.EYE_H);
+    if (this.transport && py < 2.2) {
+      [x, z] = this.transport.resolvePlayerCollision(x, z, r);
     }
     return [x, z];
+  }
+
+  public setMapMode(mode: 'school' | 'highway'): void {
+    if (!this.highwayCity) return;
+    this.transport?.exitCurrentVehicle();
+    const prevMode = this.mapMode;
+    this.mapMode = mode;
+
+    if (mode === 'highway') {
+      // Hide heavy school geometry & NPCs while driving in Highway City
+      if (prevMode !== 'highway') {
+        this.schoolVisibilityBackups = [];
+        for (const child of this.scene.children) {
+          if (
+            child === this.highwayCity.group ||
+            child === this.transport?.group ||
+            child === this.showroom?.group ||
+            child === this.skyMesh ||
+            child === this.camera ||
+            child === this.sunLight.target ||
+            child instanceof THREE.Light ||
+            child.name === 'sky_dome' ||
+            child.name === 'clouds'
+          ) {
+            continue;
+          }
+          if (child.visible) {
+            this.schoolVisibilityBackups.push({ obj: child, vis: child.visible });
+            child.visible = false;
+          }
+        }
+      }
+      this.highwayCity.group.visible = true;
+      if (this.npcs) this.npcs.group.visible = false;
+      if (this.taskMarker) this.taskMarker.visible = false;
+      this.roomDimAmount = 0;
+      this.roomLocalLight.intensity = 0;
+      // CRITICAL: swap BOTH player AND transport vehicle colliders to highwayCity.colliders!
+      this.col = this.highwayCity.colliders;
+      this.transport?.setColliders(this.highwayCity.colliders);
+      this.transport?.setMapMode('highway');
+      this.footsteps.updateAmbient(0.016, 1.0, false, 0);
+      this.pos.set(-4.0, 0.08, 12.8);
+      this.smoothEyeY = 0.08;
+      this.yaw = -Math.PI * 0.14;
+      this.targetYaw = this.yaw;
+      this.pitch = 0.0;
+      this.targetPitch = 0.0;
+      this.fly = false;
+      this.showToast('Magistral shahar — mashina tanlangan');
+    } else {
+      for (const entry of this.schoolVisibilityBackups) {
+        entry.obj.visible = entry.vis;
+      }
+      this.schoolVisibilityBackups = [];
+      this.highwayCity.group.visible = false;
+      this.col = this.schoolCol;
+      this.transport?.setColliders(this.schoolCol);
+      this.transport?.setMapMode('school');
+      this.pos.set(0, 0.08, 41.5);
+      this.smoothEyeY = 0.08;
+      this.yaw = 0;
+      this.targetYaw = 0;
+      this.pitch = 0.18;
+      this.targetPitch = 0.18;
+      this.showToast('Kasbi maktabi xaritasi');
+    }
+    this.keys.clear();
+    this.velX = 0;
+    this.velZ = 0;
+    this.velY = 0;
+    this.emitHud();
   }
 
   public setPaused(paused: boolean): void {
@@ -2443,7 +2706,9 @@ export class SchoolEngine {
     this.interactCtx.playerFloorY = this.pos.y;
     this.interactCtx.lookDir.copy(this.lookVec);
     this.interactCtx.isFly = this.fly;
-    this.interactCtx.isBusy = Boolean(this.drinkFocus || this.pcFocus || this.toiletTransition);
+    this.interactCtx.isBusy = Boolean(
+      this.drinkFocus || this.pcFocus || this.toiletTransition || this.transport?.isRiding(),
+    );
     this.interactCtx.inElevator = this.isInsideElevator();
     this.interactCtx.heldItem = this.heldItem;
     this.interactCtx.basketballHolding = Boolean(this.basketball?.isHolding());
@@ -2527,6 +2792,18 @@ export class SchoolEngine {
     if (this.bookReaderOpen && e.code === 'Escape') {
       e.preventDefault();
       this.closeBookReader();
+      return;
+    }
+    if (
+      this.transport?.isRiding() &&
+      !this.phoneOpen &&
+      !this.quizSubject &&
+      !this.daySummaryOpen &&
+      (e.code === 'KeyE' || e.code === 'Escape') &&
+      !e.repeat
+    ) {
+      e.preventDefault();
+      this.transport.exitCurrentVehicle();
       return;
     }
     if (this.seatedReading && !this.bookReaderOpen && (e.code === 'KeyE' || e.code === 'Escape') && !e.repeat) {
@@ -3090,9 +3367,12 @@ export class SchoolEngine {
   }
 
   private emitHud(): void {
-    const location = resolveLocationName(this.pos.x, this.pos.y, this.pos.z, this.fly, this.rooms);
+    const isHwy = this.mapMode === 'highway';
+    const location = isHwy
+      ? 'Magistral shahar · Sinov'
+      : resolveLocationName(this.pos.x, this.pos.y, this.pos.z, this.fly, this.rooms);
     const dev = formatDevInfo(this.pos.x, this.pos.y, this.pos.z, this.yaw, this.fly, this.rooms);
-    const currentFloor = clamp(Math.round((this.pos.y - L1) / FH) + 1, 1, NF);
+    const currentFloor = isHwy ? 1 : clamp(Math.round((this.pos.y - L1) / FH) + 1, 1, NF);
     const busy = Boolean(
       this.drinkFocus ||
       this.pcFocus ||
@@ -3109,8 +3389,10 @@ export class SchoolEngine {
     const bball = this.basketball
       ? this.basketball.getHudState()
       : { nearCourt: false, canPickup: false, holding: false, charge: 0, score: 0, lastPoints: 0 };
-    const interaction =
+    const rawInteraction =
       this.started && !this.paused && !busy ? this.interactionRegistry.getPrompt() : null;
+    const interaction =
+      isHwy && rawInteraction && !rawInteraction.id.startsWith('vehicle_') ? null : rawInteraction;
     const dayIdx = gameClock.dayIndex();
     const gpa = this.academics.getGpa();
     const activeLesson = getActiveLesson(gameClock.now());
@@ -3167,8 +3449,11 @@ export class SchoolEngine {
       bookReaderOpen: this.bookReaderOpen,
       readerBellAlert: this.readerBellAlert,
       seatedReading: Boolean(this.seatedReading),
-      subtitle: this.subtitle,
-      activeTask: this.settings.showNpcs && gameClock.phase() !== 'tun' ? this.npcTasks.getHud() : null,
+      subtitle: isHwy ? null : this.subtitle,
+      activeTask:
+        !isHwy && this.settings.showNpcs && gameClock.phase() !== 'tun'
+          ? this.npcTasks.getHud()
+          : null,
       life: {
         balance: this.economy.getBalance(),
         weekday: getWeekdayName(dayIdx),
@@ -3190,10 +3475,14 @@ export class SchoolEngine {
         activeLessonName: activeLesson ? activeLesson.note : null,
         canTakeQuiz: Boolean(activeLesson && !this.academics.hasDoneQuizToday(activeLesson.note, dayIdx)),
         distanceToTarget,
+        playerPos: { x: this.pos.x, z: this.pos.z, yaw: this.yaw },
+        targetPos: hasTarget ? { x: this.taskMarkerAnchor.x, z: this.taskMarkerAnchor.z } : null,
       },
       phoneOpen: this.phoneOpen,
       quizSubject: this.quizSubject,
       daySummaryOpen: this.daySummaryOpen,
+      vehicle: this.transport?.getActiveVehicle() ?? null,
+      mapMode: this.mapMode,
     });
   }
 
@@ -3222,6 +3511,15 @@ export class SchoolEngine {
     }
 
     if (!this.contextLost) {
+      // 3D Garage / Showroom turntable view when not inside a map
+      if (!this.started && this.showroom) {
+        if (!this.showroomActive) this.enterShowroom();
+        this.showroom.update(dt, this.camera);
+        this.renderer.render(this.scene, this.camera);
+        this.scheduleNextFrame();
+        return;
+      }
+
       // Stagger GPU texture uploads during walkthrough when not actively preloading
       if (!this.isPreloading) {
         this.matLib.tickTextureUploads(this.renderer, 2);
@@ -3304,7 +3602,10 @@ export class SchoolEngine {
         }
       }
 
-      this.updatePlayer(dt);
+      const ridingNow = Boolean(this.transport?.isRiding());
+      if (!ridingNow) {
+        this.updatePlayer(dt);
+      }
       // Auto-return held library book if player leaves the library
       if (
         this.heldItem === 'book' &&
@@ -3385,68 +3686,73 @@ export class SchoolEngine {
       const activeLesson = getActiveLesson(gameClock.now());
       const lessonMinutesElapsed = activeLesson ? gameClock.now() - activeLesson.startMin : null;
       const curPhase = gameClock.phase();
-      this.npcs?.update(
-        dt,
-        curPhase,
-        this.paused || Boolean(this.pcFocus),
-        this.settings.showNpcs,
-        {
-          x: this.pos.x,
-          y: this.pos.y,
-          z: this.pos.z,
-          speed: Math.hypot(this.velX, this.velZ),
-          dayIndex: activeDay,
-          quality: this.settings.quality,
-          lessonMinutesElapsed,
-          onReaction: (kind, speaker) => {
-            if (!this.started || this.paused || this.pcFocus || this.bookReaderOpen) return;
-            if (kind === 'runWarning') {
-              if (this.runWarningCountDay !== activeDay) {
-                this.runWarningCountDay = activeDay;
-                this.runWarningCount = 0;
+      if (this.mapMode === 'school') {
+        this.npcs?.update(
+          dt,
+          curPhase,
+          this.paused || Boolean(this.pcFocus),
+          this.settings.showNpcs,
+          {
+            x: this.pos.x,
+            y: this.pos.y,
+            z: this.pos.z,
+            speed: Math.hypot(this.velX, this.velZ),
+            dayIndex: activeDay,
+            quality: this.settings.quality,
+            lessonMinutesElapsed,
+            onReaction: (kind, speaker) => {
+              if (!this.started || this.paused || this.pcFocus || this.bookReaderOpen) return;
+              if (kind === 'runWarning') {
+                if (this.runWarningCountDay !== activeDay) {
+                  this.runWarningCountDay = activeDay;
+                  this.runWarningCount = 0;
+                }
+                this.runWarningCount++;
+                if (this.runWarningCount >= 2) {
+                  this.needs.adjustMood(-2);
+                  this.academics.adjustReputation(-2);
+                }
+                this.showSubtitle(DIALOGUE.runWarning(speaker));
+              } else if (kind === 'skipClass') {
+                this.showSubtitle(DIALOGUE.skipClass(speaker));
+              } else if (kind === 'lateEntry') {
+                this.showSubtitle(DIALOGUE.lateEntry(speaker));
               }
-              this.runWarningCount++;
-              if (this.runWarningCount >= 2) {
-                this.needs.adjustMood(-2);
-                this.academics.adjustReputation(-2);
-              }
-              this.showSubtitle(DIALOGUE.runWarning(speaker));
-            } else if (kind === 'skipClass') {
-              this.showSubtitle(DIALOGUE.skipClass(speaker));
-            } else if (kind === 'lateEntry') {
-              this.showSubtitle(DIALOGUE.lateEntry(speaker));
-            }
+            },
           },
-        },
-      );
+        );
 
-      // Update floating 3D waypoint diamond above active job or NPC task target
-      if (this.taskMarker) {
-        const showMarker =
-          this.started &&
-          !this.pcFocus &&
-          (Boolean(curJobState) || (this.settings.showNpcs && curPhase !== 'tun')) &&
-          this.resolveTaskTargetPos(this.taskMarkerAnchor);
-        this.taskMarker.visible = showMarker;
-        if (showMarker) {
-          const mat = this.taskMarker.material as THREE.MeshBasicMaterial;
-          mat.color.setHex(curJobState ? 0x34d399 : 0x38bdf8);
-          const step = this.npcTasks.getCurrentStep();
-          const liftY = curJobState
-            ? curJobState.target.liftY
-            : step && (step.anchor === 'teachersRoom' || step.anchor === 'reception')
-              ? 1.55
-              : 2.35;
-          this.taskMarker.position.set(
-            this.taskMarkerAnchor.x,
-            this.taskMarkerAnchor.y + liftY + Math.sin(this.elapsed * 3.4) * 0.14,
-            this.taskMarkerAnchor.z,
-          );
-          this.taskMarker.rotation.y = this.elapsed * 2.1;
-          const dist = this.taskMarker.position.distanceTo(this.pos);
-          const s = clamp(0.85 + dist * 0.02, 0.85, 1.9);
-          this.taskMarker.scale.setScalar(s);
+        // Update floating 3D waypoint diamond above active job or NPC task target
+        if (this.taskMarker) {
+          const showMarker =
+            this.started &&
+            !this.pcFocus &&
+            (Boolean(curJobState) || (this.settings.showNpcs && curPhase !== 'tun')) &&
+            this.resolveTaskTargetPos(this.taskMarkerAnchor);
+          this.taskMarker.visible = showMarker;
+          if (showMarker) {
+            const mat = this.taskMarker.material as THREE.MeshBasicMaterial;
+            mat.color.setHex(curJobState ? 0x34d399 : 0x38bdf8);
+            const step = this.npcTasks.getCurrentStep();
+            const liftY = curJobState
+              ? curJobState.target.liftY
+              : step && (step.anchor === 'teachersRoom' || step.anchor === 'reception')
+                ? 1.55
+                : 2.35;
+            this.taskMarker.position.set(
+              this.taskMarkerAnchor.x,
+              this.taskMarkerAnchor.y + liftY + Math.sin(this.elapsed * 3.4) * 0.14,
+              this.taskMarkerAnchor.z,
+            );
+            this.taskMarker.rotation.y = this.elapsed * 2.1;
+            const dist = this.taskMarker.position.distanceTo(this.pos);
+            const s = clamp(0.85 + dist * 0.02, 0.85, 1.9);
+            this.taskMarker.scale.setScalar(s);
+          }
         }
+      } else {
+        if (this.npcs) this.npcs.group.visible = false;
+        if (this.taskMarker) this.taskMarker.visible = false;
       }
 
       if (this.started && !this.isPreloading) {
@@ -3458,18 +3764,20 @@ export class SchoolEngine {
       }
 
       this.heldItems?.update(dt, busy || this.paused ? 0 : Math.hypot(this.velX, this.velZ));
-      if (this.interactables) {
-        this.interactables.update(dt, this.pos.x, this.pos.y, this.pos.z, this.yaw, this.fly, this.camera, busy);
+      if (this.mapMode === 'school') {
+        if (this.interactables) {
+          this.interactables.update(dt, this.pos.x, this.pos.y, this.pos.z, this.yaw, this.fly, this.camera, busy);
+        }
+        this.interactiveWindows?.update(
+          dt,
+          this.camera.position.x,
+          this.camera.position.y,
+          this.camera.position.z,
+          this.settings.chunkDistance,
+        );
+        this.corridorFurn?.update(dt);
+        this.restrooms?.update(dt, this.pos.x, this.pos.y, this.pos.z);
       }
-      this.interactiveWindows?.update(
-        dt,
-        this.camera.position.x,
-        this.camera.position.y,
-        this.camera.position.z,
-        this.settings.chunkDistance,
-      );
-      this.corridorFurn?.update(dt);
-      this.restrooms?.update(dt, this.pos.x, this.pos.y, this.pos.z);
       if (
         this.started &&
         !this.paused &&
@@ -3500,7 +3808,10 @@ export class SchoolEngine {
         streetYard: this.streetYard,
       });
 
-      const zLight = this.archDetails?.getZoneLightState(this.pos.x, this.pos.y, this.pos.z);
+      const zLight =
+        this.mapMode === 'school'
+          ? this.archDetails?.getZoneLightState(this.pos.x, this.pos.y, this.pos.z)
+          : null;
       const wantDim = zLight && zLight.zoneId !== null && !zLight.lit ? 1 : 0;
       this.roomDimAmount += (wantDim - this.roomDimAmount) * (1 - Math.exp(-8 * dt));
       const d = this.roomDimAmount;
@@ -3527,11 +3838,11 @@ export class SchoolEngine {
         pl.intensity = base * localScale;
       }
 
-      // Outdoor wind/bird ambient volume rises outdoors or next to open windows;
-      // soft crowd murmur rises on breaks, stays hushed during class, and mutes at night or when NPCs are off.
+      // Isolate audio cleanly on Highway City (zero indoor school crowd murmur / AC hum)
+      const isSchoolAudio = this.mapMode === 'school';
       const npcPhase = gameClock.phase();
       const crowdLevel =
-        !this.settings.showNpcs || npcPhase === 'tun'
+        !isSchoolAudio || !this.settings.showNpcs || npcPhase === 'tun'
           ? 0
           : npcPhase === 'tanaffus'
             ? 0.58
@@ -3542,37 +3853,91 @@ export class SchoolEngine {
                 : 0.06;
       this.footsteps.updateAmbient(
         dt,
-        outdoorExp,
+        isSchoolAudio ? outdoorExp : 1.0,
         this.started && !this.paused && !this.contextLost && !this.isPreloading,
         crowdLevel,
       );
 
-      this.basketball?.update(dt, this.pos.x, this.pos.y, this.pos.z, this.camera, this.fly, busy);
-      this.teacherBoards?.update();
-      this.streetYard?.update(dt, this.elapsed);
-      this.updateTreeWind?.(this.elapsed, this.settings.quality);
-      if (
-        this.settings.quality !== 'low' &&
-        (!this.isSoftwareGl || Math.floor(this.elapsed * 12) !== Math.floor((this.elapsed - dt) * 12))
-      ) {
-        this.updateFlags(this.elapsed);
+      if (this.mapMode === 'school') {
+        this.basketball?.update(dt, this.pos.x, this.pos.y, this.pos.z, this.camera, this.fly, busy);
+        this.teacherBoards?.update();
+        this.streetYard?.update(dt, this.elapsed);
       }
+      if (this.transport) {
+        const gMin = gameClock.now();
+        const nightLvl = gMin >= 20 * 60 || gMin < 6 * 60 ? 1 : gMin >= 18.5 * 60 ? (gMin - 18.5 * 60) / 90 : 0;
+        if (this.mapMode === 'school') this.kasbiDistrict?.setNightLevel(nightLvl);
+        this.highwayCity?.setNightLevel(nightLvl);
+        const tlPhase = this.streetYard?.getTrafficLightPhase() ?? 'green';
+        let throttle = 0;
+        let steer = 0;
+        if (this.transport.isRiding() && this.started && !this.paused && !this.phoneOpen) {
+          if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) throttle += 1;
+          if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) throttle -= 1;
+          if (this.keys.has('KeyA') || this.keys.has('ArrowLeft')) steer += 1;
+          if (this.keys.has('KeyD') || this.keys.has('ArrowRight')) steer -= 1;
+          if (this.joy.active) {
+            throttle += clamp(-this.joy.dy / 46, -1, 1);
+            steer += clamp(-this.joy.dx / 46, -1, 1);
+          }
+          throttle = clamp(throttle, -1, 1);
+          steer = clamp(steer, -1, 1);
+        }
+        const rideCam = this.transport.update(
+          dt,
+          this.settings.quality,
+          nightLvl,
+          tlPhase,
+          this.pos,
+          {
+            throttle,
+            steer,
+            sprint: this.run || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'),
+          },
+        );
+        if (this.mapMode === 'highway') this.highwayCity?.update(dt);
+        if (rideCam) {
+          this.pos.copy(rideCam.vehiclePos);
+          if (this.mapMode === 'highway' && this.highwayCity) {
+            const vHud = this.transport.getActiveVehicle();
+            if (vHud && this.highwayCity.checkPoleImpact(rideCam.vehiclePos.x, rideCam.vehiclePos.z, rideCam.vehicleYaw, vHud.speedKmh)) {
+              this.showToast('Ustun urilib quladi!');
+            }
+          }
+          this.yaw = rideCam.vehicleYaw + Math.PI;
+          this.smoothEyeY = rideCam.vehiclePos.y;
+          const lerpAmt = 1 - Math.exp(-9 * dt);
+          this.camera.position.lerp(rideCam.cameraPos, lerpAmt);
+          this.camera.lookAt(rideCam.cameraLookAt);
+        }
+      }
+      if (this.mapMode === 'school') {
+        this.updateTreeWind?.(this.elapsed, this.settings.quality);
+        if (
+          this.settings.quality !== 'low' &&
+          (!this.isSoftwareGl || Math.floor(this.elapsed * 12) !== Math.floor((this.elapsed - dt) * 12))
+        ) {
+          this.updateFlags(this.elapsed);
+        }
 
-      // Stage 6+: Real camera-frustum + floor-band + per-room LOD + 30m tree grid & interactable culling before draw pass
-      this.optimizer.updateFrameCulling(
-        this.camera,
-        this.pos.x,
-        this.pos.y,
-        this.pos.z,
-        this.fly,
-        this.settings.quality,
-        this.zoneTargets,
-        this.interactables,
-        dt,
-        this.rooms,
-        this.lowPolishActive,
-        this.settings.chunkDistance,
-      );
+        // Stage 6+: Real camera-frustum + floor-band + per-room LOD + 30m tree grid & interactable culling before draw pass
+        this.optimizer.updateFrameCulling(
+          this.camera,
+          this.pos.x,
+          this.pos.y,
+          this.pos.z,
+          this.fly,
+          this.settings.quality,
+          this.zoneTargets,
+          this.interactables,
+          dt,
+          this.rooms,
+          this.lowPolishActive,
+          this.settings.chunkDistance,
+        );
+      } else if (this.taskMarker) {
+        this.taskMarker.visible = false;
+      }
 
       if (this.lowPolishActive) {
         this.updateLowFollowingSun(false);
@@ -3718,6 +4083,13 @@ export class SchoolEngine {
     this.canteenBuffet = null;
     this.npcs?.dispose();
     this.npcs = null;
+    this.transport?.dispose();
+    this.transport = null;
+    this.kasbiDistrict?.dispose();
+    this.kasbiDistrict = null;
+    this.highwayCity?.dispose();
+    this.showroom?.dispose();
+    this.highwayCity = null;
     if (this.taskMarker) {
       this.taskMarker.geometry.dispose();
       (this.taskMarker.material as THREE.Material).dispose();

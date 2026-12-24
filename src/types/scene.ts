@@ -3,6 +3,7 @@ import type { SchedulePhase } from '../sim/schedule';
 import type { ShopItemId, WalletTransaction } from '../sim/economy';
 import type { GradeRecord } from '../sim/academics';
 import type { ActiveJobState, JobId } from '../sim/jobs';
+import type { ActiveVehicleHud } from '../world/transportSystem';
 
 export type QualityPreset = 'low' | 'medium' | 'high';
 
@@ -239,6 +240,8 @@ export interface HudSnapshot {
   phoneOpen: boolean;
   quizSubject: string | null;
   daySummaryOpen: boolean;
+  vehicle: ActiveVehicleHud | null;
+  mapMode: 'school' | 'highway';
 }
 
 export interface LifeHudSnapshot {
@@ -262,6 +265,8 @@ export interface LifeHudSnapshot {
   activeLessonName: string | null;
   canTakeQuiz: boolean;
   distanceToTarget: number | null;
+  playerPos: { x: number; z: number; yaw: number };
+  targetPos: { x: number; z: number } | null;
 }
 
 export interface JoystickState {

@@ -9,7 +9,9 @@ import {
   BatteryLow,
   BatteryMedium,
   BatteryWarning,
+  Bike,
   BookOpen,
+  Car,
   CircleDot,
   ClipboardCheck,
   ClipboardList,
@@ -53,12 +55,32 @@ import {
   Volume2,
   Wallet,
   Wind,
+  Wrench,
   X,
 } from 'lucide-react';
 import { SPOTS } from '../engine/constants';
 import { SchoolEngine } from '../engine/schoolEngine';
 import { formatSom } from '../sim/economy';
 import { NEEDS_CONFIG } from '../sim/needs';
+import {
+  DEFAULT_GARAGE_ENV,
+  SHOWROOM_CARS,
+  SHOWROOM_PAINTS,
+  type GarageEnvironmentState,
+} from '../world/showroomStage';
+import {
+  DEFAULT_CAR_CONFIG,
+  type CarCustomConfig,
+  type CarModelId,
+  type GarageCameraPreset,
+} from '../world/carCatalog';
+import {
+  GaragePanel,
+  GarageSpecsStrip,
+  loadSavedBuilds,
+  persistSavedBuilds,
+  type SavedGarageBuild,
+} from './GaragePanel';
 import type {
   HudSnapshot,
   InteractionIconName,
@@ -264,10 +286,14 @@ const INITIAL_HUD: HudSnapshot = {
     activeLessonName: null,
     canTakeQuiz: false,
     distanceToTarget: null,
+    playerPos: { x: 0, z: 32, yaw: 0 },
+    targetPos: null,
   },
   phoneOpen: false,
   quizSubject: null,
   daySummaryOpen: false,
+  vehicle: null,
+  mapMode: 'school',
 };
 
 const INITIAL_SETTINGS: UserSettings = {
@@ -325,6 +351,23 @@ export default function SchoolWalkthrough() {
   const [pcSession, setPcSession] = useState<PcSession | null>(null);
   const [loading, setLoading] = useState<LoadingProgress>(INITIAL_LOADING);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [selectedCar, setSelectedCar] = useState<CarModelId>('onix');
+  const [selectedPaint, setSelectedPaint] = useState<number>(SHOWROOM_PAINTS[0].hex);
+  const [carConfig, setCarConfig] = useState<CarCustomConfig>({ ...DEFAULT_CAR_CONFIG });
+  const [cameraPreset, setCameraPreset] = useState<GarageCameraPreset>('orbit');
+  const [cameraHeight, setCameraHeight] = useState<number>(0.34);
+  const [garageEnv, setGarageEnv] = useState<GarageEnvironmentState>({ ...DEFAULT_GARAGE_ENV });
+  const [garagePanelOpen, setGaragePanelOpen] = useState(false);
+  const [savedBuilds, setSavedBuilds] = useState<SavedGarageBuild[]>(() =>
+    typeof window !== 'undefined' ? loadSavedBuilds() : [],
+  );
+  const [showMapPicker, setShowMapPicker] = useState(false);
+  const garageDragRef = useRef<{ active: boolean; lastX: number; lastY: number }>({
+    active: false,
+    lastX: 0,
+    lastY: 0,
+  });
+  const carTint = carConfig.tintLevel > 0;
 
   const started = hud.started;
   const hudRef = useRef(hud);
@@ -1006,6 +1049,46 @@ export default function SchoolWalkthrough() {
         </div>
       )}
 
+      {/* Stage 10 Active Vehicle Speedometer & Exit Pill */}
+      {started && hud.vehicle && !pcSession && !hud.phoneOpen && (
+        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 rounded-xl bg-[#0d141f]/92 border border-sky-400/40 px-4 py-2 text-white shadow-2xl">
+          {hud.vehicle.kind === 'bike' ? (
+            <Bike className="w-5 h-5 text-sky-300 shrink-0" aria-hidden="true" />
+          ) : (
+            <Car className="w-5 h-5 text-sky-300 shrink-0" aria-hidden="true" />
+          )}
+          <div className="min-w-0">
+            <div className="text-[10px] font-semibold uppercase tracking-wider text-sky-300/85 leading-none">
+              {hud.vehicle.name}
+            </div>
+            <div className="flex items-baseline gap-1 mt-0.5">
+              <span className="font-mono-data text-lg font-bold tabular-nums leading-none">
+                {hud.vehicle.speedKmh}
+              </span>
+              <span className="text-[10px] text-slate-300">km/soat</span>
+            </div>
+          </div>
+          <span
+            title="Svetofor"
+            className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+              hud.vehicle.lightState === 'green'
+                ? 'bg-emerald-400'
+                : hud.vehicle.lightState === 'yellow'
+                  ? 'bg-amber-400'
+                  : 'bg-rose-500'
+            }`}
+          />
+          <button
+            type="button"
+            onClick={() => engineRef.current?.exitVehicle()}
+            className="inline-flex items-center gap-1 rounded-lg bg-white/10 hover:bg-white/20 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
+          >
+            <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>E</span>
+          </button>
+        </div>
+      )}
+
       {/* Contextual Icon-Only Action Prompt ([E] + Lucide SVG icon) */}
       {started && hud.interaction && !pcSession && !hud.busy && openPanel === 'none' && (
         <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-30">
@@ -1070,6 +1153,37 @@ export default function SchoolWalkthrough() {
               className="w-8 h-8 flex items-center justify-center rounded-md text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
             >
               <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div className="mb-3 grid grid-cols-2 gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                engineRef.current?.setMapMode('school');
+                setOpenPanel('none');
+              }}
+              className={`py-2 px-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                hud.mapMode === 'school'
+                  ? 'bg-[#1f53bd] text-white'
+                  : 'bg-white/8 text-slate-300 hover:bg-white/15'
+              }`}
+            >
+              Kasbi maktabi
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                engineRef.current?.setMapMode('highway');
+                setOpenPanel('none');
+              }}
+              className={`py-2 px-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                hud.mapMode === 'highway'
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-white/8 text-slate-300 hover:bg-white/15'
+              }`}
+            >
+              Magistral (sinov)
             </button>
           </div>
 
@@ -1626,6 +1740,50 @@ export default function SchoolWalkthrough() {
                   </button>
                 </div>
 
+                <div className="grid grid-cols-2 gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      engineRef.current?.setMapMode('school');
+                      handleResumeGame();
+                    }}
+                    className={`h-10 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                      hud.mapMode === 'school'
+                        ? 'border-sky-400/60 bg-sky-500/20 text-sky-100'
+                        : 'border-white/10 bg-white/5 hover:bg-white/12 text-slate-300'
+                    }`}
+                  >
+                    Kasbi maktabi
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      engineRef.current?.setMapMode('highway');
+                      handleResumeGame();
+                    }}
+                    className={`h-10 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                      hud.mapMode === 'highway'
+                        ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-100'
+                        : 'border-white/10 bg-white/5 hover:bg-white/12 text-slate-300'
+                    }`}
+                  >
+                    Magistral shahar
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMapPicker(false);
+                    setStartView('home');
+                    engineRef.current?.openGarage();
+                  }}
+                  className="w-full h-11 flex items-center justify-center gap-2 rounded-xl border border-sky-400/30 bg-sky-500/15 hover:bg-sky-500/25 text-xs font-semibold text-sky-100 transition-colors cursor-pointer"
+                >
+                  <Car className="w-4 h-4 text-sky-300 shrink-0" aria-hidden="true" />
+                  <span>Garaj · Mashina va kraska</span>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => engineRef.current?.startNewDay()}
@@ -1867,152 +2025,392 @@ export default function SchoolWalkthrough() {
         </div>
       )}
 
-      {/* Bosh sahifa: Left-Anchored Editorial Game Start Screen over live orbiting 3D campus */}
+      {/* Bosh sahifa: Full-viewport 3D Car Garage / Showroom with model switcher, paint kraska, and map picker */}
       {!started && !errorMsg && (
-        <div className="fixed inset-0 z-40 flex items-end sm:items-center justify-start p-4 sm:pl-10 lg:pl-16 bg-gradient-to-t sm:bg-gradient-to-r from-[#090f18]/92 via-[#0c1420]/58 to-transparent">
-          <div className="w-full max-w-[430px] rounded-2xl border border-white/14 bg-[#0d1520]/94 p-6 shadow-2xl">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <div className="text-[11px] font-medium uppercase tracking-[0.18em] text-sky-400">
-                  Qashqadaryo · Kasbi tumani
+        <div
+          className="fixed inset-0 z-40 flex flex-col justify-between p-4 sm:p-6 select-none"
+          onPointerDown={(e) => {
+            if ((e.target as HTMLElement).closest('button, input, label, [data-garage-ui="true"]')) return;
+            garageDragRef.current = { active: true, lastX: e.clientX, lastY: e.clientY };
+          }}
+          onPointerMove={(e) => {
+            if (!garageDragRef.current.active) return;
+            const dx = e.clientX - garageDragRef.current.lastX;
+            const dy = e.clientY - garageDragRef.current.lastY;
+            garageDragRef.current.lastX = e.clientX;
+            garageDragRef.current.lastY = e.clientY;
+            engineRef.current?.addShowroomDragYaw(dx * 0.008);
+            if (Math.abs(dy) > 0) {
+              const nextH = Math.max(0.08, Math.min(1.0, cameraHeight + dy * 0.003));
+              setCameraHeight(nextH);
+              engineRef.current?.addShowroomDragPitch(dy * 0.003);
+            }
+          }}
+          onPointerUp={() => {
+            garageDragRef.current.active = false;
+          }}
+          onPointerCancel={() => {
+            garageDragRef.current.active = false;
+          }}
+        >
+          {/* Top Bar: Minimal Brand Title + Quality/Settings controls */}
+          <div className="flex items-start justify-between gap-4 pointer-events-none">
+            <div className="pointer-events-auto">
+              <div data-garage-ui="true" className="rounded-2xl border border-white/12 bg-[#0d1520]/82 px-4 py-2.5 shadow-2xl backdrop-blur-md">
+                <div className="text-[11px] font-medium text-sky-400">
+                  3D Garaj · Kasbi-city
                 </div>
-                <h1 className="mt-1 text-3xl font-bold tracking-tight text-white">Kasbi-city</h1>
+                <div className="mt-0.5 flex items-baseline gap-2.5">
+                  <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
+                    {SHOWROOM_CARS.find((c) => c.id === selectedCar)?.label}
+                  </h1>
+                  <span className="text-xs font-medium text-slate-300">
+                    {SHOWROOM_CARS.find((c) => c.id === selectedCar)?.tag}
+                  </span>
+                </div>
               </div>
-              {startView !== 'home' && (
+              {startView === 'home' && !showMapPicker && (
+                <GarageSpecsStrip modelId={selectedCar} />
+              )}
+            </div>
+
+            <div data-garage-ui="true" className="pointer-events-auto flex items-center gap-2">
+              {startView !== 'home' ? (
                 <button
                   type="button"
-                  aria-label="Orqaga"
                   onClick={() => setStartView('home')}
-                  className="h-10 px-3 flex items-center gap-1.5 rounded-xl bg-white/8 hover:bg-white/14 text-xs font-semibold text-slate-200 transition-colors cursor-pointer"
+                  className="h-10 px-3.5 flex items-center gap-1.5 rounded-xl border border-white/14 bg-[#0d1520]/88 hover:bg-[#162235] text-xs font-semibold text-white transition-colors cursor-pointer"
                 >
                   <ArrowLeft className="w-4 h-4" aria-hidden="true" />
                   <span>Orqaga</span>
                 </button>
-              )}
-            </div>
-
-            {startView === 'home' && (
-              <>
-                <p className="mt-2 text-xs sm:text-sm text-slate-300 leading-relaxed">
-                  Kasbi ixtisoslashtirilgan maktabi bo'ylab hayot simulyatori va 3D sayr
-                </p>
-
-                {/* Primary & Secondary Play Actions */}
-                <div className="mt-5 space-y-2.5">
+              ) : (
+                <>
+                  <div className="hidden sm:flex items-center gap-1 rounded-xl border border-white/12 bg-[#0d1520]/82 p-1 backdrop-blur-md">
+                    {QUALITY_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => handleUpdateSetting({ quality: opt.id })}
+                        className={`h-8 px-2.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                          settings.quality === opt.id
+                            ? 'bg-[#1f53bd] text-white'
+                            : 'text-slate-300 hover:bg-white/10'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    aria-pressed={garagePanelOpen}
+                    onClick={() => setGaragePanelOpen((v) => !v)}
+                    className={`h-10 px-3 flex items-center gap-1.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                      garagePanelOpen
+                        ? 'border-sky-400 bg-[#1f53bd] text-white'
+                        : 'border-white/12 bg-[#0d1520]/82 hover:bg-[#162235] text-slate-100'
+                    }`}
+                  >
+                    <Wrench className="w-4 h-4" aria-hidden="true" />
+                    <span className="hidden sm:inline">Garaj</span>
+                  </button>
                   <button
                     type="button"
                     disabled={loading.active || !loading.ready}
-                    onClick={handleStartContinue}
-                    className={`w-full h-12 flex items-center justify-center gap-2 rounded-xl font-semibold text-sm tracking-wide transition-colors ${
+                    onClick={() => setStartView('spots')}
+                    className="h-10 px-3 flex items-center gap-1.5 rounded-xl border border-white/12 bg-[#0d1520]/82 hover:bg-[#162235] text-xs font-semibold text-slate-100 transition-colors cursor-pointer disabled:opacity-45 whitespace-nowrap shrink-0"
+                  >
+                    <MapPin className="w-4 h-4 text-sky-300" aria-hidden="true" />
+                    <span className="hidden sm:inline">Manzillar</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStartView('settings')}
+                    className="h-10 px-3 flex items-center gap-1.5 rounded-xl border border-white/12 bg-[#0d1520]/82 hover:bg-[#162235] text-xs font-semibold text-slate-100 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <SlidersHorizontal className="w-4 h-4 text-amber-300" aria-hidden="true" />
+                    <span className="hidden sm:inline">Sozlamalar</span>
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* Center area: open canvas for 360° dragging + optional right-side GaragePanel */}
+          {startView === 'home' && !showMapPicker && (
+            <div className="flex-1 flex items-end justify-end relative pointer-events-none py-2">
+              <div className="w-full flex items-end justify-center pointer-events-none">
+                <div className="text-[11px] text-slate-400/80 tracking-wide">
+                  {cameraPreset === 'interior'
+                    ? 'Salon ichida chapga-o‘ngga suring'
+                    : 'Aylantirish va balandlik uchun suring'}
+                </div>
+              </div>
+              <div className="absolute right-0 top-1/2 -translate-y-1/2 z-10">
+                <GaragePanel
+                  open={garagePanelOpen}
+                  onClose={() => setGaragePanelOpen(false)}
+                  selectedCar={selectedCar}
+                  selectedPaint={selectedPaint}
+                  config={carConfig}
+                  cameraPreset={cameraPreset}
+                  cameraHeight={cameraHeight}
+                  env={garageEnv}
+                  savedBuilds={savedBuilds}
+                  onChangeConfig={(next) => {
+                    setCarConfig(next);
+                    engineRef.current?.setGarageConfig(next);
+                  }}
+                  onChangeCamera={(preset) => {
+                    setCameraPreset(preset);
+                    engineRef.current?.setGarageCamera(preset);
+                  }}
+                  onChangeHeight={(norm) => {
+                    setCameraHeight(norm);
+                    engineRef.current?.setGarageHeight(norm);
+                  }}
+                  onChangeEnv={(next) => {
+                    setGarageEnv(next);
+                    engineRef.current?.setGarageEnvironment(next);
+                  }}
+                  onSaveBuild={(name) => {
+                    const next: SavedGarageBuild[] = [
+                      {
+                        id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                        name,
+                        modelId: selectedCar,
+                        colorHex: selectedPaint,
+                        config: { ...carConfig },
+                        favorite: false,
+                        createdAt: Date.now(),
+                      },
+                      ...savedBuilds,
+                    ];
+                    setSavedBuilds(next);
+                    persistSavedBuilds(next);
+                  }}
+                  onLoadBuild={(b) => {
+                    setSelectedCar(b.modelId);
+                    setSelectedPaint(b.colorHex);
+                    setCarConfig({ ...b.config });
+                    engineRef.current?.setGarageCar(b.modelId, b.colorHex);
+                    engineRef.current?.setGarageConfig(b.config);
+                  }}
+                  onToggleFavorite={(id) => {
+                    const next = savedBuilds.map((b) =>
+                      b.id === id ? { ...b, favorite: !b.favorite } : b,
+                    );
+                    setSavedBuilds(next);
+                    persistSavedBuilds(next);
+                  }}
+                  onDeleteBuild={(id) => {
+                    const next = savedBuilds.filter((b) => b.id !== id);
+                    setSavedBuilds(next);
+                    persistSavedBuilds(next);
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Map Selection Modal after clicking "O'ynash" */}
+          {startView === 'home' && showMapPicker && (
+            <div
+              data-garage-ui="true"
+              className="mx-auto my-auto w-full max-w-2xl rounded-2xl border border-white/16 bg-[#0d1520]/94 p-5 sm:p-6 shadow-2xl backdrop-blur-lg"
+            >
+              <div className="flex items-center justify-between mb-4">
+                <div>
+                  <div className="text-[10px] font-semibold uppercase tracking-[0.2em] text-sky-400">
+                    Xaritani tanlang
+                  </div>
+                  <h2 className="mt-0.5 text-xl font-bold text-white">Qayerda boshlaysiz?</h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowMapPicker(false)}
+                  aria-label="Yopish"
+                  className="w-9 h-9 rounded-xl bg-white/8 hover:bg-white/16 text-slate-200 inline-flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMapPicker(false);
+                    engineRef.current?.launchWithMap('school');
+                  }}
+                  className="group text-left rounded-xl border border-sky-400/30 hover:border-sky-400/80 bg-gradient-to-br from-sky-950/80 to-[#111c2d] p-4 transition-all cursor-pointer"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="w-10 h-10 rounded-lg bg-sky-500/20 text-sky-300 inline-flex items-center justify-center">
+                      <House className="w-5 h-5" aria-hidden="true" />
+                    </span>
+                    <Play className="w-4 h-4 text-sky-300 opacity-70 group-hover:opacity-100" aria-hidden="true" />
+                  </div>
+                  <div className="mt-3 text-base font-bold text-white">Kasbi maktabi</div>
+                  <div className="mt-1 text-xs text-slate-300 leading-relaxed">
+                    Maktab binosi, darslar, tuman ko'chalari, bog' va do'konlar
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMapPicker(false);
+                    engineRef.current?.launchWithMap('highway');
+                  }}
+                  className="group text-left rounded-xl border border-emerald-400/30 hover:border-emerald-400/80 bg-gradient-to-br from-emerald-950/75 to-[#111c2d] p-4 transition-all cursor-pointer"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="w-10 h-10 rounded-lg bg-emerald-500/20 text-emerald-300 inline-flex items-center justify-center">
+                      <Car className="w-5 h-5" aria-hidden="true" />
+                    </span>
+                    <Play className="w-4 h-4 text-emerald-300 opacity-70 group-hover:opacity-100" aria-hidden="true" />
+                  </div>
+                  <div className="mt-3 text-base font-bold text-white">Magistral shahar</div>
+                  <div className="mt-1 text-xs text-slate-300 leading-relaxed">
+                    Keng 4 qatorli trassa, yangi shahar binolari va erkin haydash
+                  </div>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Bottom Garage Controls Bar (Cars + Paint Kraska + O'ynash button) */}
+          {startView === 'home' && !showMapPicker && (
+            <div
+              data-garage-ui="true"
+              className="w-full max-w-5xl mx-auto rounded-2xl border border-white/14 bg-[#0d1520]/88 p-3 sm:p-4 shadow-2xl backdrop-blur-md space-y-3"
+            >
+              {/* Model Switcher Row */}
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                {SHOWROOM_CARS.map((car) => {
+                  const active = selectedCar === car.id;
+                  return (
+                    <button
+                      key={car.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedCar(car.id);
+                        engineRef.current?.setGarageCar(car.id, selectedPaint);
+                      }}
+                      className={`h-11 rounded-xl border px-2 flex flex-col items-center justify-center transition-colors cursor-pointer ${
+                        active
+                          ? 'border-sky-400 bg-sky-500/25 text-white'
+                          : 'border-white/10 bg-white/5 hover:bg-white/12 text-slate-300'
+                      }`}
+                    >
+                      <span className="text-xs font-bold leading-tight">{car.label}</span>
+                      <span className="text-[10px] text-slate-400 leading-tight">{car.tag}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Paint Swatches (Kraska) + O'ynash Action */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1 border-t border-white/10">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mr-1">
+                    Kraska
+                  </span>
+                  {SHOWROOM_PAINTS.map((p) => {
+                    const active = selectedPaint === p.hex;
+                    return (
+                      <button
+                        key={p.hex}
+                        type="button"
+                        title={p.name}
+                        aria-label={p.name}
+                        onClick={() => {
+                          setSelectedPaint(p.hex);
+                          engineRef.current?.setGaragePaint(p.hex);
+                        }}
+                        className={`w-7 h-7 rounded-full border-2 transition-transform cursor-pointer ${
+                          active ? 'border-sky-400 scale-115 shadow-lg' : 'border-white/25 hover:scale-105'
+                        }`}
+                        style={{ backgroundColor: p.css }}
+                      />
+                    );
+                  })}
+                  <span className="hidden sm:inline-block w-px h-5 bg-white/15 mx-1.5" aria-hidden="true" />
+                  <button
+                    type="button"
+                    aria-pressed={carTint}
+                    onClick={() => {
+                      const next: CarCustomConfig = {
+                        ...carConfig,
+                        tintLevel: carTint ? 0 : 95,
+                      };
+                      setCarConfig(next);
+                      engineRef.current?.setGarageConfig(next);
+                    }}
+                    className={`h-8 px-3 rounded-lg border text-[11px] font-semibold tracking-wide flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                      carTint
+                        ? 'border-sky-400 bg-sky-500/25 text-white'
+                        : 'border-white/15 bg-white/5 hover:bg-white/12 text-slate-300'
+                    }`}
+                  >
+                    <SunDim className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>{carTint ? `Tanirovka: ${carConfig.tintLevel}%` : 'Tanirovka'}</span>
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-3 shrink-0">
+                  {loading.active && (
+                    <div className="flex flex-col items-end min-w-[110px]">
+                      <span className="text-[10px] font-mono-data text-sky-300 font-semibold">
+                        {loading.percent}%
+                      </span>
+                      <div className="w-24 h-1.5 rounded-full bg-white/10 overflow-hidden mt-0.5">
+                        <div
+                          className="h-full rounded-full bg-sky-400 transition-[width] duration-200"
+                          style={{ width: `${Math.max(4, Math.min(100, loading.percent))}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    disabled={loading.active || !loading.ready}
+                    onClick={() => setShowMapPicker(true)}
+                    className={`h-12 px-7 flex items-center justify-center gap-2 rounded-xl font-bold text-sm tracking-wide transition-colors ${
                       loading.active || !loading.ready
                         ? 'bg-white/10 text-slate-400 cursor-not-allowed'
-                        : 'bg-[#1f53bd] hover:bg-[#2563eb] active:bg-[#1a449b] text-white cursor-pointer'
+                        : 'bg-[#1f53bd] hover:bg-[#2563eb] active:bg-[#1a449b] text-white cursor-pointer shadow-lg shadow-blue-900/40'
                     }`}
                   >
                     <Play className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>
-                      {loading.active || !loading.ready
-                        ? 'Yuklanmoqda...'
-                        : hud.hasSave
-                          ? 'Davom ettirish'
-                          : "O'yinni boshlash"}
-                    </span>
+                    <span>{loading.active || !loading.ready ? 'Yuklanmoqda...' : "O'ynash"}</span>
                   </button>
-
-                  {hud.hasSave && (
-                    <button
-                      type="button"
-                      disabled={loading.active || !loading.ready}
-                      onClick={handleStartNewGame}
-                      className="w-full h-11 flex items-center justify-center gap-2 rounded-xl border border-white/12 bg-white/6 hover:bg-white/12 text-xs font-semibold text-slate-100 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-                    >
-                      <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
-                      <span>Yangi o'yin</span>
-                    </button>
-                  )}
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      disabled={loading.active || !loading.ready}
-                      onClick={() => setStartView('spots')}
-                      className="h-11 flex items-center justify-center gap-2 rounded-xl border border-white/12 bg-white/6 hover:bg-white/12 text-xs font-semibold text-slate-100 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
-                    >
-                      <MapPin className="w-4 h-4 text-sky-300 shrink-0" aria-hidden="true" />
-                      <span>Manzillar</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setStartView('settings')}
-                      className="h-11 flex items-center justify-center gap-2 rounded-xl border border-white/12 bg-white/6 hover:bg-white/12 text-xs font-semibold text-slate-100 transition-colors cursor-pointer"
-                    >
-                      <SlidersHorizontal className="w-4 h-4 text-amber-300 shrink-0" aria-hidden="true" />
-                      <span>Sozlamalar</span>
-                    </button>
-                  </div>
                 </div>
+              </div>
+            </div>
+          )}
 
-                {/* Quick Quality Strip */}
-                <div className="mt-4 pt-4 border-t border-white/10">
-                  <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1.5">
-                    <span>Tasvir sifati</span>
-                    <span className="text-slate-300">
-                      {settings.quality === 'low'
-                        ? 'Tezkor · Kuchsiz noutbuk'
-                        : settings.quality === 'medium'
-                          ? '1K tekstura · Muvozanatli'
-                          : '2K tekstura · Kuchli GPU'}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {QUALITY_OPTIONS.map((opt) => {
-                      const active = settings.quality === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => handleUpdateSetting({ quality: opt.id })}
-                          className={`h-9 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                            active ? 'bg-[#1f53bd] text-white' : 'bg-white/6 text-slate-300 hover:bg-white/12'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+          {/* Spots or Settings sub-panel centered over dimmed garage */}
+          {startView !== 'home' && (
+            <div
+              data-garage-ui="true"
+              className="mx-auto my-auto w-full max-w-[430px] rounded-2xl border border-white/14 bg-[#0d1520]/94 p-6 shadow-2xl"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <h2 className="text-lg font-bold text-white">
+                  {startView === 'spots' ? 'Manzillar' : 'Sozlamalar'}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setStartView('home')}
+                  className="h-9 px-3 flex items-center gap-1.5 rounded-xl bg-white/8 hover:bg-white/14 text-xs font-semibold text-slate-200 cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+                  <span>Orqaga</span>
+                </button>
+              </div>
 
-                {/* Asset Preload Progress Bar */}
-                <div className="mt-4">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="text-slate-300 font-medium truncate pr-2">
-                      {loading.active ? loading.stage : 'Sahna tayyor'}
-                      {loading.active && loading.detail ? ` · ${loading.detail}` : ''}
-                    </span>
-                    <span className="font-mono-data tabular-nums text-sky-400 font-semibold shrink-0">
-                      {loading.percent}%
-                    </span>
-                  </div>
-                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
-                    <div
-                      className={`h-full rounded-full transition-[width] duration-200 ease-out ${
-                        loading.ready && !loading.active ? 'bg-emerald-400' : 'bg-sky-400'
-                      }`}
-                      style={{ width: `${Math.max(3, Math.min(100, loading.percent))}%` }}
-                    />
-                  </div>
-                </div>
-
-                <div className="mt-4 flex items-center justify-between text-[11px] text-slate-400">
-                  <span>WASD · Yurish</span>
-                  <span>E · Ishlatish</span>
-                  <span>Esc · Pauza</span>
-                </div>
-              </>
-            )}
-
-            {startView === 'spots' && (
+              {startView === 'spots' && (
               <div className="mt-4 max-h-[56vh] overflow-y-auto space-y-3 pr-1">
                 {(['tashqi', 'asosiy', 'bloklar'] as const).map((groupKey) => (
                   <div key={groupKey}>
@@ -2203,8 +2601,9 @@ export default function SchoolWalkthrough() {
                   </label>
                 </div>
               </div>
-            )}
-          </div>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -4,10 +4,13 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import type { GeometryBuilder } from '../engine/geometryBuilder';
 import type { QualityPreset } from '../types/scene';
+import { CAR_CATALOG, forwardXRotY, type CarModelId } from './carCatalog';
+import { overhaulCarMaterials } from './carMaterials';
 
 export interface StreetYardHandle {
   group: THREE.Group;
   update: (dt: number, elapsed: number) => void;
+  getTrafficLightPhase: () => 'green' | 'yellow' | 'red';
   setNightLevel?: (level: number) => void;
   setQuality: (quality: QualityPreset) => void;
   dispose: () => void;
@@ -1036,8 +1039,8 @@ export function buildStreetAndYard(
       { x: 35.5, z: 59.95, yaw: 0, kind: 'sedan', color: 0xd8dee6 },
     ];
 
-    const nonSedanVehicles = vehicles.filter((v) => v.kind !== 'sedan');
-    const sedanVehicles = vehicles.filter((v) => v.kind === 'sedan');
+    const nonSedanVehicles: typeof vehicles = [];
+    const sedanVehicles = vehicles;
 
     const tireInst = new THREE.InstancedMesh(wheelGeo, tireMat, nonSedanVehicles.length * 4);
     const rimInst = new THREE.InstancedMesh(rimGeo, rimMat, nonSedanVehicles.length * 4);
@@ -1083,73 +1086,15 @@ export function buildStreetAndYard(
 
     vehicles.forEach(({ x, z, yaw, kind, color }) => {
       const cy = 0.06;
-      let L = 4.35;
-      let W = 1.78;
+      const L = kind === 'minibus' ? 4.85 : kind === 'minivan' ? 4.35 : kind === 'hatchback' ? 3.98 : 4.42;
+      const W = kind === 'minibus' ? 1.88 : 1.76;
 
-      if (kind === 'sedan') {
-        L = 4.45;
-        W = 1.78;
-        addSedanFallbackBox(x, cy, z, yaw, 0, 0.56, 0, L, 0.58, W, carPaintMat, color);
-        addSedanFallbackBox(x, cy, z, yaw, 0, 0.34, 0, L + 0.08, 0.18, W + 0.03, darkSteelMat);
-        addSedanFallbackBox(x, cy, z, yaw, -0.16, 1.08, 0, 2.18, 0.52, W - 0.16, carPaintMat, color);
-        addSedanFallbackBox(x, cy, z, yaw, 0.96, 1.05, 0, 0.16, 0.44, W - 0.24, glassTintMat);
-        addSedanFallbackBox(x, cy, z, yaw, -1.26, 1.05, 0, 0.14, 0.42, W - 0.26, glassTintMat);
-        addSedanFallbackBox(x, cy, z, yaw, -0.16, 1.07, 0, 1.88, 0.38, W - 0.13, glassTintMat);
-
-        const cos = Math.cos(yaw);
-        const sin = Math.sin(yaw);
-        const wheelX = L * 0.32;
-        const wheelZ = W * 0.48;
-        [
-          [-wheelX, -wheelZ],
-          [-wheelX, wheelZ],
-          [wheelX, -wheelZ],
-          [wheelX, wheelZ],
-        ].forEach(([lx, lz]) => {
-          sedanTires.push({ x: x + lx * cos + lz * sin, y: cy + 0.31, z: z - lx * sin + lz * cos, yaw });
-        });
-
-        gb.addCol(x - L * 0.52, z - W * 0.54, x + L * 0.52, z + W * 0.54, 0, 1.6);
-        return;
-      }
-
-      if (kind === 'hatchback') {
-        L = 3.92;
-        W = 1.72;
-        pushLocalBox(x, cy, z, yaw, 0, 0.56, 0, L, 0.58, W, carPaintMat, true, color);
-        pushLocalBox(x, cy, z, yaw, 0, 0.34, 0, L + 0.08, 0.18, W + 0.03, darkSteelMat);
-        pushLocalBox(x, cy, z, yaw, -0.35, 1.09, 0, 2.45, 0.54, W - 0.15, carPaintMat, true, color);
-        pushLocalBox(x, cy, z, yaw, 0.9, 1.06, 0, 0.14, 0.44, W - 0.22, glassTintMat, false);
-        pushLocalBox(x, cy, z, yaw, -1.59, 1.06, 0, 0.08, 0.42, W - 0.24, glassTintMat, false);
-        pushLocalBox(x, cy, z, yaw, -0.35, 1.08, 0, 2.15, 0.38, W - 0.12, glassTintMat, false);
-      } else if (kind === 'minivan') {
-        L = 3.55;
-        W = 1.54;
-        pushLocalBox(x, cy, z, yaw, 0, 0.62, 0, L, 0.72, W, carPaintMat, true, color);
-        pushLocalBox(x, cy, z, yaw, 0, 0.32, 0, L + 0.06, 0.16, W + 0.03, darkSteelMat);
-        pushLocalBox(x, cy, z, yaw, -0.08, 1.32, 0, L - 0.24, 0.72, W - 0.08, carPaintMat, true, color);
-        pushLocalBox(x, cy, z, yaw, 1.58, 1.28, 0, 0.12, 0.54, W - 0.16, glassTintMat, false);
-        pushLocalBox(x, cy, z, yaw, -1.7, 1.28, 0, 0.08, 0.52, W - 0.18, glassTintMat, false);
-        pushLocalBox(x, cy, z, yaw, -0.1, 1.3, 0, L - 0.62, 0.48, W - 0.05, glassTintMat, false);
-      } else {
-        L = 5.55;
-        W = 1.96;
-        pushLocalBox(x, cy, z, yaw, 0, 0.74, 0, L, 0.92, W, carPaintMat, true, color);
-        pushLocalBox(x, cy, z, yaw, 0, 0.34, 0, L + 0.1, 0.18, W + 0.04, darkSteelMat);
-        pushLocalBox(x, cy, z, yaw, -0.18, 1.56, 0, L - 0.52, 0.76, W - 0.08, carPaintMat, true, color);
-        pushLocalBox(x, cy, z, yaw, -0.18, 1.98, 0, L - 0.7, 0.12, W - 0.16, mats.white);
-        pushLocalBox(x, cy, z, yaw, 2.34, 1.5, 0, 0.14, 0.58, W - 0.2, glassTintMat, false);
-        pushLocalBox(x, cy, z, yaw, -0.25, 1.54, 0, L - 1.1, 0.52, W - 0.05, glassTintMat, false);
-        pushLocalBox(x, cy, z, yaw, 0, 0.88, 0, L - 0.2, 0.1, W + 0.02, darkSteelMat, false);
-      }
-
-      const hlZ = W * 0.34;
-      for (const side of [-1, 1]) {
-        pushLocalBox(x, cy, z, yaw, L * 0.5 + 0.01, 0.62, side * hlZ, 0.04, 0.16, 0.28, headLightMat, false);
-        pushLocalBox(x, cy, z, yaw, -L * 0.5 - 0.01, 0.66, side * hlZ, 0.04, 0.16, 0.3, tailLightMat, false);
-        pushLocalBox(x, cy, z, yaw, L * 0.18, 1.0, side * (W * 0.5 + 0.09), 0.14, 0.09, 0.16, darkSteelMat, false);
-      }
-      pushLocalBox(x, cy, z, yaw, L * 0.5 + 0.01, 0.54, 0, 0.03, 0.2, W * 0.44, darkSteelMat, false);
+      addSedanFallbackBox(x, cy, z, yaw, 0, 0.56, 0, L, 0.58, W, carPaintMat, color);
+      addSedanFallbackBox(x, cy, z, yaw, 0, 0.34, 0, L + 0.08, 0.18, W + 0.03, darkSteelMat);
+      addSedanFallbackBox(x, cy, z, yaw, -0.16, 1.08, 0, 2.18, 0.52, W - 0.16, carPaintMat, color);
+      addSedanFallbackBox(x, cy, z, yaw, 0.96, 1.05, 0, 0.16, 0.44, W - 0.24, glassTintMat);
+      addSedanFallbackBox(x, cy, z, yaw, -1.26, 1.05, 0, 0.14, 0.42, W - 0.26, glassTintMat);
+      addSedanFallbackBox(x, cy, z, yaw, -0.16, 1.07, 0, 1.88, 0.38, W - 0.13, glassTintMat);
 
       const cos = Math.cos(yaw);
       const sin = Math.sin(yaw);
@@ -1161,18 +1106,10 @@ export function buildStreetAndYard(
         [wheelX, -wheelZ],
         [wheelX, wheelZ],
       ].forEach(([lx, lz]) => {
-        const wx = x + lx * cos + lz * sin;
-        const wz = z - lx * sin + lz * cos;
-        dummy.position.set(wx, cy + 0.31, wz);
-        dummy.rotation.set(0, yaw, 0);
-        dummy.scale.set(1, 1, 1);
-        dummy.updateMatrix();
-        tireInst.setMatrixAt(wi, dummy.matrix);
-        rimInst.setMatrixAt(wi, dummy.matrix);
-        wi++;
+        sedanTires.push({ x: x + lx * cos + lz * sin, y: cy + 0.31, z: z - lx * sin + lz * cos, yaw });
       });
 
-      gb.addCol(x - L * 0.52, z - W * 0.54, x + L * 0.52, z + W * 0.54, 0, kind === 'minibus' ? 2.1 : 1.6);
+      gb.addCol(x - L * 0.49, z - W * 0.50, x + L * 0.49, z + W * 0.50, 0, kind === 'minibus' ? 1.95 : 1.55);
     });
 
     const sedanTireFallback = new THREE.InstancedMesh(wheelGeo, tireMat, sedanTires.length);
@@ -1189,9 +1126,7 @@ export function buildStreetAndYard(
     finalizeInst(sedanRimFallback, false, true);
     sedanFallbackGroup.add(sedanTireFallback, sedanRimFallback);
 
-    finalizeInst(tireInst, true, true);
-    finalizeInst(rimInst, false, true);
-    group.add(tireInst, rimInst, sedanFallbackGroup, sedanGlbGroup);
+    group.add(sedanFallbackGroup, sedanGlbGroup);
 
     // Load optimized compact sedan GLB asynchronously and swap in multi-color parked mockups
     let disposedFlag = false;
@@ -1203,88 +1138,93 @@ export function buildStreetAndYard(
         sedanGlbMeshes[i].castShadow = cast;
       }
     };
+    const modelSlots: CarModelId[] = [
+      'cobalt',
+      'spark',
+      'damas',
+      'malibu19',
+      'malibu13',
+      'spark',
+      'damas',
+      'onix',
+    ];
+    const byModel = new Map<CarModelId, Array<{ x: number; z: number; yaw: number; color: number }>>();
+    sedanVehicles.forEach((v, idx) => {
+      const mId = modelSlots[idx] ?? 'onix';
+      const arr = byModel.get(mId) ?? [];
+      arr.push({ x: v.x, z: v.z, yaw: v.yaw, color: v.color });
+      byModel.set(mId, arr);
+    });
+
     const gltfLoader = new GLTFLoader();
     gltfLoader.setMeshoptDecoder(MeshoptDecoder);
-    gltfLoader.load(
-      '/models/sedan_compact.glb',
-      (gltf) => {
-        if (disposedFlag) return;
-        const base = gltf.scene;
-        base.updateMatrixWorld(true);
-        const box = new THREE.Box3().setFromObject(base);
-        const size = new THREE.Vector3();
-        const center = new THREE.Vector3();
-        box.getSize(size);
-        box.getCenter(center);
+    let loadedGroups = 0;
 
-        // Normalize longest horizontal axis to 4.45m and align along road X-axis
-        const isZLong = size.z >= size.x;
-        const longAxis = isZLong ? size.z : size.x;
-        const scale = longAxis > 0.01 ? 4.45 / longAxis : 1;
-        const baseRotY = isZLong ? Math.PI * 0.5 : 0;
+    byModel.forEach((entries, modelId) => {
+      const spec = CAR_CATALOG[modelId];
+      const baseRotY = forwardXRotY(spec);
 
-        // Track shared geometries & materials for clean disposal
-        const seenGeos = new Set<THREE.BufferGeometry>();
-        const seenMats = new Set<THREE.Material>();
-        let primaryMatTemplate: THREE.MeshStandardMaterial | null = null;
+      gltfLoader.load(
+        spec.url,
+        (gltf) => {
+          if (disposedFlag) return;
+          const base = gltf.scene;
+          base.updateMatrixWorld(true);
+          const box = new THREE.Box3().setFromObject(base);
+          const size = new THREE.Vector3();
+          const center = new THREE.Vector3();
+          box.getSize(size);
+          box.getCenter(center);
 
-        base.traverse((obj) => {
-          if (obj instanceof THREE.Mesh) {
+          const longAxis = Math.max(size.x, size.z);
+          const seenGeos = new Set<THREE.BufferGeometry>();
+          const seenMats = new Set<THREE.Material>();
+
+          base.traverse((obj) => {
+            if (!(obj instanceof THREE.Mesh)) return;
             if (obj.geometry && !seenGeos.has(obj.geometry)) {
               seenGeos.add(obj.geometry);
               disposables.push(obj.geometry);
             }
             const matsArr = Array.isArray(obj.material) ? obj.material : [obj.material];
             for (const m of matsArr) {
-              if (!m) continue;
-              if (!seenMats.has(m)) {
+              if (m && !seenMats.has(m)) {
                 seenMats.add(m);
                 disposables.push(m);
               }
-              if (m.name === 'primary' && m instanceof THREE.MeshStandardMaterial && !primaryMatTemplate) {
-                primaryMatTemplate = m;
-              }
             }
-          }
-        });
-
-        sedanVehicles.forEach(({ x, z, yaw, color }, idx) => {
-          const clone = idx === 0 ? base : base.clone(true);
-          const paintMat = primaryMatTemplate
-            ? primaryMatTemplate.clone()
-            : new THREE.MeshStandardMaterial({ color, roughness: 0.22, metalness: 0.42 });
-          paintMat.color.setHex(color);
-          paintMat.roughness = 0.24;
-          paintMat.metalness = 0.42;
-          disposables.push(paintMat);
-
-          clone.traverse((obj) => {
-            if (!(obj instanceof THREE.Mesh)) return;
-            obj.frustumCulled = true;
-            obj.receiveShadow = true;
-            obj.castShadow = curQualityForSedan !== 'low';
-            if (obj.material && !Array.isArray(obj.material) && obj.material.name === 'primary') {
-              obj.material = paintMat;
-            }
-            sedanGlbMeshes.push(obj);
           });
 
-          const wrapper = new THREE.Group();
-          wrapper.position.set(x, 0.06, z);
-          wrapper.rotation.y = yaw + baseRotY;
-          clone.scale.setScalar(scale);
-          clone.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
-          wrapper.add(clone);
-          sedanGlbGroup.add(wrapper);
-        });
+          entries.forEach(({ x, z, yaw, color }, idx) => {
+            const scale = longAxis > 0.001 ? spec.defaultLength / longAxis : 1;
+            const clone = idx === 0 ? base : base.clone(true);
+            const applied = overhaulCarMaterials(clone, modelId, color, {
+              tinted: false,
+              castShadow: curQualityForSedan !== 'low',
+            });
+            disposables.push(...applied.createdMats);
+            clone.traverse((obj) => {
+              if (obj instanceof THREE.Mesh) sedanGlbMeshes.push(obj);
+            });
 
-        sedanFallbackGroup.visible = false;
-      },
-      undefined,
-      () => {
-        // Keep lightweight box fallback visible if GLB fails to load
-      },
-    );
+            const wrapper = new THREE.Group();
+            wrapper.position.set(x, 0.06, z);
+            wrapper.rotation.y = yaw + baseRotY;
+            clone.scale.setScalar(scale);
+            clone.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+            wrapper.add(clone);
+            sedanGlbGroup.add(wrapper);
+          });
+
+          loadedGroups += 1;
+          if (loadedGroups >= 1) sedanFallbackGroup.visible = false;
+        },
+        undefined,
+        () => {
+          // Keep lightweight fallback visible if GLB fails to load
+        },
+      );
+    });
 
     disposables.push({
       dispose() {
@@ -1348,15 +1288,15 @@ export function buildStreetAndYard(
     disposables.push(facCreamTex, facSandTex, facGreyTex, facCreamMat, facSandMat, facGreyMat, roofTileMat, roofFlatMat);
 
     const horizonSpecs: Array<[number, number, number, number, number, number]> = [
-      [-86, 84, 22, 13.5, 13, 0],
-      [-52, 82, 26, 15.5, 13, 2],
-      [-24, 96, 18, 7.2, 12, 1],
-      [24, 92, 20, 7.5, 12, 1],
-      [54, 84, 26, 14.5, 13, 0],
-      [92, 86, 22, 12.0, 13, 2],
-      [-72, 122, 28, 16.0, 14, 2],
-      [12, 126, 24, 14.0, 14, 0],
-      [76, 124, 26, 15.5, 14, 2],
+      [-126, 78, 22, 13.5, 13, 0],
+      [-122, 112, 24, 15.5, 13, 2],
+      [-34, 126, 22, 12.2, 14, 1],
+      [34, 126, 22, 13.0, 14, 1],
+      [122, 112, 24, 14.5, 13, 0],
+      [126, 80, 22, 12.0, 13, 2],
+      [-86, 128, 28, 16.0, 14, 2],
+      [2, 132, 26, 14.5, 14, 0],
+      [88, 128, 26, 15.5, 14, 2],
       [-112, 24, 15, 7.2, 20, 1],
       [-114, -18, 16, 13.5, 24, 0],
       [-118, -66, 16, 15.0, 26, 2],
@@ -1432,11 +1372,18 @@ export function buildStreetAndYard(
     }
   };
 
+  const getTrafficLightPhase = (): 'green' | 'yellow' | 'red' => {
+    if (lastTlPhase === 0) return 'green';
+    if (lastTlPhase === 1) return 'yellow';
+    return 'red';
+  };
+
   return {
     group,
     update(dt: number, _elapsed: number) {
       updateTrafficLights(dt);
     },
+    getTrafficLightPhase,
     setNightLevel,
     setQuality,
     dispose() {

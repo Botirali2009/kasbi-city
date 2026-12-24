@@ -71,6 +71,8 @@ interface NpcActor {
   yaw: number;
   baseY: number;
   distFrameSkip: number;
+  transitionQueue: Array<{ x: number; y: number; z: number }>;
+  pendingPhase: Exclude<SchedulePhase, 'tun'> | null;
 }
 
 export interface NpcWorldData {
@@ -802,6 +804,8 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
       yaw: 0,
       baseY: 0,
       distFrameSkip: 0,
+      transitionQueue: [],
+      pendingPhase: null,
     });
   };
 
@@ -935,9 +939,95 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
     return pool[Math.floor(Math.random() * pool.length)];
   };
 
-  const applyActivity = (a: NpcActor, phase: Exclude<SchedulePhase, 'tun'>) => {
+  const getActivityAnchor = (act: NpcActivity): { x: number; y: number; z: number } => {
+    if (act.kind === 'walk' || act.kind === 'sweep') {
+      const n = act.graph[act.startNodeId];
+      return n ? { x: n.x, y: n.y, z: n.z } : { x: 0, y: f1, z: 0 };
+    }
+    return { x: act.x, y: act.y, z: act.z };
+  };
+
+  /** Builds a natural doorway/corridor/stairwell walking route so NPCs never teleport on bells! */
+  const buildTransitionPath = (
+    cur: { x: number; y: number; z: number },
+    dest: { x: number; y: number; z: number },
+  ): Array<{ x: number; y: number; z: number }> => {
+    const pts: Array<{ x: number; y: number; z: number }> = [];
+    const curFloor = cur.y > 2.2 ? 2 : cur.y > 0.4 ? 1 : 0; // 0 = outdoor, 1 = 1F, 2 = 2F
+    const dstFloor = dest.y > 2.2 ? 2 : dest.y > 0.4 ? 1 : 0;
+
+    // 1) Step out of deep room (south or north classrooms) into the main hallway (z = 0)
+    if (curFloor >= 1 && Math.abs(cur.z) > 2.3 && Math.abs(cur.x) < 38) {
+      pts.push({ x: cur.x, y: cur.y, z: 0.0 });
+    }
+
+    // 2) Floor / indoor-outdoor routing via real main entrance & central stairwell
+    if (curFloor !== dstFloor) {
+      if (curFloor === 0 && dstFloor >= 1) {
+        pts.push({ x: 0.0, y: extY, z: 16.2 });
+        pts.push({ x: 0.0, y: f1, z: 8.6 });
+        pts.push({ x: 0.0, y: f1, z: 0.4 });
+        if (dstFloor === 2) {
+          pts.push({ x: 0.0, y: f1, z: -2.4 });
+          pts.push({ x: 0.0, y: f2, z: -2.4 });
+          pts.push({ x: 0.0, y: f2, z: 0.0 });
+        }
+      } else if (curFloor >= 1 && dstFloor === 0) {
+        if (curFloor === 2) {
+          pts.push({ x: 0.0, y: f2, z: -0.2 });
+          pts.push({ x: 0.0, y: f2, z: -2.4 });
+          pts.push({ x: 0.0, y: f1, z: -2.4 });
+        }
+        pts.push({ x: 0.0, y: f1, z: 0.4 });
+        pts.push({ x: 0.0, y: f1, z: 8.6 });
+        pts.push({ x: 0.0, y: extY, z: 16.2 });
+      } else if (curFloor === 1 && dstFloor === 2) {
+        pts.push({ x: 0.0, y: f1, z: 0.0 });
+        pts.push({ x: 0.0, y: f1, z: -2.4 });
+        pts.push({ x: 0.0, y: f2, z: -2.4 });
+        pts.push({ x: 0.0, y: f2, z: 0.0 });
+      } else if (curFloor === 2 && dstFloor === 1) {
+        pts.push({ x: 0.0, y: f2, z: 0.0 });
+        pts.push({ x: 0.0, y: f2, z: -2.4 });
+        pts.push({ x: 0.0, y: f1, z: -2.4 });
+        pts.push({ x: 0.0, y: f1, z: 0.0 });
+      }
+    }
+
+    // 3) Align along corridor before stepping inside destination classroom
+    if (dstFloor >= 1 && Math.abs(dest.z) > 2.3 && Math.abs(dest.x) < 38) {
+      pts.push({ x: dest.x, y: dest.y, z: 0.0 });
+    }
+
+    pts.push({ x: dest.x, y: dest.y, z: dest.z });
+    return pts;
+  };
+
+  const applyActivity = (a: NpcActor, phase: Exclude<SchedulePhase, 'tun'>, snapImmediate = false) => {
+    const prevPhase = a.appliedPhase;
     a.appliedPhase = phase;
     const act = a.routines[phase];
+
+    // If changing phase during gameplay (not first spawn), WALK naturally instead of teleporting!
+    if (!snapImmediate && prevPhase !== null && prevPhase !== phase) {
+      const dest = getActivityAnchor(act);
+      const dist = Math.hypot(dest.x - a.root.position.x, dest.z - a.root.position.z) + Math.abs(dest.y - a.baseY) * 2;
+      if (dist > 1.2) {
+        a.pendingPhase = phase;
+        a.transitionQueue = buildTransitionPath(
+          { x: a.root.position.x, y: a.baseY, z: a.root.position.z },
+          dest,
+        );
+        a.bodyGroup.position.set(0, 0, 0);
+        a.bodyGroup.rotation.set(0, 0, 0);
+        a.pauseTimer = 0;
+        a.stuckTimer = 0;
+        return;
+      }
+    }
+
+    a.pendingPhase = null;
+    a.transitionQueue = [];
     a.active = act;
     a.stuckTimer = 0;
     a.pauseTimer = 0;
@@ -1270,7 +1360,47 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
     for (let i = 0; i < actors.length; i++) {
       const a = actors[i];
       if (a.appliedPhase !== activePhase) {
-        applyActivity(a, activePhase);
+        applyActivity(a, activePhase, a.appliedPhase === null);
+      }
+
+      // Smoothly walk along bell transition route (never teleport!) — runs even if far from player
+      if (a.transitionQueue.length > 0 && a.pendingPhase) {
+        const wp = a.transitionQueue[0];
+        const dx = wp.x - a.root.position.x;
+        const dy = wp.y - a.baseY;
+        const dz = wp.z - a.root.position.z;
+        const d = Math.hypot(dx, dz);
+        const speed = a.role === 'student' ? 2.25 : 1.75;
+        if (d < 0.35) {
+          a.root.position.set(wp.x, wp.y, wp.z);
+          a.baseY = wp.y;
+          a.transitionQueue.shift();
+          if (a.transitionQueue.length === 0) {
+            applyActivity(a, a.pendingPhase, true);
+          }
+        } else {
+          const step = Math.min(d, speed * clampedDt);
+          a.root.position.x += (dx / d) * step;
+          a.root.position.z += (dz / d) * step;
+          if (Math.abs(dy) > 0.01) {
+            const yStep = (Math.abs(dy) / Math.max(0.2, d)) * step;
+            a.baseY += Math.sign(dy) * Math.min(Math.abs(dy), yStep);
+          }
+          a.root.position.y = a.baseY;
+          const targetYaw = Math.atan2(dx, dz);
+          a.yaw = lerpAngle(a.yaw, targetYaw, clampedDt * 8);
+          a.root.rotation.y = a.yaw;
+          a.walkPhase += speed * clampedDt * 3.1;
+          const swing = Math.sin(a.walkPhase) * 0.56;
+          a.leftLegPivot.rotation.x = swing;
+          a.rightLegPivot.rotation.x = -swing;
+          a.leftKneePivot.rotation.x = Math.max(0, -swing * 0.55);
+          a.rightKneePivot.rotation.x = Math.max(0, swing * 0.55);
+          a.leftArmPivot.rotation.x = -swing * 0.48;
+          a.rightArmPivot.rotation.x = swing * 0.48;
+          a.bodyGroup.position.y = Math.abs(Math.cos(a.walkPhase)) * 0.025;
+        }
+        continue;
       }
 
       // --- Distance-based LOD visibility & animation throttling ---

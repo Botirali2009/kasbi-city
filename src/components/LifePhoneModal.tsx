@@ -10,6 +10,7 @@ import {
   GraduationCap,
   Home,
   Lock,
+  MapPin,
   Monitor,
   Package,
   ShoppingBag,
@@ -24,7 +25,7 @@ import { formatSom, SHOP_ITEMS, type ShopItemId } from '../sim/economy';
 import { computeJobReward, JOB_DEFS, type JobId } from '../sim/jobs';
 import type { LifeHudSnapshot } from '../types/scene';
 
-type PhoneTab = 'wallet' | 'jobs' | 'shop' | 'grades';
+type PhoneTab = 'wallet' | 'jobs' | 'shop' | 'grades' | 'map';
 
 interface LifePhoneModalProps {
   life: LifeHudSnapshot;
@@ -149,13 +150,14 @@ export function LifePhoneModal({
         </div>
 
         {/* Navigation Tabs */}
-        <div className="grid grid-cols-4 border-b border-white/10 bg-[#0f1723]">
+        <div className="grid grid-cols-5 border-b border-white/10 bg-[#0f1723]">
           {(
             [
               { id: 'wallet', label: 'Hamyon', icon: Wallet },
               { id: 'jobs', label: 'Ishlar', icon: Briefcase },
               { id: 'shop', label: 'Maqsad', icon: ShoppingBag },
               { id: 'grades', label: 'Baholar', icon: GraduationCap },
+              { id: 'map', label: 'Xarita', icon: MapPin },
             ] as const
           ).map((item) => {
             const Icon = item.icon;
@@ -427,6 +429,120 @@ export function LifePhoneModal({
               </div>
             </>
           )}
+
+          {tab === 'map' && (() => {
+            // World-to-SVG projection: x in [-118..118], z in [-42..126] -> viewBox 0..240 x 0..176
+            const toX = (wx: number) => ((wx + 118) / 236) * 240;
+            const toY = (wz: number) => ((wz + 42) / 168) * 176;
+            const px = Math.max(6, Math.min(234, toX(life.playerPos.x)));
+            const py = Math.max(6, Math.min(170, toY(life.playerPos.z)));
+            // Heading arrow matches Three.js camera yaw convention (-sin, -cos)
+            const headingDeg = (-life.playerPos.yaw * 180) / Math.PI;
+            const tx = life.targetPos ? Math.max(6, Math.min(234, toX(life.targetPos.x))) : null;
+            const ty = life.targetPos ? Math.max(6, Math.min(170, toY(life.targetPos.z))) : null;
+
+            return (
+              <div className="space-y-2.5">
+                <div className="rounded-xl overflow-hidden border border-white/12 bg-[#14201b] relative">
+                  <svg
+                    viewBox="0 0 240 176"
+                    className="w-full h-auto block"
+                    role="img"
+                    aria-label="Kasbi tumani xaritasi"
+                  >
+                    {/* Ground */}
+                    <rect x="0" y="0" width="240" height="176" fill="#1b2a22" />
+
+                    {/* Roads: main road (z=57), cross-streets (x=±72), south boulevard (z=104) */}
+                    <rect x="0" y={toY(52.9)} width="240" height={toY(61.1) - toY(52.9)} fill="#3b424c" />
+                    <rect x="0" y={toY(100.1)} width="240" height={toY(107.9) - toY(100.1)} fill="#3b424c" />
+                    <rect x={toX(-75.8)} y={toY(61.1)} width={toX(-68.2) - toX(-75.8)} height={toY(107.9) - toY(61.1)} fill="#3b424c" />
+                    <rect x={toX(68.2)} y={toY(61.1)} width={toX(75.8) - toX(68.2)} height={toY(107.9) - toY(61.1)} fill="#3b424c" />
+                    {/* Subtle road center dashes */}
+                    <line x1="0" y1={toY(57)} x2="240" y2={toY(57)} stroke="#cbd5e1" strokeWidth="0.6" strokeDasharray="3 3" opacity="0.55" />
+                    <line x1="0" y1={toY(104)} x2="240" y2={toY(104)} stroke="#cbd5e1" strokeWidth="0.6" strokeDasharray="3 3" opacity="0.5" />
+
+                    {/* School Complex (Main + Side Wings) */}
+                    <rect x={toX(-39)} y={toY(-12)} width={toX(39) - toX(-39)} height={toY(8.5) - toY(-12)} rx="2" fill="#2c4e7e" stroke="#60a5fa" strokeWidth="0.7" />
+                    <rect x={toX(-66)} y={toY(-34)} width={toX(-40) - toX(-66)} height={toY(8.5) - toY(-34)} rx="2" fill="#29456f" stroke="#60a5fa" strokeWidth="0.6" />
+                    <rect x={toX(40)} y={toY(-32)} width={toX(66) - toX(40)} height={toY(8.5) - toY(-32)} rx="2" fill="#29456f" stroke="#60a5fa" strokeWidth="0.6" />
+                    <text x={toX(0)} y={toY(-1)} textAnchor="middle" fill="#e0f2fe" fontSize="6.5" fontWeight="700">
+                      KASBI MAKTABI
+                    </text>
+
+                    {/* Kasbi Bog'i Mini-Park + Fountain */}
+                    <rect x={toX(-28)} y={toY(65.2)} width={toX(28) - toX(-28)} height={toY(97.2) - toY(65.2)} rx="3" fill="#2f663d" stroke="#4ade80" strokeWidth="0.6" opacity="0.92" />
+                    <circle cx={toX(0)} cy={toY(81.5)} r="4.5" fill="#38bdf8" opacity="0.85" />
+                    <text x={toX(0)} y={toY(93.8)} textAnchor="middle" fill="#dcfce7" fontSize="5.2" fontWeight="700">
+                      Kasbi bog‘i
+                    </text>
+
+                    {/* Brand-Free Shops */}
+                    <rect x={toX(-57)} y={toY(67)} width={toX(-33.5) - toX(-57)} height={toY(76) - toY(67)} rx="1.5" fill="#b45309" opacity="0.9" />
+                    <rect x={toX(33.5)} y={toY(67)} width={toX(57) - toX(33.5)} height={toY(76) - toY(67)} rx="1.5" fill="#0e7490" opacity="0.9" />
+                    <text x={toX(-45.2)} y={toY(72.5)} textAnchor="middle" fill="#fff" fontSize="4.6" fontWeight="700">
+                      Non / Oziq
+                    </text>
+                    <text x={toX(45.2)} y={toY(72.5)} textAnchor="middle" fill="#fff" fontSize="4.6" fontWeight="700">
+                      Dori / Kitob
+                    </text>
+
+                    {/* Residential Mahalla Blocks */}
+                    <rect x={toX(-56)} y={toY(83.2)} width={toX(-35) - toX(-56)} height={toY(93.8) - toY(83.2)} rx="1.5" fill="#52525b" />
+                    <rect x={toX(35)} y={toY(83.2)} width={toX(56) - toX(35)} height={toY(93.8) - toY(83.2)} rx="1.5" fill="#52525b" />
+                    <rect x={toX(-102)} y={toY(70)} width={toX(-82) - toX(-102)} height={toY(96) - toY(70)} rx="1.5" fill="#52525b" />
+                    <rect x={toX(82)} y={toY(70)} width={toX(102) - toX(82)} height={toY(96) - toY(70)} rx="1.5" fill="#52525b" />
+
+                    {/* Active Job / Task Target Waypoint */}
+                    {tx !== null && ty !== null && (
+                      <g transform={`translate(${tx}, ${ty})`}>
+                        <circle r="5.5" fill="#f59e0b" opacity="0.28" />
+                        <circle r="2.8" fill="#fbbf24" stroke="#fff" strokeWidth="0.9" />
+                      </g>
+                    )}
+
+                    {/* Live Player Arrow */}
+                    <g transform={`translate(${px}, ${py}) rotate(${headingDeg})`}>
+                      <polygon points="0,-5 3.6,4 0,1.8 -3.6,4" fill="#38bdf8" stroke="#082f49" strokeWidth="0.8" />
+                    </g>
+                  </svg>
+                </div>
+
+                {/* Compact Legend & Position */}
+                <div className="grid grid-cols-2 gap-1.5 text-[10px] text-slate-300">
+                  <div className="flex items-center gap-1.5 rounded-lg bg-white/5 px-2 py-1.5">
+                    <span className="w-2.5 h-2.5 rounded-sm bg-[#2c4e7e] border border-sky-400 shrink-0" />
+                    <span>Maktab</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 rounded-lg bg-white/5 px-2 py-1.5">
+                    <span className="w-2.5 h-2.5 rounded-sm bg-[#2f663d] border border-emerald-400 shrink-0" />
+                    <span>Kasbi bog‘i</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 rounded-lg bg-white/5 px-2 py-1.5">
+                    <span className="w-2.5 h-2.5 rounded-sm bg-amber-700 shrink-0" />
+                    <span>Do‘konlar</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 rounded-lg bg-white/5 px-2 py-1.5">
+                    <span className="w-2.5 h-2.5 rounded-full bg-sky-400 shrink-0" />
+                    <span>Sizning o‘rningiz</span>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between rounded-lg bg-white/5 border border-white/8 px-2.5 py-1.5 text-[10px] text-slate-300 font-mono-data">
+                  <span>
+                    X: {Math.round(life.playerPos.x)}m · Z: {Math.round(life.playerPos.z)}m
+                  </span>
+                  {life.distanceToTarget !== null ? (
+                    <span className="text-amber-300 font-semibold">
+                      Nishon: {life.distanceToTarget}m
+                    </span>
+                  ) : (
+                    <span className="text-slate-400">Nishon yo‘q</span>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
         </div>
       </div>
     </div>

@@ -166,18 +166,10 @@ export function buildExteriorStatic(gb: GeometryBuilder): void {
   gb.box(-14.88, 0.07, 9.5, -14.8, 0.42, 9.85, 'metal');
   gb.addCol(-18.6, 9.1, -16.4, 9.9, 0, 0.9);
 
-  // Asphalt street + perpendicular paved Approach Driveway with whitewashed concrete curb walls (Stage 4 street markings added in streetAndYard.ts!)
+  // Asphalt street + short north entrance apron (south side now belongs cleanly to Stage 11 Kasbi bog'i!)
   gb.box(-320, 0, 53, 320, 0.06, 61, { py: 'asphalt', d: 'asphalt', ny: null });
-  gb.box(-5.4, 0.01, 50.02, 5.4, 0.065, 92, { py: 'asphalt', d: 'asphalt', ny: null });
-  gb.excl.push([-9.0, 50, 9.0, 94]);
-  // Low whitewashed concrete curbs & spaced square coping blocks flanking the approach driveway south of main road
-  [-5.7, 5.42].forEach((cx) => {
-    gb.box(cx, 0, 61.2, cx + 0.28, 0.34, 92, 'white');
-    for (let kz = 64; kz <= 88; kz += 8) {
-      gb.box(cx - 0.04, 0.34, kz - 0.35, cx + 0.32, 0.48, kz + 0.35, 'white');
-    }
-    gb.addCol(cx, 61.2, cx + 0.28, 92, 0, 0.6);
-  });
+  gb.box(-5.4, 0.01, 50.02, 5.4, 0.065, 53.05, { py: 'asphalt', d: 'asphalt', ny: null });
+  gb.excl.push([-9.0, 50, 9.0, 62]);
 
   // --- Perimeter metal fence & iconic main entrance gate (Photos 2 & 5!) ---
   addFence(gb, 'x', 50, -84, -5.7);
@@ -1220,7 +1212,7 @@ export function buildExteriorDynamic(
         cellBox.expandByPoint(new THREE.Vector3(px - r * 1.5, 0, pz - r * 1.5));
         cellBox.expandByPoint(new THREE.Vector3(px + r * 1.5, th + r * 2.2, pz + r * 1.5));
 
-        gb.addCol(px - 0.22, pz - 0.22, px + 0.22, pz + 0.22, 0, 3);
+        gb.addCol(px - 0.14, pz - 0.14, px + 0.14, pz + 0.14, 0, 2.6);
         tk++;
       });
 
@@ -1268,7 +1260,7 @@ export function buildExteriorDynamic(
         cellBox.expandByPoint(new THREE.Vector3(px - r * 1.3, 0, pz - r * 1.3));
         cellBox.expandByPoint(new THREE.Vector3(px + r * 1.3, th + totalH, pz + r * 1.3));
 
-        gb.addCol(px - 0.2, pz - 0.2, px + 0.2, pz + 0.2, 0, 3);
+        gb.addCol(px - 0.12, pz - 0.12, px + 0.12, pz + 0.12, 0, 2.6);
         tk++;
       });
 
@@ -1312,7 +1304,7 @@ export function buildExteriorDynamic(
         cellBox.expandByPoint(new THREE.Vector3(px - r * 1.3, 0, pz - r * 1.3));
         cellBox.expandByPoint(new THREE.Vector3(px + r * 1.3, 0.7 + h, pz + r * 1.3));
 
-        gb.addCol(px - 0.38, pz - 0.38, px + 0.38, pz + 0.38, 0, 3);
+        gb.addCol(px - 0.16, pz - 0.16, px + 0.16, pz + 0.16, 0, 2.6);
         tk++;
       });
 
