@@ -37,6 +37,7 @@ export interface SharedMaterials {
   clockFace: THREE.MeshStandardMaterial;
   portrait: THREE.MeshStandardMaterial;
   figure: THREE.MeshStandardMaterial;
+  silhouette: THREE.MeshStandardMaterial;
 }
 
 const loader = new THREE.TextureLoader();
@@ -115,6 +116,7 @@ export function createSharedMaterials(): SharedMaterials {
     clockFace: new THREE.MeshStandardMaterial({ map: makeClockFace(), roughness: 0.5 }),
     portrait: new THREE.MeshStandardMaterial({ map: portraitTex, roughness: 0.7 }),
     figure: new THREE.MeshStandardMaterial({ color: 0x07080a, roughness: 1 }),
+    silhouette: new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.9 }),
   };
 }
 
@@ -242,7 +244,7 @@ export function buildModule(mats: SharedMaterials): ModuleHandle {
     const mat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       emissive: 0xf2f6ff,
-      emissiveIntensity: 2.4,
+      emissiveIntensity: 1.5,
       roughness: 0.4,
     });
     lightPanels.push(mat);
@@ -429,7 +431,7 @@ export function buildModule(mats: SharedMaterials): ModuleHandle {
   coolerGroup.add(bottle, waterLevel, box(0.06, 0.04, 0.05, mats.metal, 0, 0.75, -0.19));
   const puddle = new THREE.Mesh(
     new THREE.CircleGeometry(0.9, 32),
-    new THREE.MeshStandardMaterial({ color: 0x9fc2dc, roughness: 0.02, metalness: 0.1, transparent: true, opacity: 0.45 }),
+    new THREE.MeshStandardMaterial({ color: 0x1c262e, roughness: 0.03, metalness: 0.7, transparent: true, opacity: 0.4 }),
   );
   puddle.rotation.x = -Math.PI / 2;
   puddle.position.set(0, 0.004, 0.55);
@@ -464,10 +466,17 @@ export function buildModule(mats: SharedMaterials): ModuleHandle {
   const plantAt = (x: number, z: number) => {
     const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.15, 0.4, 16), mats.darkWood);
     pot.position.set(x, 0.2, z);
-    const leaves = new THREE.Mesh(new THREE.IcosahedronGeometry(0.34, 1), mats.plant);
-    leaves.position.set(x, 0.72, z);
-    leaves.scale.set(1, 1.3, 1);
-    group.add(pot, leaves);
+    group.add(pot);
+    const leafGeo = new THREE.SphereGeometry(0.1, 10, 8);
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2;
+      const leaf = new THREE.Mesh(leafGeo, mats.plant);
+      const tilt = 0.5 + (i % 3) * 0.25;
+      leaf.scale.set(0.45, 3.2, 0.18);
+      leaf.position.set(x + Math.cos(a) * 0.12, 0.62 + (i % 3) * 0.05, z + Math.sin(a) * 0.12);
+      leaf.rotation.set(Math.sin(a) * tilt, 0, -Math.cos(a) * tilt);
+      group.add(leaf);
+    }
     obstacles.push({ minX: x - 0.25, maxX: x + 0.25, minZ: z - 0.25, maxZ: z + 0.25 });
   };
   plantAt(1.0, -hw + 0.35);
@@ -488,12 +497,13 @@ export function buildModule(mats: SharedMaterials): ModuleHandle {
   // ---------- figure at the far end (anomaly) ----------
   const figure = new THREE.Group();
   {
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 1.2, 6, 12), mats.figure);
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 1.2, 6, 12), mats.silhouette);
     body.position.y = 0.95;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 16, 12), mats.figure);
+    body.scale.set(1, 1, 0.7);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 16, 12), mats.silhouette);
     head.position.y = 1.78;
     figure.add(body, head);
-    figure.position.set(LC - 2.2, 0, -0.4);
+    figure.position.set(LC - 4.6, 0, -0.35);
     figure.visible = false;
   }
   group.add(figure);

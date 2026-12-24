@@ -3,6 +3,7 @@ import { PostFx, DEFAULT_POSTFX_TUNING } from '../../engine/postFx';
 import { buildModule, createSharedMaterials, type ModuleHandle, type SharedMaterials } from './corridorModule';
 import { H, HP, LC, LIGHT_X, MODULE_DX, MODULE_DZ, W } from './layout';
 import {
+  ANOMALIES,
   AnomalyBag,
   FIGURE_VANISH_X,
   normalLoopState,
@@ -48,6 +49,7 @@ interface Rect {
 }
 
 const RADIUS = 0.28;
+const LIGHT_I = 9;
 const EYE = 1.62;
 const WALK = 2.1;
 const RUN = 3.5;
@@ -123,7 +125,7 @@ export class NavbatchiGame {
     container.appendChild(this.renderer.domElement);
 
     this.scene.background = new THREE.Color(0x020304);
-    this.scene.fog = new THREE.FogExp2(0x030405, 0.03);
+    this.scene.fog = new THREE.FogExp2(0x030405, 0.022);
     this.camera.rotation.order = 'YXZ';
 
     THREE.DefaultLoadingManager.onLoad = () => {
@@ -138,16 +140,17 @@ export class NavbatchiGame {
     this.mPrev.group.position.set(-MODULE_DX, 0, -MODULE_DZ);
     this.scene.add(this.m0.group, this.mNext.group, this.mPrev.group);
 
-    this.scene.add(new THREE.HemisphereLight(0x8a96a8, 0x1a1814, 0.12));
-    const addLight = (x: number, z: number) => {
-      const l = new THREE.PointLight(NORMAL_LIGHT, 16, 14, 2);
-      l.position.set(x, H - 0.25, z);
+    this.scene.add(new THREE.HemisphereLight(0x8a96a8, 0x2a2620, 0.5));
+    const addLight = (x: number, z: number, k = 1) => {
+      const l = new THREE.PointLight(NORMAL_LIGHT, LIGHT_I * k, 14, 2);
+      l.userData.base = LIGHT_I * k;
+      l.position.set(x, H - 0.75, z);
       this.scene.add(l);
       this.lights.push(l);
     };
     for (const x of LIGHT_X) addLight(x, 0);
-    addLight(-W / 2, -HP / 2); // start passage
-    addLight(LC + W / 2, HP / 2); // end passage
+    addLight(-W / 2, -HP / 2, 2); // start passage
+    addLight(LC + W / 2, HP / 2, 2); // end passage
 
     this.updateSigns();
     this.resize();
@@ -221,6 +224,23 @@ export class NavbatchiGame {
     THREE.DefaultLoadingManager.onLoad = () => undefined;
   }
 
+  /** Test hook: place the camera and force an anomaly. */
+  debugSet(x: number, z: number, yaw: number, pitch = 0, anomalyId?: string): void {
+    this.px = x;
+    this.pz = z;
+    this.yaw = yaw;
+    this.pitch = pitch;
+    if (anomalyId !== undefined) {
+      const a = ANOMALIES.find((q) => q.id === anomalyId) ?? null;
+      this.setAnomaly(a);
+      this.updateSigns();
+    }
+  }
+
+  debugKeys(codes: string[]): void {
+    this.keys = new Set(codes);
+  }
+
   // ---------------------------------------------------------------- setup
   private setPhase(p: GamePhase) {
     this.phase = p;
@@ -233,14 +253,14 @@ export class NavbatchiGame {
       const { clientWidth: w, clientHeight: h } = this.container;
       this.postFx = new PostFx(this.renderer, this.scene, this.camera, 'medium', w, h, {
         ...DEFAULT_POSTFX_TUNING,
-        ao: 1.0,
-        aoRadius: 0.6,
-        bloom: 0.38,
-        bloomThreshold: 0.9,
-        bloomRadius: 0.5,
+        ao: 0.55,
+        aoRadius: 0.45,
+        bloom: 0.1,
+        bloomThreshold: 1.6,
+        bloomRadius: 0.25,
         saturation: 0.78,
         contrast: 1.12,
-        vignette: 0.62,
+        vignette: 0.45,
         grain: 0.045,
         shadowTint: [-0.006, 0.006, 0.014],
         highlightTint: [0.004, 0.012, 0.006],
@@ -500,7 +520,7 @@ export class NavbatchiGame {
     // lights
     this.lights.forEach((l, i) => {
       l.color.setHex(this.st.lightsColor ?? NORMAL_LIGHT);
-      l.intensity = this.st.lightsOff.includes(i) ? 0 : 16;
+      l.intensity = this.st.lightsOff.includes(i) ? 0 : l.userData.base;
     });
     this.m0.lightPanels.forEach((p, i) => {
       if (this.st.lightsColor !== null) p.emissive.setHex(this.st.lightsColor);
@@ -579,8 +599,8 @@ export class NavbatchiGame {
     if (st.flickerIdx >= 0 && this.phase !== 'finale') {
       const on = Math.sin(this.time * 31) > -0.2 && Math.random() > 0.08;
       const p = this.m0.lightPanels[st.flickerIdx];
-      p.emissiveIntensity = on ? 2.4 : 0.05;
-      this.lights[st.flickerIdx].intensity = on ? 16 : 0.6;
+      p.emissiveIntensity = on ? 1.5 : 0.05;
+      this.lights[st.flickerIdx].intensity = on ? LIGHT_I : 0.4;
     }
 
     if (st.benchFloat) this.m0.bench.position.y = 0.32 + Math.sin(this.time * 1.3) * 0.04;

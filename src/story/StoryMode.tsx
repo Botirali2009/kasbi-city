@@ -43,6 +43,7 @@ function NavbatchiScreen({ onExit }: { onExit: () => void }) {
       onFade: (o, c) => setFade({ o, c }),
     });
     game.current = g;
+    if (window.location.hash.includes('debug')) (window as unknown as { __kn: NavbatchiGame }).__kn = g;
     return () => g.dispose();
   }, []);
 

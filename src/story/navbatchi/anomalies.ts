@@ -58,7 +58,7 @@ export function resetModule(m: ModuleHandle, mats: SharedMaterials): void {
   m.bin.position.y = 0;
   m.lightPanels.forEach((p) => {
     p.emissive.setHex(NORMAL_LIGHT);
-    p.emissiveIntensity = 2.4;
+    p.emissiveIntensity = 1.5;
   });
 }
 
@@ -143,4 +143,4 @@ export class AnomalyBag {
 
 export const tmpV = new THREE.Vector3();
 export const BENCH_BASE_X = (DOOR_X[3] + DOOR_X[4]) / 2;
-export const FIGURE_VANISH_X = LC - 13;
+export const FIGURE_VANISH_X = LC - 14;
