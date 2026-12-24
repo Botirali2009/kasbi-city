@@ -161,10 +161,16 @@ function makeMarbleTexture(): THREE.CanvasTexture {
  * - Smooth damped camera presets (orbit, front, rear, left, right, top, interior cabin) + height preservation
  * - Selectable atmosphere (day, night, rain with falling streaks), floor material, and lighting moods
  */
+/** World offset of the garage stage (below every playable map). */
+export const SHOWROOM_STAGE_OFFSET = new THREE.Vector3(0, -900, 0);
+
 export function buildShowroomStage(): ShowroomHandle {
   const group = new THREE.Group();
   group.name = 'showroom_garage_stage';
   group.visible = false;
+  // Keep the stage far below the playable maps so it can never show up inside
+  // the school hall if a visibility toggle is missed.
+  group.position.copy(SHOWROOM_STAGE_OFFSET);
 
   const geos: THREE.BufferGeometry[] = [];
   const mats: THREE.Material[] = [];
@@ -270,6 +276,8 @@ export function buildShowroomStage(): ShowroomHandle {
   const cabinLight = new THREE.PointLight(0xe2e8f0, 0.0, 5.5);
   cabinLight.position.set(0, 1.35, 0.2);
   group.add(keyLight, rimLight, fillLight, cabinLight);
+  // Directional light targets must live in the group, or they aim at world origin.
+  group.add(keyLight.target, rimLight.target);
 
   // Turntable pivot holding the active showcase car (+Z forward)
   const turntable = new THREE.Group();
@@ -600,6 +608,9 @@ export function buildShowroomStage(): ShowroomHandle {
       );
       tmpVec2.applyMatrix4(turntable.matrixWorld);
       camLookGoal.copy(tmpVec2);
+      // matrixWorld already includes the stage offset; keep goals stage-local.
+      camPosGoal.sub(group.position);
+      camLookGoal.sub(group.position);
     } else if (activePreset === 'top') {
       cabinLight.intensity = 0;
       const dist = 1.65 + (1 - heightNorm) * 1.4;
@@ -616,8 +627,9 @@ export function buildShowroomStage(): ShowroomHandle {
     const damp = 1 - Math.exp(-6.5 * clampedDt);
     camPosNow.lerp(camPosGoal, damp);
     camLookNow.lerp(camLookGoal, damp);
-    camera.position.copy(camPosNow);
-    camera.lookAt(camLookNow);
+    camera.position.copy(camPosNow).add(group.position);
+    tmpVec.copy(camLookNow).add(group.position);
+    camera.lookAt(tmpVec);
   };
 
   const dispose = () => {

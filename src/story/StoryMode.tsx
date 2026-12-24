@@ -1,0 +1,205 @@
+import { useEffect, useRef, useState } from 'react';
+import { Clock, Lock, LogOut, Play, Repeat, RotateCcw, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
+import { NavbatchiGame, type FinishStats, type GamePhase } from './navbatchi/NavbatchiGame';
+
+type Screen = 'hub' | 'game';
+
+function fmt(sec: number) {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function IconButton({ onClick, children, primary }: { onClick: () => void; children: React.ReactNode; primary?: boolean }) {
+  return (
+    <button
+      onClick={onClick}
+      className={`flex h-14 w-14 items-center justify-center rounded-full border transition ${
+        primary
+          ? 'border-white/80 bg-white text-black hover:bg-white/85'
+          : 'border-white/25 bg-white/5 text-white hover:bg-white/15'
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+function NavbatchiScreen({ onExit }: { onExit: () => void }) {
+  const host = useRef<HTMLDivElement>(null);
+  const game = useRef<NavbatchiGame | null>(null);
+  const [phase, setPhase] = useState<GamePhase>('loading');
+  const [fade, setFade] = useState<{ o: number; c: 'black' | 'white' }>({ o: 0, c: 'black' });
+  const [stats, setStats] = useState<FinishStats | null>(null);
+  const [muted, setMuted] = useState(false);
+  const [fx, setFx] = useState(true);
+  const [started, setStarted] = useState(false);
+
+  useEffect(() => {
+    if (!host.current) return;
+    const g = new NavbatchiGame(host.current, {
+      onPhase: setPhase,
+      onFinish: setStats,
+      onFade: (o, c) => setFade({ o, c }),
+    });
+    game.current = g;
+    return () => g.dispose();
+  }, []);
+
+  const start = () => {
+    setStarted(true);
+    game.current?.start();
+  };
+
+  return (
+    <div className="fixed inset-0 bg-black text-white">
+      <div ref={host} className="absolute inset-0" />
+      <div
+        className="pointer-events-none absolute inset-0"
+        style={{ background: fade.c === 'white' ? '#f4f1e8' : '#000', opacity: fade.o }}
+      />
+
+      {phase === 'playing' && (
+        <div className="pointer-events-none absolute left-1/2 top-1/2 h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/60" />
+      )}
+
+      {(phase === 'loading' || phase === 'ready') && !started && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/80 px-6 text-center">
+          <div className="text-xs uppercase tracking-[0.4em] text-white/50">Oxirgi qo'ng'iroq · 1</div>
+          <h1 className="mt-3 text-4xl font-semibold tracking-tight md:text-5xl">Kechki navbatchi</h1>
+          <p className="mt-5 max-w-md text-base leading-relaxed text-white/70">
+            Darslar tugadi, bugun navbatchi sensan. Ikkinchi qavat koridori tugamayapti.
+          </p>
+          <div className="mt-8">
+            {phase === 'loading' ? (
+              <div className="h-14 w-14 animate-spin rounded-full border-2 border-white/20 border-t-white" />
+            ) : (
+              <IconButton onClick={start} primary>
+                <Play className="h-6 w-6 translate-x-0.5" />
+              </IconButton>
+            )}
+          </div>
+          <button onClick={onExit} className="absolute left-5 top-5 text-white/50 hover:text-white">
+            <X className="h-6 w-6" />
+          </button>
+        </div>
+      )}
+
+      {phase === 'paused' && (
+        <div className="absolute inset-0 flex items-center justify-center bg-black/60">
+          <div className="flex gap-4">
+            <IconButton onClick={() => game.current?.resume()} primary>
+              <Play className="h-6 w-6 translate-x-0.5" />
+            </IconButton>
+            <IconButton onClick={() => game.current?.restart()}>
+              <RotateCcw className="h-6 w-6" />
+            </IconButton>
+            <IconButton
+              onClick={() => {
+                const m = !muted;
+                setMuted(m);
+                game.current?.setMuted(m);
+              }}
+            >
+              {muted ? <VolumeX className="h-6 w-6" /> : <Volume2 className="h-6 w-6" />}
+            </IconButton>
+            <IconButton
+              onClick={() => {
+                const f = !fx;
+                setFx(f);
+                game.current?.setPostFx(f);
+              }}
+            >
+              <Sparkles className={`h-6 w-6 ${fx ? '' : 'opacity-40'}`} />
+            </IconButton>
+            <IconButton onClick={onExit}>
+              <LogOut className="h-6 w-6" />
+            </IconButton>
+          </div>
+        </div>
+      )}
+
+      {phase === 'finished' && stats && (
+        <div className="absolute inset-0 flex flex-col items-center justify-center px-6 text-center text-neutral-900">
+          <div className="text-xs uppercase tracking-[0.4em] text-neutral-500">25-may · 07:30</div>
+          <h2 className="mt-3 text-4xl font-semibold tracking-tight">Qo'ng'iroq chalindi</h2>
+          <div className="mt-8 flex gap-8 text-lg">
+            <span className="flex items-center gap-2">
+              <Clock className="h-5 w-5" /> {fmt(stats.seconds)}
+            </span>
+            <span className="flex items-center gap-2">
+              <Repeat className="h-5 w-5" /> {stats.loops}
+            </span>
+            <span className="flex items-center gap-2">
+              <X className="h-5 w-5" /> {stats.mistakes}
+            </span>
+          </div>
+          <div className="mt-10 flex gap-4">
+            <button
+              onClick={() => {
+                setStats(null);
+                game.current?.restart();
+              }}
+              className="flex h-14 w-14 items-center justify-center rounded-full bg-neutral-900 text-white"
+            >
+              <RotateCcw className="h-6 w-6" />
+            </button>
+            <button
+              onClick={onExit}
+              className="flex h-14 w-14 items-center justify-center rounded-full border border-neutral-900/30"
+            >
+              <LogOut className="h-6 w-6" />
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function StoryMode() {
+  const [screen, setScreen] = useState<Screen>('hub');
+
+  const leave = () => {
+    window.location.hash = '';
+    window.location.reload();
+  };
+
+  if (screen === 'game') return <NavbatchiScreen onExit={() => setScreen('hub')} />;
+
+  return (
+    <div className="fixed inset-0 overflow-auto bg-[#07080a] text-white">
+      <div className="mx-auto flex min-h-full max-w-3xl flex-col justify-center px-6 py-16">
+        <div className="text-xs uppercase tracking-[0.4em] text-white/40">Kasbi · 25-may</div>
+        <h1 className="mt-3 text-5xl font-semibold tracking-tight md:text-6xl">Oxirgi qo'ng'iroq</h1>
+        <div className="mt-12 grid gap-4">
+          <button
+            onClick={() => setScreen('game')}
+            className="group flex items-center justify-between rounded-2xl border border-white/15 bg-white/[0.04] px-6 py-5 text-left transition hover:border-white/40 hover:bg-white/[0.08]"
+          >
+            <div>
+              <div className="text-sm text-white/40">1</div>
+              <div className="text-2xl font-medium">Kechki navbatchi</div>
+            </div>
+            <Play className="h-7 w-7 text-white/70 group-hover:text-white" />
+          </button>
+          {['Halqa', "Yo'qolgan sinfdosh"].map((t, i) => (
+            <div
+              key={t}
+              className="flex items-center justify-between rounded-2xl border border-white/5 px-6 py-5 text-white/25"
+            >
+              <div>
+                <div className="text-sm">{i + 2}</div>
+                <div className="text-2xl font-medium">{t}</div>
+              </div>
+              <Lock className="h-6 w-6" />
+            </div>
+          ))}
+        </div>
+        <button onClick={leave} className="mt-12 self-start text-white/40 hover:text-white">
+          <LogOut className="h-6 w-6" />
+        </button>
+      </div>
+    </div>
+  );
+}
