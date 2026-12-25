@@ -348,7 +348,8 @@ export function buildGuardRoom(mats: SharedMaterials, props: PropMaterials): Gua
     lights: [roomLight, lampLight, cctvGlow, ...hallLights, stairLight],
     walkRects: [
       R({ minX: 0.1, maxX: 4.2, minZ: 0.1, maxZ: 3.7 }),
-      R({ minX: 3.9, maxX: 4.5, minZ: D0 + 0.05, maxZ: D1 - 0.05 }),
+      // doorway: overlaps both the room and the hall so you can walk through (a rect must hold the whole player circle)
+      R({ minX: 3.5, maxX: 4.9, minZ: D0, maxZ: D1 }),
       R({ minX: 4.2, maxX: 12.4, minZ: 0.1, maxZ: HZ - 0.05 }),
     ],
     obstacles: [
