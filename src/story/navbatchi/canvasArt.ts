@@ -911,3 +911,323 @@ export function makeSchoolFlag(): THREE.CanvasTexture {
   ctx.stroke();
   return toTex(c);
 }
+
+// ------------------------------------------------------------------ the missing classmate (chapter 1 clues)
+
+/** The girl whose face fades out of the class photo: second row, fourth from the left. */
+export const MISSING_IDX = 10;
+
+/**
+ * Class photo, 11-B: three rows of students in white shirts in front of the school.
+ * `blur` smears the missing girl's face; `empty` leaves her place in the row blank.
+ */
+export function drawClassPhoto(ctx: CanvasRenderingContext2D, w: number, h: number, mode: 'normal' | 'blur' | 'empty' = 'normal') {
+  const sky = ctx.createLinearGradient(0, 0, 0, h);
+  sky.addColorStop(0, '#9fbfd8');
+  sky.addColorStop(0.45, '#d9d3c4');
+  sky.addColorStop(1, '#8c8a82');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, w, h);
+  // school front behind them
+  ctx.fillStyle = '#c9bfa8';
+  ctx.fillRect(0, h * 0.12, w, h * 0.42);
+  ctx.fillStyle = '#7d92a3';
+  for (let i = 0; i < 9; i++) ctx.fillRect(w * 0.04 + i * w * 0.108, h * 0.18, w * 0.07, h * 0.12);
+  let rnd = 77;
+  const r = () => ((rnd = (rnd * 9301 + 49297) % 233280) / 233280);
+  const skins = ['#e2b996', '#d6a47e', '#c99673', '#e8c3a1', '#b9845f'];
+  const hairs = ['#1d1713', '#2b1f17', '#3a2a1e', '#16120f'];
+  const rows = [
+    { n: 9, y: 0.52, s: 0.085 },
+    { n: 8, y: 0.66, s: 0.09 },
+    { n: 7, y: 0.8, s: 0.098 },
+  ];
+  let idx = 0;
+  for (const row of rows) {
+    const sw = w / (row.n + 1);
+    for (let i = 0; i < row.n; i++, idx++) {
+      const x = sw * (i + 1) + (r() - 0.5) * sw * 0.15;
+      const y = h * row.y;
+      const s = w * row.s * 0.5;
+      const girl = (idx * 7) % 3 !== 0;
+      if (idx === MISSING_IDX) {
+        if (mode === 'empty') continue;
+      }
+      // shirt
+      ctx.fillStyle = '#f3f1ea';
+      ctx.beginPath();
+      ctx.ellipse(x, y + s * 1.9, s * 1.15, s * 1.2, 0, Math.PI, 0);
+      ctx.fill();
+      ctx.fillStyle = girl ? '#23304a' : '#2b2b2b';
+      ctx.fillRect(x - s * 0.14, y + s * 0.95, s * 0.28, s * 0.7);
+      // head
+      ctx.fillStyle = skins[Math.floor(r() * skins.length)];
+      ctx.beginPath();
+      ctx.ellipse(x, y + s * 0.35, s * 0.52, s * 0.62, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = hairs[Math.floor(r() * hairs.length)];
+      ctx.beginPath();
+      ctx.ellipse(x, y + s * 0.02, s * 0.56, s * 0.38, 0, Math.PI, 0);
+      ctx.fill();
+      if (girl) {
+        ctx.fillRect(x - s * 0.56, y, s * 0.18, s * 0.95);
+        ctx.fillRect(x + s * 0.38, y, s * 0.18, s * 0.95);
+      }
+      ctx.fillStyle = '#2a1d16';
+      ctx.fillRect(x - s * 0.22, y + s * 0.32, s * 0.1, s * 0.06);
+      ctx.fillRect(x + s * 0.12, y + s * 0.32, s * 0.1, s * 0.06);
+      if (idx === MISSING_IDX && mode === 'blur') {
+        // her face smeared away, like wet paint
+        // her face and hair smeared down the print, like wet paint dragged by a finger
+        ctx.fillStyle = 'rgba(214,209,198,1)';
+        ctx.beginPath();
+        ctx.ellipse(x, y + s * 0.3, s * 0.75, s * 0.85, 0, 0, Math.PI * 2);
+        ctx.fill();
+        for (let k = 0; k < 9; k++) {
+          ctx.fillStyle = `rgba(205,200,190,${0.9 - k * 0.08})`;
+          ctx.fillRect(x - s * 0.6 + k * s * 0.13, y + s * 0.6, s * 0.1, s * (1.2 + ((k * 37) % 5) * 0.25));
+        }
+      }
+    }
+  }
+  // print border and caption
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  ctx.fillRect(0, h - h * 0.075, w, h * 0.075);
+  ctx.fillStyle = '#3a3a3a';
+  ctx.font = `600 ${Math.round(h * 0.045)}px "Plus Jakarta Sans", Arial, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('11-B · 2026', w / 2, h - h * 0.038);
+}
+
+export function makeClassPhoto(mode: 'normal' | 'blur' | 'empty' = 'normal'): THREE.CanvasTexture {
+  const [c, ctx] = canvas(640, 448);
+  drawClassPhoto(ctx, 640, 448, mode);
+  return toTex(c);
+}
+
+/** Chalk writing straight on the wall, transparent around the letters. */
+export function makeChalkText(text: string): THREE.CanvasTexture {
+  const [c, ctx] = canvas(640, 220);
+  ctx.translate(320, 110);
+  ctx.rotate(-0.04);
+  ctx.font = 'italic 700 92px "Comic Sans MS", "Segoe Print", cursive';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  // rough chalk: many faint offset passes
+  // rough chalk: hand-shaky strokes, letters by letter, then grain scraped out
+  ctx.lineJoin = 'round';
+  let x = -ctx.measureText(text).width / 2;
+  for (const ch of text) {
+    const w = ctx.measureText(ch).width;
+    const jy = (Math.random() - 0.5) * 10;
+    const rot = (Math.random() - 0.5) * 0.12;
+    ctx.save();
+    ctx.translate(x + w / 2, jy);
+    ctx.rotate(rot);
+    for (let i = 0; i < 12; i++) {
+      ctx.fillStyle = `rgba(240,240,232,${0.1 + Math.random() * 0.1})`;
+      ctx.fillText(ch, (Math.random() - 0.5) * 5, (Math.random() - 0.5) * 5);
+    }
+    ctx.strokeStyle = 'rgba(240,240,232,0.25)';
+    ctx.lineWidth = 2;
+    ctx.strokeText(ch, 0, 0);
+    ctx.restore();
+    x += w;
+  }
+  ctx.globalCompositeOperation = 'destination-out';
+  for (let i = 0; i < 5000; i++) {
+    ctx.fillStyle = `rgba(0,0,0,${0.3 + Math.random() * 0.7})`;
+    const sz = Math.random() < 0.8 ? 1.5 : 3;
+    ctx.fillRect((Math.random() - 0.5) * 640, (Math.random() - 0.5) * 220, sz, sz);
+  }
+  return toTex(c);
+}
+
+/** Incoming call screen of a phone lying on the floor. */
+export function drawCallScreen(ctx: CanvasRenderingContext2D, w: number, h: number, name: string) {
+  const g = ctx.createLinearGradient(0, 0, 0, h);
+  g.addColorStop(0, '#1e3b33');
+  g.addColorStop(1, '#0b1512');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = '#d8efe6';
+  ctx.beginPath();
+  ctx.arc(w / 2, h * 0.28, w * 0.16, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#1e3b33';
+  ctx.beginPath();
+  ctx.arc(w / 2, h * 0.255, w * 0.06, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(w / 2, h * 0.36, w * 0.1, w * 0.06, 0, Math.PI, 0);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = `600 ${Math.round(w * 0.13)}px "Plus Jakarta Sans", Arial, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.fillText(name, w / 2, h * 0.53);
+  for (const [cx, col] of [
+    [0.28, '#e0564c'],
+    [0.72, '#3fbf74'],
+  ] as const) {
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.arc(w * cx, h * 0.82, w * 0.1, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+export function makeCallScreen(name: string): THREE.CanvasTexture {
+  const [c, ctx] = canvas(180, 360);
+  drawCallScreen(ctx, 180, 360, name);
+  return toTex(c);
+}
+
+/** Name sticker on a locker door. */
+export function makeLockerTag(text: string): THREE.CanvasTexture {
+  const [c, ctx] = canvas(160, 64);
+  ctx.fillStyle = '#f4f0e2';
+  roundRect(ctx, 2, 2, 156, 60, 8);
+  ctx.fill();
+  ctx.fillStyle = '#1f3c6e';
+  ctx.font = '700 38px "Plus Jakarta Sans", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 80, 34);
+  return toTex(c);
+}
+
+/** The guard's duty register, open on today's page. */
+export function makeRegisterPage(): THREE.CanvasTexture {
+  const [c, ctx] = canvas(512, 360);
+  ctx.fillStyle = '#f2ecd8';
+  ctx.fillRect(0, 0, 512, 360);
+  ctx.strokeStyle = '#9db3cf';
+  ctx.lineWidth = 1.5;
+  for (let y = 70; y < 350; y += 30) {
+    ctx.beginPath();
+    ctx.moveTo(14, y);
+    ctx.lineTo(498, y);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = '#d07a7a';
+  ctx.beginPath();
+  ctx.moveTo(256, 10);
+  ctx.lineTo(256, 350);
+  ctx.stroke();
+  ctx.fillStyle = '#1f2f63';
+  ctx.font = 'italic 600 26px "Segoe Print", "Comic Sans MS", cursive';
+  ctx.fillText('24-may', 30, 50);
+  const rows = [
+    ['11-B  Sardor', '17:20', '20:05'],
+    ['11-B  Bekzod', '17:20', '20:40'],
+    ['11-B  Dilnoza', '17:25', ''],
+    ['11-B  Sen', '17:30', ''],
+  ];
+  ctx.font = 'italic 22px "Segoe Print", "Comic Sans MS", cursive';
+  rows.forEach(([n, a, b], i) => {
+    const y = 92 + i * 30;
+    ctx.fillText(n, 22, y);
+    ctx.fillText(a, 176, y);
+    if (b) ctx.fillText(b, 270, y);
+  });
+  // a big question mark next to her empty "left at" box
+  ctx.fillStyle = '#b02a2a';
+  ctx.font = 'italic 700 30px "Segoe Print", "Comic Sans MS", cursive';
+  ctx.fillText('?', 300, 154);
+  return toTex(c);
+}
+
+/** Small square pictures of the five clues for the phone gallery (data URLs). */
+export function clueThumbs(): Record<string, string> {
+  const out: Record<string, string> = {};
+  const S = 160;
+  const mk = (draw: (ctx: CanvasRenderingContext2D) => void) => {
+    const [c, ctx] = canvas(S, S);
+    draw(ctx);
+    return c.toDataURL('image/jpeg', 0.85);
+  };
+  out.clue_photo = mk((ctx) => {
+    ctx.save();
+    ctx.translate(-S * 0.35, -S * 0.55);
+    ctx.scale(1.9, 1.9);
+    drawClassPhoto(ctx, 160, 112, 'blur');
+    ctx.restore();
+  });
+  out.clue_locker = mk((ctx) => {
+    ctx.fillStyle = '#122233';
+    ctx.fillRect(0, 0, S, S);
+    ctx.fillStyle = '#2f5d8a';
+    ctx.fillRect(18, 10, 70, 140);
+    ctx.fillStyle = '#0b0f14';
+    ctx.fillRect(88, 10, 56, 140);
+    ctx.fillStyle = '#3b7fd1';
+    ctx.beginPath();
+    ctx.moveTo(98, 40);
+    ctx.quadraticCurveTo(120, 30, 136, 44);
+    ctx.lineTo(128, 128);
+    ctx.quadraticCurveTo(118, 136, 108, 124);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#f4f0e2';
+    ctx.fillRect(34, 26, 38, 15);
+    ctx.fillStyle = '#1f3c6e';
+    ctx.font = '700 12px Arial';
+    ctx.fillText('D.K.', 41, 38);
+  });
+  out.clue_music = mk((ctx) => {
+    ctx.fillStyle = '#0c0b0a';
+    ctx.fillRect(0, 0, S, S);
+    const g = ctx.createLinearGradient(0, 0, S, 0);
+    g.addColorStop(0, 'rgba(255,214,150,0)');
+    g.addColorStop(0.5, 'rgba(255,214,150,0.9)');
+    g.addColorStop(1, 'rgba(255,214,150,0)');
+    ctx.fillStyle = '#5b3a22';
+    ctx.fillRect(30, 10, 100, 150);
+    ctx.fillStyle = g;
+    ctx.fillRect(110, 10, 10, 150);
+    ctx.fillStyle = '#ffd59a';
+    ctx.font = '700 46px Arial';
+    ctx.fillText('\u266A', 56, 92);
+  });
+  out.clue_chalk = mk((ctx) => {
+    ctx.fillStyle = '#9a9b94';
+    ctx.fillRect(0, 0, S, S);
+    ctx.fillStyle = '#1f3b35';
+    ctx.fillRect(0, S * 0.6, S, S * 0.4);
+    ctx.fillStyle = '#f5f5ee';
+    ctx.font = 'italic 700 30px "Comic Sans MS", cursive';
+    ctx.textAlign = 'center';
+    ctx.fillText('26-may', S / 2, 58);
+    ctx.fillText("yo'q", S / 2, 92);
+  });
+  out.clue_phone = mk((ctx) => {
+    ctx.fillStyle = '#6a5a4a';
+    ctx.fillRect(0, 0, S, S);
+    ctx.save();
+    ctx.translate(S / 2, S / 2);
+    ctx.rotate(0.35);
+    ctx.fillStyle = '#111';
+    ctx.fillRect(-36, -66, 72, 132);
+    ctx.translate(-32, -60);
+    drawCallScreen(ctx, 64, 120, 'Sardor');
+    ctx.restore();
+  });
+  out.notebook = mk((ctx) => {
+    ctx.fillStyle = '#f4efe0';
+    ctx.fillRect(0, 0, S, S);
+    ctx.strokeStyle = '#a9bfd8';
+    for (let y = 30; y < S; y += 18) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(S, y);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#25336b';
+    ctx.font = 'italic 600 17px "Segoe Print", cursive';
+    ctx.fillText('Oxirgi', 14, 62);
+    ctx.fillText("qo'ng'iroq", 14, 82);
+    ctx.fillText('chalinmasin', 14, 102);
+  });
+  return out;
+}

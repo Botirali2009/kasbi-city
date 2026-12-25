@@ -1,13 +1,15 @@
 import * as THREE from 'three';
 import { PostFx, DEFAULT_POSTFX_TUNING } from '../../engine/postFx';
-import { buildModule, createExteriorMaterials, createSharedMaterials, type ModuleHandle, type SharedMaterials } from './corridorModule';
+import { buildModule, CLUE_POS, createExteriorMaterials, createSharedMaterials, type ModuleHandle, type SharedMaterials } from './corridorModule';
+import { clueThumbs, makeClassPhoto } from './canvasArt';
 import { createPropMaterials } from './props';
 import { buildExterior } from './exterior';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { H, HP, LC, LIGHT_X, MODULE_DX, MODULE_DZ, W } from './layout';
+import { DOOR_X, H, HP, LC, LIGHT_X, MODULE_DX, MODULE_DZ, W } from './layout';
 import {
   ANOMALIES,
   AnomalyBag,
+  CLUES,
   FIGURE_VANISH_X,
   normalLoopState,
   NORMAL_LIGHT,
@@ -18,6 +20,7 @@ import {
 import { NavbatchiAudio } from './audio';
 import { createGuard, type Person } from './people';
 import { buildGuardRoom, type GuardRoomHandle } from './guardRoom';
+import { CLASS_LIST, CLUE_THOUGHTS, LIST_THOUGHT, NOTEBOOK_THOUGHT } from './story';
 import { BY_COUNT, CALL, INTRO, lineDur, ON_MISTAKE, UNKNOWN_SMS, MORNING_SMS, MORNING_THOUGHT, type Line, type PhoneState } from './story';
 
 /*
@@ -53,6 +56,10 @@ export interface GameCallbacks {
   onPhone?: (p: PhoneState) => void;
   /** Morning epilogue steps after the finale: 1 time card, 2 text message, 3 thought, 4 results. */
   onEpilogue?: (step: number) => void;
+  /** The classroom key the guard hands you: shown as an icon while you carry it. */
+  onKey?: (has: boolean) => void;
+  /** Pictures of the missing girl's traces you have found so far (ids in the order found). */
+  onClues?: (found: string[], thumbs: Record<string, string>) => void;
 }
 
 interface Timed {
@@ -130,8 +137,31 @@ export class NavbatchiGame {
   private guard: Person | null = null;
   private guardTorch: THREE.SpotLight | null = null;
   private guardKey: THREE.Object3D | null = null;
+  private guardHand: THREE.Object3D | null = null;
+  /** Seconds since the key handover started (-1 = not happening). */
+  private keyT = -1;
+  private keyV = new THREE.Vector3();
+  private keyW = new THREE.Vector3();
   private guardState: 'hidden' | 'talk' | 'room' = 'hidden';
   private inputLocked = false;
+  private hasKey = false;
+  /** Her traces you turned back from; kept through mistakes, cleared only on a new run. */
+  private found: string[] = [];
+  private thumbs: Record<string, string> = {};
+  private finalRoom!: THREE.Group;
+  private finalNotebook!: THREE.Object3D;
+  private fullEnding = false;
+  private listThought = false;
+  /** After the eighth corridor: door 202 waits for the key, then opens onto the finale. */
+  private finalState: 'none' | 'wait' | 'open' = 'none';
+  private finalT = 0;
+  private finalFromZ = 0;
+  private finalGlow!: THREE.Group;
+  private finalLight!: THREE.PointLight;
+  private finalInside!: THREE.Mesh;
+  private marker!: HTMLDivElement;
+  private markerArrow!: HTMLDivElement;
+  private markerV = new THREE.Vector3();
   private introDone = false;
   private lines: Line[] = [];
   private lineT = 0;
@@ -193,6 +223,10 @@ export class NavbatchiGame {
     this.backDoor = this.buildBackDoor();
     this.backDoor.visible = false;
     this.m0.group.add(this.backDoor);
+    this.buildFinalDoor();
+    this.buildFinalRoom();
+    this.thumbs = clueThumbs();
+    this.buildMarker(container);
     // soft reflections for metal, glass and plastic
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -215,11 +249,13 @@ export class NavbatchiGame {
     addLight(LC + W / 2, HP / 2, 2); // end passage
 
     void createGuard()
-      .then(({ person, torch, key }) => {
+      .then(({ person, torch, key, hand }) => {
         if (this.disposed) return;
         this.guard = person;
         this.guardTorch = torch;
         this.guardKey = key;
+        this.guardHand = hand;
+        this.scene.add(key);
         person.root.visible = false;
         this.scene.add(person.root);
       })
@@ -248,7 +284,8 @@ export class NavbatchiGame {
 
   /** Skip the subtitle on screen (tap, Space or Enter). */
   skipLine(): void {
-    if (this.curLine) this.lineT = lineDur(this.curLine);
+    // a line can't be skipped in its first second, so a stray tap doesn't swallow the dialogue
+    if (this.curLine && this.lineT > 1.0) this.lineT = lineDur(this.curLine);
   }
 
   /** Answer the ringing phone early (tap on the green button or E). */
@@ -312,6 +349,7 @@ export class NavbatchiGame {
     this.postFx?.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
+    this.marker?.remove();
     THREE.DefaultLoadingManager.onLoad = () => undefined;
   }
 
@@ -323,7 +361,7 @@ export class NavbatchiGame {
     this.yaw = yaw;
     this.pitch = pitch;
     if (anomalyId !== undefined) {
-      const a = ANOMALIES.find((q) => q.id === anomalyId) ?? null;
+      const a = [...ANOMALIES, ...CLUES].find((q) => q.id === anomalyId) ?? null;
       this.setAnomaly(a);
       this.updateSigns();
     }
@@ -488,8 +526,11 @@ export class NavbatchiGame {
     if (this.phase === 'playing') this.updateUpstairs(dt);
     if (this.phase === 'finished') this.updateEpilogue(dt);
     if (this.guard?.root.visible) this.updateGuard(dt);
+    this.updateKeyHandover(dt);
     this.updateWorld(dt);
+    if (this.phase === 'playing') this.updateFinalDoor(dt);
     this.applyCamera();
+    this.updateMarker();
 
     if (this.usePostFx && this.phase !== 'loading') this.ensurePostFx();
     if (this.postFx) this.postFx.render(dt);
@@ -617,6 +658,11 @@ export class NavbatchiGame {
       return;
     }
     this.visitedCorridor = false;
+    if (this.finalState !== 'none') {
+      // already on the last corridor: door 202 stays where it is
+      this.updateSigns();
+      return;
+    }
     this.loops++;
     this.backDoor.visible = false;
     const hadAnomaly = this.anomaly !== null;
@@ -626,15 +672,25 @@ export class NavbatchiGame {
       this.count = 0;
       this.mistakes++;
     }
-    this.storyOnLoop(correct);
+    const clueLine = correct && this.anomaly && this.anomaly.id.startsWith('clue_') ? this.foundClue(this.anomaly.id) : null;
+    this.storyOnLoop(correct, clueLine);
     if (this.count >= TARGET) {
       this.setAnomaly(null);
       this.updateSigns();
-      this.beginFinale();
+      this.finalState = 'wait';
+      this.finalT = 0;
+      this.finalGlow.visible = true;
       return;
     }
     // After a mistake (or at the start) show one normal loop so the player can relearn the corridor.
-    const next = !correct || this.count === 0 ? null : Math.random() < 0.6 ? this.bag.next() : null;
+    let next: Anomaly | null = !correct || this.count === 0 ? null : Math.random() < 0.6 ? this.bag.next() : null;
+    // her traces come in order: the next one not yet found, once its count is reached
+    if (correct && this.count > 0) {
+      const clue = CLUES.find((c) => c.from <= this.count && !this.found.includes(c.id) && c.id !== this.anomaly?.id);
+      // never let the last corridors run out before every trace had its chance
+      const left = CLUES.filter((c) => !this.found.includes(c.id)).length;
+      if (clue && (Math.random() < 0.7 || left >= TARGET - this.count)) next = clue;
+    }
     this.setAnomaly(next);
     this.updateSigns();
   }
@@ -696,6 +752,7 @@ export class NavbatchiGame {
       this.setPhase('finished');
       this.epiT = 0;
       this.epiStep = 0;
+      this.listThought = false;
       this.cb.onFinish({
         seconds: Math.round((performance.now() - this.startTime) / 1000),
         loops: this.loops,
@@ -729,11 +786,8 @@ export class NavbatchiGame {
     if (this.guard) this.guard.talking = l?.who === 'guard' && l.via === 'voice';
     if (l?.act === 'give' && this.guard) {
       this.guard.play('Interact', 0.3, true);
-      if (this.guardKey) this.guardKey.visible = true;
+      this.keyT = 0;
       this.audio.play('intercom_click', { vol: 0.25, rate: 1.6, delay: 0.7 });
-      this.after(1.6, () => {
-        if (this.guardKey) this.guardKey.visible = false;
-      });
       this.after(1.8, () => this.guard?.play('Idle', 0.5));
     }
     if (l?.via === 'intercom' && prev?.via !== 'intercom') this.audio.intercom(true);
@@ -775,6 +829,13 @@ export class NavbatchiGame {
     this.upstairsT = -1;
     this.loops = 0;
     this.backDoor.visible = true;
+    this.resetFinalDoor();
+    this.found = [];
+    this.fullEnding = false;
+    this.cb.onClues?.([], this.thumbs);
+    this.keyT = -1;
+    this.hasKey = false;
+    this.cb.onKey?.(false);
     const g = this.guard;
     this.inputLocked = true;
     if (g) {
@@ -794,6 +855,333 @@ export class NavbatchiGame {
         g?.lookAt(null);
       }),
     );
+  }
+
+  /** The guard holds the key out in his palm, then it comes to you and shows up on screen. */
+  private updateKeyHandover(dt: number) {
+    const key = this.guardKey;
+    if (!key) return;
+    if (this.keyT < 0) {
+      key.visible = false;
+      return;
+    }
+    this.keyT += dt;
+    const t = this.keyT;
+    const cam = this.camera.position;
+    // palm: from the wrist a hand's length towards you, a little lower
+    if (this.guardHand) this.guardHand.getWorldPosition(this.keyV);
+    else this.keyV.set(this.room.guardSpot.x, 1.1, this.room.guardSpot.z);
+    this.keyW.copy(cam).sub(this.keyV).setY(0).normalize();
+    this.keyV.addScaledVector(this.keyW, 0.09).add(new THREE.Vector3(0, -0.035, 0));
+    const fly = THREE.MathUtils.clamp((t - 2.2) / 0.45, 0, 1);
+    if (fly > 0) {
+      // towards the bottom of your view, as if you took it
+      const target = new THREE.Vector3(0, -0.32, -0.45).applyEuler(this.camera.rotation).add(cam);
+      this.keyV.lerp(target, fly * fly);
+    }
+    key.visible = t > 0.45 && fly < 1;
+    key.position.copy(this.keyV);
+    key.lookAt(cam);
+    key.rotation.z += Math.sin(t * 5) * 0.12;
+    if (fly >= 1) {
+      this.keyT = -1;
+      key.visible = false;
+      this.audio.play('intercom_click', { vol: 0.35, rate: 2.2 });
+      this.hasKey = true;
+      this.cb.onKey?.(true);
+    }
+  }
+
+  // ---------------------------------------------------------------- door 202 (the end of the chapter)
+  private buildFinalDoor() {
+    const hw = W / 2;
+    const x = DOOR_X[1];
+    const g = new THREE.Group();
+    // warm light leaking under the door
+    const strip = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.96, 0.025),
+      new THREE.MeshBasicMaterial({ color: 0xffe2a8 }),
+    );
+    strip.position.set(x, 0.0125, hw - 0.075);
+    strip.rotation.y = Math.PI;
+    const spill = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.1, 0.7),
+      new THREE.MeshBasicMaterial({ map: this.spillTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
+    );
+    spill.rotation.x = -Math.PI / 2;
+    spill.position.set(x, 0.006, hw - 0.42);
+    const l = new THREE.PointLight(0xffd59a, 0.9, 3.2, 2);
+    l.position.set(x, 0.25, hw - 0.35);
+    g.add(strip, spill, l);
+    g.visible = false;
+    this.m0.group.add(g);
+    this.finalGlow = g;
+    // what you see through the opened door: a room full of white morning light
+    const inside = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 2.14), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    inside.position.set(x, 1.07, hw + 0.01);
+    inside.rotation.y = Math.PI;
+    inside.visible = false;
+    this.m0.group.add(inside);
+    this.finalInside = inside;
+    const fl = new THREE.PointLight(0xfff4e0, 0, 9, 1.6);
+    fl.position.set(x, 1.3, hw - 0.6);
+    fl.visible = false; // an unlit light still costs every pixel its shading, so it stays out until the door opens
+    this.m0.group.add(fl);
+    this.finalLight = fl;
+  }
+
+  /** Room 202 in the morning: desks, your bag, the class photo with one place empty, and (full ending) her notebook. */
+  private buildFinalRoom() {
+    const hw = W / 2;
+    const g = new THREE.Group();
+    const x0 = DOOR_X[1] - 3.2, x1 = DOOR_X[1] + 3.2;
+    const z0 = hw + 0.03, z1 = hw + 6.6;
+    const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+    const wall = new THREE.MeshStandardMaterial({ color: 0xefe6d2, roughness: 0.8, side: THREE.BackSide });
+    const floorM = this.mats.wood.clone();
+    floorM.side = THREE.BackSide;
+    const ceil = new THREE.MeshStandardMaterial({ color: 0xf7f4ec, roughness: 0.9, side: THREE.BackSide });
+    const shell = new THREE.Mesh(new THREE.BoxGeometry(x1 - x0, H, z1 - z0), [wall, wall, ceil, floorM, wall, wall]);
+    shell.position.set(cx, H / 2, cz);
+    g.add(shell);
+    const B = (w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number) => {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+      b.position.set(x, y, z);
+      g.add(b);
+      return b;
+    };
+    // morning windows on the east side, sun pouring in
+    const sun = new THREE.MeshBasicMaterial({ color: 0xfff6dc });
+    for (let i = 0; i < 3; i++) {
+      const wz = z0 + 1.2 + i * 1.9;
+      const win = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 1.5), sun);
+      win.position.set(x1 - 0.01, 1.75, wz);
+      win.rotation.y = -Math.PI / 2;
+      g.add(win);
+    }
+    // blackboard on the far wall with the class photo pinned to it
+    const board = B(2.6, 1.15, 0.04, new THREE.MeshStandardMaterial({ color: 0x23392f, roughness: 0.9 }), cx, 1.6, z1 - 0.03);
+    board.castShadow = false;
+    const photo = new THREE.Mesh(new THREE.PlaneGeometry(0.96, 0.672), new THREE.MeshStandardMaterial({ map: makeClassPhoto('empty'), roughness: 0.4 }));
+    photo.position.set(cx, 1.62, z1 - 0.055);
+    photo.rotation.y = Math.PI;
+    g.add(photo);
+    // desks in three rows, chairs tucked in
+    const deskM = new THREE.MeshStandardMaterial({ color: 0xc9a77a, roughness: 0.55 });
+    const legM = new THREE.MeshStandardMaterial({ color: 0x3a3d42, roughness: 0.4, metalness: 0.6 });
+    const deskAt: THREE.Vector3[] = [];
+    for (let r = 0; r < 3; r++)
+      for (let c = 0; c < 3; c++) {
+        const dx = cx - 1.9 + c * 1.9;
+        const dz = z0 + 1.6 + r * 1.45;
+        B(1.2, 0.04, 0.55, deskM, dx, 0.74, dz);
+        for (const lx of [-0.55, 0.55]) B(0.04, 0.72, 0.5, legM, dx + lx, 0.36, dz);
+        B(0.42, 0.04, 0.4, legM, dx - 0.28, 0.45, dz - 0.45);
+        B(0.42, 0.04, 0.4, legM, dx + 0.28, 0.45, dz - 0.45);
+        deskAt.push(new THREE.Vector3(dx, 0.76, dz));
+      }
+    // your backpack on the first desk by the door
+    {
+      const bag = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.4, 0.16), new THREE.MeshStandardMaterial({ color: 0x1f3554, roughness: 0.8 }));
+      body.position.y = 0.2;
+      const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 0.05), new THREE.MeshStandardMaterial({ color: 0x2a4a74, roughness: 0.8 }));
+      pocket.position.set(0, 0.13, -0.1);
+      bag.add(body, pocket);
+      bag.position.copy(deskAt[1]);
+      bag.rotation.y = 0.3;
+      g.add(bag);
+    }
+    // her desk, by the window: the notebook lies open on it in the full ending
+    {
+      const nb = new THREE.Group();
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 180;
+      const x = c.getContext('2d')!;
+      x.fillStyle = '#f4efe0';
+      x.fillRect(0, 0, 256, 180);
+      x.strokeStyle = '#a9bfd8';
+      for (let y = 24; y < 180; y += 16) {
+        x.beginPath();
+        x.moveTo(0, y);
+        x.lineTo(256, y);
+        x.stroke();
+      }
+      x.fillStyle = '#25336b';
+      x.font = 'italic 600 20px "Segoe Print", cursive';
+      x.fillText('Oxirgi qo\u2019ng\u2019iroq', 140, 70);
+      x.fillText('chalinmasin', 140, 98);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const page = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.3), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 }));
+      page.rotation.x = -Math.PI / 2;
+      page.position.y = 0.006;
+      const cover = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.008, 0.31), new THREE.MeshStandardMaterial({ color: 0x3b7fd1, roughness: 0.6 }));
+      nb.add(cover, page);
+      nb.position.copy(deskAt[5]);
+      nb.rotation.y = Math.PI + 0.25;
+      g.add(nb);
+      this.finalNotebook = nb;
+    }
+    const l1 = new THREE.PointLight(0xfff1d6, 3.2, 10, 1.6);
+    l1.position.set(cx + 1.6, 2.4, cz);
+    const l2 = new THREE.PointLight(0xfff6e8, 2.2, 9, 1.6);
+    l2.position.set(cx - 1.5, 2.6, cz + 1.5);
+    g.add(l1, l2);
+    g.visible = false;
+    this.m0.group.add(g);
+    this.finalRoom = g;
+  }
+
+  private spillTexture(): THREE.CanvasTexture {
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 64;
+    const x = c.getContext('2d')!;
+    const gr = x.createLinearGradient(0, 0, 0, 64);
+    gr.addColorStop(0, 'rgba(255,214,150,0.55)');
+    gr.addColorStop(1, 'rgba(255,214,150,0)');
+    x.fillStyle = gr;
+    x.fillRect(0, 0, 128, 64);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }
+
+  private resetFinalDoor() {
+    this.finalState = 'none';
+    this.finalT = 0;
+    if (this.finalGlow) this.finalGlow.visible = false;
+    if (this.finalInside) this.finalInside.visible = false;
+    if (this.finalRoom) this.finalRoom.visible = false;
+    this.m0.doors[1].voidMesh.visible = true;
+    if (this.finalLight) {
+      this.finalLight.intensity = 0;
+      this.finalLight.visible = false;
+    }
+    this.m0.doors[1].pivot.rotation.y = 0;
+  }
+
+  private updateFinalDoor(dt: number) {
+    if (this.area !== 'corridor' || this.finalState === 'none') return;
+    const hw = W / 2;
+    const x = DOOR_X[1];
+    if (this.finalState === 'wait') {
+      if (Math.hypot(this.px - x, this.pz - (hw - 0.6)) < 1.35) {
+        // the key turns, the door swings open on white light
+        this.finalState = 'open';
+        this.finalT = 0;
+        this.inputLocked = true;
+        this.audio.play('lock', { vol: 0.9 });
+        this.hasKey = false;
+        this.cb.onKey?.(false);
+      }
+      return;
+    }
+    this.finalT += dt;
+    const t = this.finalT;
+    // face the door
+    const want = Math.atan2(-(x - this.px), -(hw - this.pz));
+    let d = want - this.yaw;
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    this.yaw += d * (1 - Math.exp(-4 * dt));
+    this.pitch += (0 - this.pitch) * (1 - Math.exp(-4 * dt));
+    if (t > 0.7) {
+      if (!this.finalRoom.visible) {
+        this.fullEnding = this.found.length >= CLUES.length;
+        this.finalNotebook.visible = this.fullEnding;
+        this.finalRoom.visible = true;
+        this.finalLight.visible = true;
+        this.m0.doors[1].voidMesh.visible = false;
+        this.audio.door(true);
+        this.finalGlow.visible = false;
+      }
+      const k = Math.min(1, (t - 0.7) / 1.4);
+      this.m0.doors[1].pivot.rotation.y = -1.35 * (1 - Math.pow(1 - k, 3));
+      this.finalLight.intensity = 9 * k;
+    }
+    // step into the doorway and look at the class photo on the far wall
+    if (t > 2.0) {
+      const k = Math.min(1, (t - 2.0) / 1.8);
+      const e = k * k * (3 - 2 * k);
+      this.px += (x - this.px) * Math.min(1, dt * 2.5);
+      this.pz = THREE.MathUtils.lerp(this.finalFromZ, hw + 0.35, e);
+      this.pitch += (0.04 - this.pitch) * (1 - Math.exp(-3 * dt));
+    } else this.finalFromZ = this.pz;
+    if (t > 4.2 && this.phase === 'playing') {
+      this.inputLocked = false;
+      this.beginFinale();
+    }
+  }
+
+  // ---------------------------------------------------------------- objective marker
+  private buildMarker(container: HTMLElement) {
+    const m = document.createElement('div');
+    m.style.cssText =
+      'position:absolute;left:0;top:0;width:34px;height:34px;margin:-17px 0 0 -17px;pointer-events:none;z-index:15;display:none;transition:opacity .4s';
+    m.innerHTML =
+      '<svg viewBox="0 0 34 34" width="34" height="34" style="filter:drop-shadow(0 0 6px rgba(255,200,110,.7))">' +
+      '<circle cx="17" cy="17" r="12" fill="rgba(20,16,10,.35)" stroke="#ffd27a" stroke-width="2"/>' +
+      '<path d="M17 9 L23 17 L17 25 L11 17 Z" fill="#ffd27a"/></svg>';
+    const a = document.createElement('div');
+    a.style.cssText = 'position:absolute;left:50%;top:50%;width:0;height:0;';
+    a.innerHTML =
+      '<svg viewBox="0 0 14 14" width="14" height="14" style="position:absolute;left:-7px;top:-33px"><path d="M7 1 L13 12 L1 12 Z" fill="#ffd27a"/></svg>';
+    m.appendChild(a);
+    container.appendChild(m);
+    this.marker = m;
+    this.markerArrow = a;
+  }
+
+  /** Where the player should head now, or null: the stairs after the guard's talk, door 202 at the end. */
+  private objective(): THREE.Vector3 | null {
+    if (this.phase !== 'playing' || this.inputLocked) return null;
+    if (this.area === 'prologue' && this.guardState === 'room' && this.upstairsT < 0)
+      return this.markerV.set(this.room.stairsMark.x, 1.25, this.room.stairsMark.z);
+    if (this.area === 'corridor' && this.finalState === 'wait') return this.markerV.set(DOOR_X[1], 1.5, W / 2 - 0.05);
+    return null;
+  }
+
+  private updateMarker() {
+    const m = this.marker;
+    if (!m) return;
+    const o = this.objective();
+    if (!o) {
+      m.style.display = 'none';
+      return;
+    }
+    const dist = Math.hypot(o.x - this.px, o.z - this.pz);
+    if (dist < 1.1) {
+      m.style.display = 'none';
+      return;
+    }
+    const w = this.container.clientWidth;
+    const h = this.container.clientHeight;
+    const v = o.clone().project(this.camera);
+    const behind = v.z > 1;
+    let sx = (v.x * 0.5 + 0.5) * w;
+    let sy = (-v.y * 0.5 + 0.5) * h;
+    if (behind) {
+      sx = w - sx;
+      sy = h - sy;
+    }
+    const pad = 40;
+    const off = behind || sx < pad || sx > w - pad || sy < pad || sy > h - pad;
+    if (off) {
+      // pin to the screen edge, pointing the way
+      const cx = w / 2, cy = h / 2;
+      let dx = sx - cx, dy = sy - cy;
+      if (behind && Math.abs(dx) < 1 && Math.abs(dy) < 1) dy = 1;
+      const s = Math.min((cx - pad) / Math.max(1e-3, Math.abs(dx)), (cy - pad) / Math.max(1e-3, Math.abs(dy)));
+      sx = cx + dx * s;
+      sy = cy + dy * s;
+      this.markerArrow.style.display = 'block';
+      this.markerArrow.style.transform = `rotate(${Math.atan2(dy, dx) + Math.PI / 2}rad)`;
+    } else this.markerArrow.style.display = 'none';
+    m.style.display = 'block';
+    m.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px)`;
+    m.style.opacity = dist < 2.5 ? String(Math.max(0, (dist - 1.1) / 1.4)) : '1';
   }
 
   /** Walked onto the stairs: short fade, footsteps going up, then the second floor corridor. */
@@ -922,20 +1310,34 @@ export class NavbatchiGame {
     });
   }
 
-  private storyOnLoop(correct: boolean) {
+  /** A trace of her you turned back from: keep its picture and remember it. */
+  private foundClue(id: string): Line | null {
+    if (this.found.includes(id)) return null;
+    this.found.push(id);
+    this.audio.play('intercom_click', { vol: 0.3, rate: 2.6 });
+    this.cb.onClues?.(this.found.slice(), this.thumbs);
+    return CLUE_THOUGHTS[id] ?? null;
+  }
+
+  private storyOnLoop(correct: boolean, clueLine: Line | null = null) {
     this.audio.eerie(this.count >= 5 ? 0.7 : this.count >= 3 ? 0.35 : 0);
     if (this.curLine || this.callActive || this.phoneRinging) return;
+    let delay = 1.4;
+    if (clueLine) {
+      this.after(1.2, () => this.say([clueLine]));
+      delay = 1.2 + lineDur(clueLine) + 0.8;
+    }
     if (correct) {
       const ev = BY_COUNT[this.count];
       if (!ev || this.playedCounts.has(this.count)) return;
       this.playedCounts.add(this.count);
       if (ev === 'sms') {
-        this.after(1.5, () => {
+        this.after(delay + 0.1, () => {
           this.audio.sms();
           this.cb.onPhone?.({ mode: 'sms', who: 'unknown', text: UNKNOWN_SMS, time: this.clock() });
           this.after(5.5, () => this.cb.onPhone?.(null));
         });
-      } else this.after(1.4, () => this.say(ev));
+      } else this.after(delay, () => this.say(ev));
     } else if (this.mistakes > 0) {
       const l = ON_MISTAKE[this.mistakeLine++ % ON_MISTAKE.length];
       this.after(1.0, () => this.say([l]));
@@ -968,7 +1370,14 @@ export class NavbatchiGame {
     if (this.epiT < 0) return;
     this.epiT += dt;
     const t = this.epiT;
-    const step = t > 13 ? 4 : t > 9 ? 3 : t > 4.5 ? 2 : t > 0.6 ? 1 : 0;
+    // 1 alarm, 2 Sardor's text, 3 "I heard this yesterday", 4 the class chat without her,
+    // 5 her notebook photo (full ending only), 6 results
+    const full = this.fullEnding;
+    const step = t > (full ? 25 : 20.5) ? 6 : full && t > 20.5 ? 5 : t > 13 ? 4 : t > 9 ? 3 : t > 4.5 ? 2 : t > 0.6 ? 1 : 0;
+    if (step === 4 && t > 16.2 && !this.listThought) {
+      this.listThought = true;
+      this.cb.onLine?.(LIST_THOUGHT);
+    }
     if (step === this.epiStep) return;
     this.epiStep = step;
     if (step === 1) {
@@ -987,6 +1396,15 @@ export class NavbatchiGame {
     }
     if (step === 3) this.cb.onLine?.(MORNING_THOUGHT);
     if (step === 4) {
+      this.cb.onLine?.(null);
+      this.audio.play('intercom_click', { vol: 0.25, rate: 2 });
+      this.cb.onPhone?.({ mode: 'list', title: '11-B', members: CLASS_LIST, time: '07:31' });
+    }
+    if (step === 5) {
+      this.cb.onPhone?.({ mode: 'photo', image: this.thumbs.notebook, time: '07:32' });
+      this.cb.onLine?.(NOTEBOOK_THOUGHT);
+    }
+    if (step === 6) {
       this.cb.onLine?.(null);
       this.cb.onPhone?.(null);
       this.epiT = -1;
@@ -1019,7 +1437,24 @@ export class NavbatchiGame {
     this.cb.onEpilogue?.(0);
   }
 
+  /** Music box from room 203 and the phone on the floor: loudness follows how far you are. */
+  private updateClueSounds() {
+    const on = this.area === 'corridor' && (this.phase === 'playing' || this.phase === 'paused');
+    const vol = (p: THREE.Vector3, k: number) => {
+      const d = Math.hypot(this.px - p.x, this.pz - p.z);
+      return (k / (1 + d * d * 0.06)) * (this.phase === 'paused' ? 0 : 1);
+    };
+    if (on && this.st.musicBox) this.audio.setLoop('musicbox', vol(CLUE_POS.music, 0.55));
+    else this.audio.stopLoop('musicbox', 0.6);
+    if (on && this.st.floorPhone) {
+      this.audio.setLoop('floor_ring', vol(CLUE_POS.phone, 0.5), 0.1);
+      // screen pulses like an incoming call
+      this.m0.clues.phoneScreen.color.setScalar(0.75 + 0.25 * Math.sin(this.time * 6));
+    } else this.audio.stopLoop('floor_ring', 0.3);
+  }
+
   private updateWorld(dt: number) {
+    this.updateClueSounds();
     const st = this.st;
     // clock hands (all modules run the same normal clock; M0 may run backwards)
     const setClock = (m: ModuleHandle, secs: number) => {

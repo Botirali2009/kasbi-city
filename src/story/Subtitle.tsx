@@ -1,17 +1,16 @@
-import { Phone, Radio } from 'lucide-react';
+import { ChevronsRight, Phone, Radio } from 'lucide-react';
 import { NAMES, type Line } from './navbatchi/story';
 
 const COLORS = { guard: '#f2c36b', friend: '#7fd3a7', me: '#c9d4e6', unknown: '#e07a7a' } as const;
 
-/** Dialogue line at the bottom of the screen. Tap to skip. */
+/** Dialogue line at the bottom of the screen. Only the small arrow skips it, so steering on a phone never does. */
 export default function Subtitle({ line, onSkip, light }: { line: Line | null; onSkip?: () => void; light?: boolean }) {
   if (!line) return null;
   const thought = line.via === 'thought';
   return (
-    <div className="absolute inset-x-0 bottom-8 z-20 flex justify-center px-4 md:bottom-12">
-      <button
-        onClick={onSkip}
-        className={`pointer-events-auto max-w-2xl animate-[kn-fade_0.25s_ease-out] rounded-2xl px-5 py-3 text-left backdrop-blur-md ${
+    <div className={`pointer-events-none absolute inset-x-0 z-40 flex justify-center px-4 md:bottom-12 ${light ? 'bottom-5' : 'bottom-[18%]'}`}>
+      <div
+        className={`relative max-w-2xl pr-12 animate-[kn-fade_0.25s_ease-out] rounded-2xl px-5 py-3 text-left backdrop-blur-md ${
           light ? 'bg-neutral-900/80 text-white' : 'bg-black/60 text-white'
         }`}
       >
@@ -25,7 +24,16 @@ export default function Subtitle({ line, onSkip, light }: { line: Line | null; o
         <div className={`text-[17px] leading-snug md:text-[19px] ${thought ? 'italic text-white/85' : ''} ${line.via === 'intercom' ? 'text-white/90' : ''}`}>
           {line.text}
         </div>
-      </button>
+        {onSkip && (
+          <button
+            onClick={onSkip}
+            aria-label="next"
+            className="pointer-events-auto absolute right-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full text-white/60 hover:bg-white/10 hover:text-white"
+          >
+            <ChevronsRight className="h-5 w-5" />
+          </button>
+        )}
+      </div>
     </div>
   );
 }

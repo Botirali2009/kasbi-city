@@ -26,5 +26,6 @@ All of these are CC0 1.0 (public domain); credit is optional, given here with th
 - Morning room tone: cMilan via Freesound (sound 426767), CC0.
 - Uneasy ambience on later loops: garsipal (Red Eclipse ambience), CC0.
 - School bell: built from "Bienenkorbglocke 1133 Hz" (Wikimedia Commons, CC0), struck repeatedly like an electric bell.
-- Phone ring, vibration, alarm, intercom click, static and switch sounds: Wyzowl "sfx-kit" and Soundza "SoundKit", CC0.
+- Phone ring, vibration, alarm, intercom click, static, switch, door lock and phone sounds: Wyzowl "sfx-kit" and Soundza "SoundKit", CC0.
 - Collected through the "free-sfx-library" (Robj1925), which lists each source and licence.
+- Music box tune in room 203: notes cut from Soundza "SoundKit" glockenspiel chime (CC0), arranged for this game.

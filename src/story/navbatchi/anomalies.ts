@@ -15,6 +15,9 @@ export interface LoopState {
   bellOnce: boolean;
   lightsColor: number | null;
   lightsOff: number[];
+  /** Clue sounds: the music box in room 203, the phone on the floor. */
+  musicBox: boolean;
+  floorPhone: boolean;
 }
 
 export function normalLoopState(): LoopState {
@@ -30,6 +33,8 @@ export function normalLoopState(): LoopState {
     bellOnce: false,
     lightsColor: null,
     lightsOff: [],
+    musicBox: false,
+    floorPhone: false,
   };
 }
 
@@ -60,6 +65,12 @@ export function resetModule(m: ModuleHandle, mats: SharedMaterials): void {
     p.emissive.setHex(NORMAL_LIGHT);
     p.emissiveIntensity = 1.5;
   });
+  const c = m.clues;
+  c.photo.material = c.photoNormal;
+  c.locker.visible = false;
+  c.chalk.visible = false;
+  c.musicGlow.visible = false;
+  c.phone.visible = false;
 }
 
 export interface Anomaly {
@@ -123,6 +134,37 @@ export const ANOMALIES: Anomaly[] = [
     },
   },
   { id: 'bell_rings', apply: (_m, _x, st) => (st.bellOnce = true) },
+];
+
+/**
+ * The missing classmate's traces. Each is an anomaly too (turn back when you see it), and each one
+ * shows up only from a given count on, so her story comes out in order.
+ */
+export interface Clue extends Anomaly {
+  from: number;
+}
+
+export const CLUES: Clue[] = [
+  { id: 'clue_photo', from: 1, apply: (m) => (m.clues.photo.material = m.clues.photoBlur) },
+  { id: 'clue_locker', from: 2, apply: (m) => (m.clues.locker.visible = true) },
+  {
+    id: 'clue_music',
+    from: 3,
+    apply: (m, _x, st) => {
+      m.doors[2].pivot.rotation.y = -0.32;
+      m.clues.musicGlow.visible = true;
+      st.musicBox = true;
+    },
+  },
+  { id: 'clue_chalk', from: 5, apply: (m) => (m.clues.chalk.visible = true) },
+  {
+    id: 'clue_phone',
+    from: 6,
+    apply: (m, _x, st) => {
+      m.clues.phone.visible = true;
+      st.floorPhone = true;
+    },
+  },
 ];
 
 /** Shuffle bag so every anomaly shows up before any repeats. */

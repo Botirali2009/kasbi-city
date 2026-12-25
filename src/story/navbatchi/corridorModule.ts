@@ -23,6 +23,10 @@ import {
   makePrints,
   makeRoomPlate,
   makeRulesPoster,
+  makeClassPhoto,
+  makeChalkText,
+  makeCallScreen,
+  makeLockerTag,
 } from './canvasArt';
 
 export interface SharedMaterials {
@@ -199,6 +203,152 @@ export interface DoorHandle {
   plate: { set: (num: string) => void };
   number: string;
   window: THREE.Mesh;
+  /** Dark plane behind the door leaf (what you see when it opens). */
+  voidMesh: THREE.Mesh;
+}
+
+export interface ClueProps {
+  photo: THREE.Mesh;
+  photoNormal: THREE.Material;
+  photoBlur: THREE.Material;
+  locker: THREE.Group;
+  chalk: THREE.Mesh;
+  musicGlow: THREE.Group;
+  phone: THREE.Group;
+  phoneScreen: THREE.MeshBasicMaterial;
+}
+
+/** World-free positions of the sound sources, module-local. */
+export const CLUE_POS = {
+  music: new THREE.Vector3(DOOR_X[2], 1.2, W / 2 + 0.6),
+  phone: new THREE.Vector3(25.6, 0.05, -0.55),
+};
+
+let clueTex: { normal: THREE.CanvasTexture; blur: THREE.CanvasTexture; chalk: THREE.CanvasTexture; call: THREE.CanvasTexture; tag: THREE.CanvasTexture } | null = null;
+
+function buildClues(group: THREE.Group, mats: SharedMaterials): ClueProps {
+  const hw = W / 2;
+  if (!clueTex)
+    clueTex = {
+      normal: makeClassPhoto('normal'),
+      blur: makeClassPhoto('blur'),
+      chalk: makeChalkText("26-may yo'q"),
+      call: makeCallScreen('Sardor'),
+      tag: makeLockerTag('D.K.'),
+    };
+  // class photo in a black frame between the notice board and door 202
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.48, 0.025), mats.black);
+  frame.position.set(9.78, 1.62, hw - 0.013);
+  group.add(frame);
+  const photoNormal = new THREE.MeshStandardMaterial({ map: clueTex.normal, roughness: 0.35 });
+  const photoBlur = new THREE.MeshStandardMaterial({ map: clueTex.blur, roughness: 0.35 });
+  const photo = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 0.42), photoNormal);
+  photo.position.set(9.78, 1.62, hw - 0.027);
+  photo.rotation.y = Math.PI;
+  group.add(photo);
+
+  // name sticker on the third upper locker, and the same locker standing open
+  const lx = (DOOR_X[1] + DOOR_X[2]) / 2 + 0.2;
+  const lz = hw - 0.437;
+  const tagMat = new THREE.MeshStandardMaterial({ map: clueTex.tag, roughness: 0.6 });
+  const tag = new THREE.Mesh(new THREE.PlaneGeometry(0.11, 0.045), tagMat);
+  tag.position.set(lx, 1.83, lz - 0.002);
+  tag.rotation.y = Math.PI;
+  group.add(tag);
+  const locker = new THREE.Group();
+  {
+    const inside = new THREE.Mesh(new THREE.PlaneGeometry(0.38, 0.88), new THREE.MeshStandardMaterial({ color: 0x0d1116, roughness: 0.9 }));
+    inside.position.set(lx, 1.47, lz - 0.004);
+    inside.rotation.y = Math.PI;
+    const shelf = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.015, 0.2), new THREE.MeshStandardMaterial({ color: 0x2f5d8a, roughness: 0.5, metalness: 0.3 }));
+    shelf.position.set(lx, 1.72, lz - 0.02);
+    const piv = new THREE.Group();
+    piv.position.set(lx + 0.19, 1.47, lz - 0.01);
+    const door = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.88, 0.015), new THREE.MeshStandardMaterial({ color: 0x2f5d8a, roughness: 0.45, metalness: 0.35 }));
+    door.position.x = -0.19;
+    const dtag = new THREE.Mesh(new THREE.PlaneGeometry(0.11, 0.045), tagMat);
+    dtag.position.set(-0.19, 0.36, -0.009);
+    dtag.rotation.y = Math.PI;
+    piv.add(door, dtag);
+    piv.rotation.y = -1.75;
+    // her blue scarf hanging from the hook, a soft folded strip
+    const scarfGeo = new THREE.PlaneGeometry(0.13, 0.62, 4, 16);
+    const pos = scarfGeo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      const y = pos.getY(i);
+      pos.setZ(i, Math.sin(y * 18) * 0.012 + (0.31 - y) * 0.06);
+    }
+    scarfGeo.computeVertexNormals();
+    const scarfMat = new THREE.MeshStandardMaterial({ color: 0x3b7fd1, roughness: 0.85, side: THREE.DoubleSide });
+    const scarf = new THREE.Mesh(scarfGeo, scarfMat);
+    scarf.position.set(lx + 0.05, 1.5, lz - 0.02);
+    scarf.rotation.y = Math.PI;
+    const scarf2 = new THREE.Mesh(scarfGeo, scarfMat);
+    scarf2.position.set(lx - 0.06, 1.44, lz - 0.03);
+    scarf2.rotation.set(0.05, Math.PI, 0.06);
+    locker.add(inside, shelf, piv, scarf, scarf2);
+  }
+  locker.visible = false;
+  group.add(locker);
+
+  // chalk words on the wall between doors 203 and 204
+  const chalk = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.7, 0.58),
+    new THREE.MeshBasicMaterial({ map: clueTex.chalk, transparent: true, depthWrite: false, color: 0xcfcbc0 }),
+  );
+  chalk.position.set((DOOR_X[2] + DOOR_X[3]) / 2, 1.62, hw - 0.006);
+  chalk.rotation.y = Math.PI;
+  chalk.visible = false;
+  group.add(chalk);
+
+  // warm lamp light spilling from room 203 (its door stands ajar)
+  const musicGlow = new THREE.Group();
+  {
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 64;
+    const x = c.getContext('2d')!;
+    const gr = x.createLinearGradient(0, 0, 0, 64);
+    gr.addColorStop(0, 'rgba(255,200,130,0.6)');
+    gr.addColorStop(1, 'rgba(255,200,130,0)');
+    x.fillStyle = gr;
+    x.fillRect(0, 0, 128, 64);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    const spill = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.0, 0.9),
+      new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
+    );
+    spill.rotation.x = -Math.PI / 2;
+    spill.position.set(DOOR_X[2] + 0.1, 0.006, hw - 0.5);
+    const inner = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 2.14), new THREE.MeshBasicMaterial({ color: 0x6a4a2c }));
+    inner.position.set(DOOR_X[2], 1.07, hw + 0.012);
+    inner.rotation.y = Math.PI;
+    const l = new THREE.PointLight(0xffc98a, 1.6, 4.5, 2);
+    l.position.set(DOOR_X[2] + 0.2, 0.9, hw - 0.3);
+    musicGlow.add(spill, inner, l);
+  }
+  musicGlow.visible = false;
+  group.add(musicGlow);
+
+  // a phone lying on the floor, screen up, ringing
+  const phone = new THREE.Group();
+  const phoneScreen = new THREE.MeshBasicMaterial({ map: clueTex.call });
+  {
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.009, 0.155), new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.3, metalness: 0.5 }));
+    const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.068, 0.145), phoneScreen);
+    scr.rotation.x = -Math.PI / 2;
+    scr.position.y = 0.0048;
+    const glow = new THREE.PointLight(0x9ff0cf, 0.5, 1.2, 2);
+    glow.position.y = 0.12;
+    phone.add(body, scr, glow);
+  }
+  phone.position.copy(CLUE_POS.phone).setY(0.005);
+  phone.rotation.y = 0.6;
+  phone.visible = false;
+  group.add(phone);
+
+  return { photo, photoNormal, photoBlur, locker, chalk, musicGlow, phone, phoneScreen };
 }
 
 export interface ModuleHandle {
@@ -221,6 +371,8 @@ export interface ModuleHandle {
   bin: THREE.Group;
   signA: { set: (n: number | 'exit') => void };
   signB: { set: (n: number | 'exit') => void };
+  /** The missing classmate's traces: normally hidden or plain, shown by the clue anomalies. */
+  clues: ClueProps;
   /** Obstacles in module-local XZ (min/max) for collision. */
   obstacles: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }>;
 }
@@ -279,7 +431,19 @@ export function buildModule(mats: SharedMaterials, props: PropMaterials, live: b
   wall(-W, -hw, -W, hw, 1, 0); // west
   wall(-W, hw, 0, hw, 0, -1); // north (sign A)
   // corridor
-  wall(0, hw, LC, hw, 0, -1); // north: classroom doors
+  // north: classroom doors. Each doorway is a real opening, so a door that swings open shows what's behind it.
+  {
+    let from = 0;
+    for (const dx of DOOR_X) {
+      wall(from, hw, dx - 0.5, hw, 0, -1);
+      const lintel = new THREE.Mesh(tiledPlane(1.0, H - 2.14, 2.5), mats.wallUpper);
+      lintel.position.set(dx, 2.14 + (H - 2.14) / 2, hw);
+      lintel.rotation.y = Math.PI;
+      group.add(lintel);
+      from = dx + 0.5;
+    }
+    wall(from, hw, LC, hw, 0, -1);
+  }
   // south wall: full panel below the sills, plaster with window openings above
   {
     const WIN_W = 1.7;
@@ -399,7 +563,7 @@ export function buildModule(mats: SharedMaterials, props: PropMaterials, live: b
     plateMesh.rotation.y = Math.PI;
     group.add(plateMesh);
     obstacles.push({ minX: x - 0.6, maxX: x + 0.6, minZ: z - 0.08, maxZ: z + 1 });
-    return { pivot, plate, number: num, window: win };
+    return { pivot, plate, number: num, window: win, voidMesh: voidM };
   };
   DOOR_X.forEach((x, i) => doors.push(makeDoor(x, String(201 + i))));
 
@@ -699,6 +863,7 @@ export function buildModule(mats: SharedMaterials, props: PropMaterials, live: b
 
   bakeStatic(group, [
     ...doors.map((d) => d.pivot),
+    ...doors.map((d) => d.voidMesh),
     extraDoor,
     doorShadow,
     ...windows,
@@ -714,6 +879,7 @@ export function buildModule(mats: SharedMaterials, props: PropMaterials, live: b
     signAMesh,
     signBMesh,
   ]);
+  const clues = buildClues(group, mats);
 
   return {
     group,
@@ -734,6 +900,7 @@ export function buildModule(mats: SharedMaterials, props: PropMaterials, live: b
     bin,
     signA,
     signB,
+    clues,
     obstacles,
   };
 }
