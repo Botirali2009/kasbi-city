@@ -163,6 +163,40 @@ export default function PhoneOverlay({
               </div>
             </div>
           )}
+          {s && s.mode === 'list' && (
+            <div className="relative flex h-full flex-col px-4 pt-6">
+              <div className="flex flex-col items-center">
+                <div className="flex h-16 w-16 items-center justify-center rounded-full bg-gradient-to-br from-sky-400 to-indigo-600 text-xl font-semibold">
+                  {s.title}
+                </div>
+                <div className="mt-2 text-[15px] font-semibold">{s.title}</div>
+                <div className="text-[11px] text-white/50">{s.members.length}</div>
+              </div>
+              <div className="mt-4 flex-1 overflow-hidden rounded-2xl bg-white/[0.06]">
+                {s.members.map((m, i) => (
+                  <div
+                    key={m}
+                    className="flex animate-[kn-fade_0.4s_ease-out_both] items-center gap-2.5 border-b border-white/5 px-3 py-[5px] text-[12.5px]"
+                    style={{ animationDelay: `${i * 90}ms` }}
+                  >
+                    <span
+                      className="flex h-6 w-6 items-center justify-center rounded-full text-[11px] font-semibold"
+                      style={{ background: `hsl(${(i * 47) % 360} 45% 42%)` }}
+                    >
+                      {m[0]}
+                    </span>
+                    {m}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {s && s.mode === 'photo' && (
+            <div className="relative flex h-full flex-col items-center justify-center bg-black px-2">
+              <img src={s.image} alt="" className="w-full animate-[kn-fade_0.6s_ease-out] rounded-lg" />
+            </div>
+          )}
           {/* home indicator */}
           <div className="absolute bottom-2 left-1/2 h-[4px] w-[90px] -translate-x-1/2 rounded-full bg-white/70" />
         </div>

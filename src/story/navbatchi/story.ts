@@ -19,6 +19,8 @@ export type PhoneState =
   | { mode: 'ringing'; who: Speaker; time: string }
   | { mode: 'call' | 'ended'; who: Speaker; seconds: number; time: string; glitch?: boolean }
   | { mode: 'sms'; who: Speaker; text: string; time: string }
+  | { mode: 'list'; title: string; members: string[]; time: string }
+  | { mode: 'photo'; image: string; time: string }
   | null;
 
 export const NAMES: Record<Speaker, string> = {
@@ -34,15 +36,16 @@ export const INTRO: Line[] = [
   { who: 'guard', via: 'voice', text: "Hali ketmadingmi? Soat o'ndan oshdi-ku, bolam." },
   { who: 'guard', via: 'voice', text: "Zalni bezab bo'ldinglarmi? Ertaga oxirgi qo'ng'iroq, direktor hammasini tekshiradi." },
   { who: 'guard', via: 'voice', act: 'give', text: "Sumkangni sinfda qoldiribsan. Mana, 202-xonaning kaliti. Olib, keyin uyga ket." },
-  { who: 'guard', via: 'voice', text: "Bir gapni eslab qol: koridorda g'alati narsa ko'rsang, orqaga qayt. Hammasi joyida bo'lsa, oldinga yur." },
+  { who: 'guard', via: 'voice', text: "Dilnoza qizim ham zaldan chiqmadi shekilli. Ko'rsang, pastga tushsin, deb ayt." },
+  { who: 'guard', via: 'voice', text: "Bir gapni eslab qol: ikkinchi qavatda g'alati narsa ko'rsang, orqaga qayt. Hammasi joyida bo'lsa, oldinga yur. Bu eski qorovullarning gapi." },
   { who: 'me', via: 'voice', text: "G'alati narsa? Masalan, nima?" },
   { who: 'guard', via: 'voice', text: "Ko'rsang, o'zing bilasan. Devordagi raqam sakkizga yetsa, xonang o'sha yerda bo'ladi." },
   { who: 'guard', via: 'voice', text: "Zina eshikdan chiqqanda o'ng qo'lda. Men shu yerdaman, kerak bo'lsa interkomdan aytaman.", dur: 4.2 },
 ];
 
 export const CALL: Line[] = [
-  { who: 'friend', via: 'phone', text: "Allo! Hali maktabdamisan?" },
-  { who: 'me', via: 'phone', text: "Ha, ikkinchi qavatdaman. Sumkamni olib chiqaman." },
+  { who: 'friend', via: 'phone', text: "Allo! Hali maktabdamisan? Dilnoza siz bilan emasmi? Telefonini olmayapti." },
+  { who: 'me', via: 'phone', text: "Ko'rmadim. Ikkinchi qavatdaman, sumkamni olib chiqaman." },
   { who: 'friend', via: 'phone', text: "Tezroq chiq. Ertaga oxirgi qo'ng'iroq, kechikma! Soat 07:30 da maktab oldida." },
   { who: 'friend', via: 'phone', text: "Aytgancha, bolalar ikkinchi qavat kechasi g'alati bo'ladi deyishyapti..." },
   { who: 'friend', via: 'phone', text: "...eshityapsanmi? ...koridor... qayt...", dur: 2.6 },
@@ -54,7 +57,7 @@ export const MORNING_THOUGHT: Line = { who: 'me', via: 'thought', text: "Bu gapn
 
 /** One line after reaching each count for the first time. */
 export const BY_COUNT: Record<number, Line[] | 'sms'> = {
-  1: [{ who: 'guard', via: 'intercom', text: "Sumkangni topdingmi? Shoshilma, yaxshilab qara." }],
+  1: [{ who: 'guard', via: 'intercom', text: "Sumkangni topdingmi? Dilnozani ko'rmadingmi?" }],
   2: [{ who: 'guard', via: 'intercom', text: "Kuler bulduryapti, eshityapsanmi? Men uni kechqurun o'chirib qo'ygandim." }],
   3: [{ who: 'guard', via: 'intercom', text: "Soat nechi bo'ldi? Mening soatim to'xtab qolibdi." }],
   4: 'sms',
@@ -71,3 +74,17 @@ export const ON_MISTAKE: Line[] = [
   { who: 'guard', via: 'intercom', text: "Yana boshidan. Yaxshilab qara." },
   { who: 'me', via: 'thought', text: "Raqam yana nolga tushdi..." },
 ];
+
+/** What you think when you turn back from each of the missing girl's traces (the first time). */
+export const CLUE_THOUGHTS: Record<string, Line> = {
+  clue_photo: { who: 'me', via: 'thought', text: "Suratdagi qizning yuzi o'chib ketibdi... Bu Dilnoza-ku." },
+  clue_locker: { who: 'me', via: 'thought', text: "D.K. ... Dilnozaning shkafi. Ro'moli ham shu yerda qolibdi." },
+  clue_music: { who: 'me', via: 'thought', text: "Bu kuyni Dilnoza zalda chalib yurgandi." },
+  clue_chalk: { who: 'me', via: 'thought', text: "26-may yo'q? Bu nima degani?" },
+  clue_phone: { who: 'me', via: 'thought', text: "Sardor qo'ng'iroq qilyapti... Bu Dilnozaning telefoni." },
+};
+
+/** The class group chat in the morning: everyone is there except her. */
+export const CLASS_LIST = ['Aziza', 'Bekzod', 'Javohir', 'Kamola', 'Madina', 'Nodir', 'Sardor', 'Shahzoda', 'Siz', 'Umid'];
+export const LIST_THOUGHT: Line = { who: 'me', via: 'thought', text: "Dilnoza... Nega uning ismi yo'q? Hech kim uni eslamaydimi?" };
+export const NOTEBOOK_THOUGHT: Line = { who: 'me', via: 'thought', text: "Uning daftaridan olgan suratim... telefonimda qolibdi. Demak, bu tush emas." };

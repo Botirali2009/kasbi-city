@@ -11,6 +11,7 @@ import {
   makeKeyBoard,
   makeNightWindow,
   makePaper,
+  makeRegisterPage,
   makeRoomPlate,
   makeSchoolFlag,
   makeUzFlag,
@@ -537,7 +538,18 @@ export function buildGuardRoom(mats: SharedMaterials, props: PropMaterials): Gua
     }
   }
   // register book, desk phone, lamp
-  box(0.42, 0.02, 0.3, new THREE.MeshStandardMaterial({ map: makePaper(3), roughness: 0.9 }), -4.95, 0.79, deskZ - 0.08).rotation.y = 0.1;
+  // duty register, open on today's page: her name has no "left at" time
+  {
+    const book = new THREE.Group();
+    const cover = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.012, 0.35), new THREE.MeshStandardMaterial({ color: 0x5a1f1f, roughness: 0.7 }));
+    const page = new THREE.Mesh(new THREE.PlaneGeometry(0.48, 0.335), new THREE.MeshStandardMaterial({ map: makeRegisterPage(), roughness: 0.9 }));
+    page.rotation.x = -Math.PI / 2;
+    page.position.y = 0.0075;
+    book.add(cover, page);
+    book.position.set(-4.85, 0.784, deskZ - 0.1);
+    book.rotation.y = Math.PI + 0.12;
+    add(book);
+  }
   const phoneBody = new THREE.Mesh(new RoundedBoxGeometry(0.2, 0.06, 0.16, 2, 0.02), props.darkPlastic);
   phoneBody.position.set(-4.6, 0.81, deskZ + 0.1);
   add(phoneBody);

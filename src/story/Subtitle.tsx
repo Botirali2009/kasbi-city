@@ -8,7 +8,7 @@ export default function Subtitle({ line, onSkip, light }: { line: Line | null; o
   if (!line) return null;
   const thought = line.via === 'thought';
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-[18%] z-20 flex justify-center px-4 md:bottom-12">
+    <div className={`pointer-events-none absolute inset-x-0 z-40 flex justify-center px-4 md:bottom-12 ${light ? 'bottom-5' : 'bottom-[18%]'}`}>
       <div
         className={`relative max-w-2xl pr-12 animate-[kn-fade_0.25s_ease-out] rounded-2xl px-5 py-3 text-left backdrop-blur-md ${
           light ? 'bg-neutral-900/80 text-white' : 'bg-black/60 text-white'

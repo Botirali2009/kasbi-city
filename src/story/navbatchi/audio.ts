@@ -2,7 +2,7 @@
 const SAMPLES = [
   'step0', 'step1', 'step2', 'step3', 'step4', 'creak', 'door_open', 'door_close', 'bell', 'phone_ring', 'phone_vibrate',
   'phone_sms', 'intercom_static', 'intercom_click', 'static_long', 'switch_off', 'breaker', 'alarm', 'gurgle', 'hum', 'vent',
-  'room_morning', 'eerie', 'lock',
+  'room_morning', 'eerie', 'lock', 'musicbox', 'floor_ring',
 ] as const;
 export type SampleName = (typeof SAMPLES)[number];
 

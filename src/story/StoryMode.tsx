@@ -53,6 +53,25 @@ function KeyBadge() {
   );
 }
 
+/** Pictures of her traces you've found: five slots, filled in the order found. */
+function ClueGallery({ found, thumbs, top }: { found: string[]; thumbs: Record<string, string>; top: boolean }) {
+  return (
+    <div className={`pointer-events-none absolute left-4 z-20 flex gap-1.5 ${top ? 'top-[76px]' : 'top-4'}`}>
+      {Array.from({ length: 5 }, (_, i) => {
+        const id = found[i];
+        return (
+          <div
+            key={i}
+            className={`h-10 w-10 overflow-hidden rounded-lg border ${id ? 'animate-[kn-drop_0.5s_ease-out] border-white/40' : 'border-white/15 bg-black/30'}`}
+          >
+            {id && <img src={thumbs[id]} alt="" className="h-full w-full object-cover" />}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 function NavbatchiScreen({ onExit }: { onExit: () => void }) {
   const host = useRef<HTMLDivElement>(null);
   const game = useRef<NavbatchiGame | null>(null);
@@ -69,6 +88,7 @@ function NavbatchiScreen({ onExit }: { onExit: () => void }) {
   const [epi, setEpi] = useState(0);
   const [portrait, setPortrait] = useState<string | null>(null);
   const [hasKey, setHasKey] = useState(false);
+  const [clues, setClues] = useState<{ found: string[]; thumbs: Record<string, string> }>({ found: [], thumbs: {} });
 
   useEffect(() => {
     let alive = true;
@@ -92,6 +112,7 @@ function NavbatchiScreen({ onExit }: { onExit: () => void }) {
       },
       onEpilogue: setEpi,
       onKey: setHasKey,
+      onClues: (found, thumbs) => setClues({ found, thumbs }),
     });
     game.current = g;
     if (window.location.hash.includes('debug')) (window as unknown as { __kn: NavbatchiGame }).__kn = g;
@@ -140,6 +161,7 @@ function NavbatchiScreen({ onExit }: { onExit: () => void }) {
           <PhoneOverlay state={phone} portrait={portrait} onAnswer={() => game.current?.answerPhone()} />
           <Subtitle line={line} onSkip={() => game.current?.skipLine()} />
           {hasKey && <KeyBadge />}
+          {clues.found.length > 0 && <ClueGallery found={clues.found} thumbs={clues.thumbs} top={hasKey} />}
         </>
       )}
 
@@ -199,7 +221,7 @@ function NavbatchiScreen({ onExit }: { onExit: () => void }) {
         </div>
       )}
 
-      {phase === 'finished' && epi >= 1 && epi < 4 && (
+      {phase === 'finished' && epi >= 1 && epi < 6 && (
         <div
           className="absolute inset-0 overflow-hidden"
           style={{ background: 'linear-gradient(180deg,#f7efe0 0%,#efe2cb 55%,#e2d0b2 100%)' }}
@@ -223,7 +245,7 @@ function NavbatchiScreen({ onExit }: { onExit: () => void }) {
         </div>
       )}
 
-      {phase === 'finished' && stats && epi >= 4 && (
+      {phase === 'finished' && stats && epi >= 6 && (
         <div className="absolute inset-0 flex flex-col items-center justify-center px-6 text-center text-neutral-900">
           <div className="text-xs uppercase tracking-[0.4em] text-neutral-500">25-may · 07:30</div>
           <h2 className="mt-3 text-4xl font-semibold tracking-tight">Qo'ng'iroq chalindi</h2>
