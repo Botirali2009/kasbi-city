@@ -59,38 +59,118 @@ function drawExitIcon(ctx: CanvasRenderingContext2D, x: number, y: number, s: nu
   ctx.restore();
 }
 
-/** Loop counter sign ("0".."8", or the exit icon). Returns a texture + redraw function. */
+/** Seven-segment digit; lit segments glow, unlit ones stay faintly visible like a real LED board. */
+function drawSevenSeg(ctx: CanvasRenderingContext2D, d: number, x: number, y: number, w: number, h: number, on: string, off: string) {
+  const segs: Record<number, string> = {
+    0: 'abcdef',
+    1: 'bc',
+    2: 'abged',
+    3: 'abgcd',
+    4: 'fgbc',
+    5: 'afgcd',
+    6: 'afgedc',
+    7: 'abc',
+    8: 'abcdefg',
+    9: 'abcfgd',
+  };
+  const t = w * 0.2; // segment thickness
+  const g = t * 0.18; // gap
+  const hh = h / 2;
+  const hor = (sx: number, sy: number) => {
+    ctx.beginPath();
+    ctx.moveTo(sx + g + t / 2, sy);
+    ctx.lineTo(sx + g + t, sy - t / 2);
+    ctx.lineTo(sx + w - g - t, sy - t / 2);
+    ctx.lineTo(sx + w - g - t / 2, sy);
+    ctx.lineTo(sx + w - g - t, sy + t / 2);
+    ctx.lineTo(sx + g + t, sy + t / 2);
+    ctx.closePath();
+  };
+  const ver = (sx: number, sy: number, len: number) => {
+    ctx.beginPath();
+    ctx.moveTo(sx, sy + g + t / 2);
+    ctx.lineTo(sx + t / 2, sy + g + t);
+    ctx.lineTo(sx + t / 2, sy + len - g - t);
+    ctx.lineTo(sx, sy + len - g - t / 2);
+    ctx.lineTo(sx - t / 2, sy + len - g - t);
+    ctx.lineTo(sx - t / 2, sy + g + t);
+    ctx.closePath();
+  };
+  const paths: Record<string, () => void> = {
+    a: () => hor(x, y + t / 2),
+    g: () => hor(x, y + hh),
+    d: () => hor(x, y + h - t / 2),
+    f: () => ver(x + t / 2, y + t / 2, hh - t / 2),
+    b: () => ver(x + w - t / 2, y + t / 2, hh - t / 2),
+    e: () => ver(x + t / 2, y + hh, hh - t / 2),
+    c: () => ver(x + w - t / 2, y + hh, hh - t / 2),
+  };
+  const lit = segs[d] ?? '';
+  for (const k of 'abcdefg') {
+    paths[k]();
+    if (lit.includes(k)) {
+      ctx.fillStyle = on;
+      ctx.shadowColor = on;
+      ctx.shadowBlur = 28;
+    } else {
+      ctx.fillStyle = off;
+      ctx.shadowBlur = 0;
+    }
+    ctx.fill();
+  }
+  ctx.shadowBlur = 0;
+}
+
+/** Loop counter: a lit wall board with an exit pictogram and a big LED digit (or an exit arrow). */
 export function makeCounterSign(): { texture: THREE.CanvasTexture; set: (n: number | 'exit') => void } {
-  const [c, ctx] = canvas(512, 256);
+  const [c, ctx] = canvas(1024, 496);
   const texture = toTex(c);
   const set = (n: number | 'exit') => {
-    ctx.clearRect(0, 0, 512, 256);
-    ctx.fillStyle = '#1e2a24';
-    roundRect(ctx, 6, 6, 500, 244, 22);
+    ctx.clearRect(0, 0, 1024, 496);
+    // board body
+    ctx.fillStyle = '#0a0c0f';
+    roundRect(ctx, 0, 0, 1024, 496, 28);
     ctx.fill();
-    ctx.strokeStyle = '#d7e3d3';
-    ctx.lineWidth = 6;
-    roundRect(ctx, 18, 18, 476, 220, 16);
+    // exit pictogram panel (green, like a real exit sign)
+    ctx.fillStyle = '#0f8a3a';
+    roundRect(ctx, 34, 34, 380, 428, 20);
+    ctx.fill();
+    ctx.strokeStyle = '#e9fff0';
+    ctx.lineWidth = 8;
+    roundRect(ctx, 50, 50, 348, 396, 14);
     ctx.stroke();
-    drawExitIcon(ctx, 44, 50, 156, '#e6f0e2');
-    ctx.fillStyle = n === 'exit' ? '#7be08f' : '#f5f2e8';
+    drawExitIcon(ctx, 74, 90, 300, '#f4fff6');
+    // LED area with dot matrix texture
+    ctx.fillStyle = '#050607';
+    roundRect(ctx, 446, 34, 544, 428, 20);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.035)';
+    for (let yy = 48; yy < 452; yy += 12) for (let xx = 460; xx < 980; xx += 12) ctx.fillRect(xx, yy, 3, 3);
     if (n === 'exit') {
-      ctx.lineWidth = 22;
-      ctx.strokeStyle = '#7be08f';
+      ctx.strokeStyle = '#3dff7a';
+      ctx.shadowColor = '#3dff7a';
+      ctx.shadowBlur = 30;
+      ctx.lineWidth = 40;
       ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
       ctx.beginPath();
-      ctx.moveTo(268, 128);
-      ctx.lineTo(440, 128);
-      ctx.moveTo(390, 74);
-      ctx.lineTo(446, 128);
-      ctx.lineTo(390, 182);
+      ctx.moveTo(540, 248);
+      ctx.lineTo(880, 248);
+      ctx.moveTo(770, 140);
+      ctx.lineTo(890, 248);
+      ctx.lineTo(770, 356);
       ctx.stroke();
+      ctx.shadowBlur = 0;
     } else {
-      ctx.font = 'bold 190px "Plus Jakarta Sans", Arial, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(String(n), 350, 138);
+      drawSevenSeg(ctx, Math.max(0, Math.min(9, n)), 600, 72, 236, 352, '#ffb12e', '#24190a');
     }
+    // glass sheen
+    const sh = ctx.createLinearGradient(0, 0, 0, 496);
+    sh.addColorStop(0, 'rgba(255,255,255,0.07)');
+    sh.addColorStop(0.45, 'rgba(255,255,255,0)');
+    ctx.fillStyle = sh;
+    roundRect(ctx, 0, 0, 1024, 496, 28);
+    ctx.fill();
     texture.needsUpdate = true;
   };
   set(0);
@@ -476,5 +556,17 @@ export function makeUzFlag(): THREE.CanvasTexture {
   ctx.fill();
   ctx.fillStyle = '#ffffff';
   for (let i = 0; i < 12; i++) ctx.fillRect(56 + (i % 5) * 9, 9 + Math.floor(i / 5) * 9, 4, 4);
+  return toTex(c);
+}
+
+/** Faint halo that a lit board throws on the wall around it. */
+export function makeHalo(): THREE.CanvasTexture {
+  const [c, ctx] = canvas(256, 256);
+  const g = ctx.createRadialGradient(128, 128, 10, 128, 128, 128);
+  g.addColorStop(0, 'rgba(255,214,150,0.55)');
+  g.addColorStop(0.5, 'rgba(255,200,130,0.15)');
+  g.addColorStop(1, 'rgba(255,190,120,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 128);
   return toTex(c);
 }

@@ -15,6 +15,7 @@ import {
 } from './props';
 import {
   makeExitSignFace,
+  makeHalo,
   makeClockFace,
   makeCounterSign,
   makeNightWindow,
@@ -639,38 +640,50 @@ export function buildModule(mats: SharedMaterials, props: PropMaterials, live: b
   }
 
   // ---------- signs and rules poster ----------
+  // Loop counter boards: a lit box with an LED digit on the bend wall you walk towards.
+  const SIGN_W = 1.5;
+  const haloMat = new THREE.MeshBasicMaterial({ map: makeHalo(), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+  const SIGN_H = SIGN_W * (496 / 1024);
+  const makeBoard = (tex: THREE.Texture) => {
+    const board = new THREE.Group();
+    const housing = new THREE.Mesh(new THREE.BoxGeometry(SIGN_W + 0.08, SIGN_H + 0.08, 0.09), mats.black);
+    housing.position.z = 0.045;
+    const face = new THREE.Mesh(
+      new THREE.PlaneGeometry(SIGN_W, SIGN_H),
+      new THREE.MeshStandardMaterial({ map: tex, emissive: 0xffffff, emissiveMap: tex, emissiveIntensity: 1.25, roughness: 0.75 }),
+    );
+    face.position.z = 0.092;
+    // two small mounting bolts
+    for (const sx of [-1, 1]) {
+      const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.02, 8), mats.metal);
+      bolt.rotation.x = Math.PI / 2;
+      bolt.position.set(sx * (SIGN_W / 2 + 0.02), 0, 0.09);
+      board.add(bolt);
+    }
+    const halo = new THREE.Mesh(new THREE.PlaneGeometry(SIGN_W * 2.2, SIGN_H * 2.6), haloMat);
+    halo.position.z = 0.03;
+    halo.renderOrder = 4;
+    board.add(housing, face, halo);
+    return { board, face };
+  };
   const signA = makeCounterSign();
-  const signAMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.9, 0.45),
-    new THREE.MeshStandardMaterial({
-      map: signA.texture,
-      emissive: 0xffffff,
-      emissiveMap: signA.texture,
-      emissiveIntensity: 0.55,
-    }),
-  );
-  signAMesh.position.set(-W / 2 + 0.55, 2.2, hw - 0.012);
-  signAMesh.rotation.y = Math.PI;
-  group.add(signAMesh);
+  const a = makeBoard(signA.texture);
+  a.board.position.set(-1.15, 2.0, hw);
+  a.board.rotation.y = Math.PI;
+  group.add(a.board);
+  const signAMesh = a.face;
   const rulesA = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.7), mats.rules);
-  rulesA.position.set(-W / 2 - 0.55, 1.45, hw - 0.012);
+  rulesA.position.set(-2.62, 1.45, hw - 0.012);
   rulesA.rotation.y = Math.PI;
   group.add(rulesA);
   // point-reflected counterparts in the end bend
   const signB = makeCounterSign();
-  const signBMesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.9, 0.45),
-    new THREE.MeshStandardMaterial({
-      map: signB.texture,
-      emissive: 0xffffff,
-      emissiveMap: signB.texture,
-      emissiveIntensity: 0.55,
-    }),
-  );
-  signBMesh.position.set(LC + W / 2 - 0.55, 2.2, -hw + 0.012);
-  group.add(signBMesh);
+  const b = makeBoard(signB.texture);
+  b.board.position.set(LC + 1.15, 2.0, -hw);
+  group.add(b.board);
+  const signBMesh = b.face;
   const rulesB = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.7), mats.rules);
-  rulesB.position.set(LC + W / 2 + 0.55, 1.45, -hw + 0.012);
+  rulesB.position.set(LC + 2.62, 1.45, -hw + 0.012);
   group.add(rulesB);
 
   bakeStatic(group, [
