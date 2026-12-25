@@ -4,7 +4,7 @@ import { buildModule, createExteriorMaterials, createSharedMaterials, type Modul
 import { createPropMaterials } from './props';
 import { buildExterior } from './exterior';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { H, HP, LC, LIGHT_X, MODULE_DX, MODULE_DZ, W } from './layout';
+import { DOOR_X, H, HP, LC, LIGHT_X, MODULE_DX, MODULE_DZ, W } from './layout';
 import {
   ANOMALIES,
   AnomalyBag,
@@ -53,6 +53,8 @@ export interface GameCallbacks {
   onPhone?: (p: PhoneState) => void;
   /** Morning epilogue steps after the finale: 1 time card, 2 text message, 3 thought, 4 results. */
   onEpilogue?: (step: number) => void;
+  /** The classroom key the guard hands you: shown as an icon while you carry it. */
+  onKey?: (has: boolean) => void;
 }
 
 interface Timed {
@@ -130,8 +132,23 @@ export class NavbatchiGame {
   private guard: Person | null = null;
   private guardTorch: THREE.SpotLight | null = null;
   private guardKey: THREE.Object3D | null = null;
+  private guardHand: THREE.Object3D | null = null;
+  /** Seconds since the key handover started (-1 = not happening). */
+  private keyT = -1;
+  private keyV = new THREE.Vector3();
+  private keyW = new THREE.Vector3();
   private guardState: 'hidden' | 'talk' | 'room' = 'hidden';
   private inputLocked = false;
+  private hasKey = false;
+  /** After the eighth corridor: door 202 waits for the key, then opens onto the finale. */
+  private finalState: 'none' | 'wait' | 'open' = 'none';
+  private finalT = 0;
+  private finalGlow!: THREE.Group;
+  private finalLight!: THREE.PointLight;
+  private finalInside!: THREE.Mesh;
+  private marker!: HTMLDivElement;
+  private markerArrow!: HTMLDivElement;
+  private markerV = new THREE.Vector3();
   private introDone = false;
   private lines: Line[] = [];
   private lineT = 0;
@@ -193,6 +210,8 @@ export class NavbatchiGame {
     this.backDoor = this.buildBackDoor();
     this.backDoor.visible = false;
     this.m0.group.add(this.backDoor);
+    this.buildFinalDoor();
+    this.buildMarker(container);
     // soft reflections for metal, glass and plastic
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -215,11 +234,13 @@ export class NavbatchiGame {
     addLight(LC + W / 2, HP / 2, 2); // end passage
 
     void createGuard()
-      .then(({ person, torch, key }) => {
+      .then(({ person, torch, key, hand }) => {
         if (this.disposed) return;
         this.guard = person;
         this.guardTorch = torch;
         this.guardKey = key;
+        this.guardHand = hand;
+        this.scene.add(key);
         person.root.visible = false;
         this.scene.add(person.root);
       })
@@ -248,7 +269,8 @@ export class NavbatchiGame {
 
   /** Skip the subtitle on screen (tap, Space or Enter). */
   skipLine(): void {
-    if (this.curLine) this.lineT = lineDur(this.curLine);
+    // a line can't be skipped in its first second, so a stray tap doesn't swallow the dialogue
+    if (this.curLine && this.lineT > 1.0) this.lineT = lineDur(this.curLine);
   }
 
   /** Answer the ringing phone early (tap on the green button or E). */
@@ -312,6 +334,7 @@ export class NavbatchiGame {
     this.postFx?.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
+    this.marker?.remove();
     THREE.DefaultLoadingManager.onLoad = () => undefined;
   }
 
@@ -488,8 +511,11 @@ export class NavbatchiGame {
     if (this.phase === 'playing') this.updateUpstairs(dt);
     if (this.phase === 'finished') this.updateEpilogue(dt);
     if (this.guard?.root.visible) this.updateGuard(dt);
+    this.updateKeyHandover(dt);
     this.updateWorld(dt);
+    if (this.phase === 'playing') this.updateFinalDoor(dt);
     this.applyCamera();
+    this.updateMarker();
 
     if (this.usePostFx && this.phase !== 'loading') this.ensurePostFx();
     if (this.postFx) this.postFx.render(dt);
@@ -617,6 +643,11 @@ export class NavbatchiGame {
       return;
     }
     this.visitedCorridor = false;
+    if (this.finalState !== 'none') {
+      // already on the last corridor: door 202 stays where it is
+      this.updateSigns();
+      return;
+    }
     this.loops++;
     this.backDoor.visible = false;
     const hadAnomaly = this.anomaly !== null;
@@ -630,7 +661,9 @@ export class NavbatchiGame {
     if (this.count >= TARGET) {
       this.setAnomaly(null);
       this.updateSigns();
-      this.beginFinale();
+      this.finalState = 'wait';
+      this.finalT = 0;
+      this.finalGlow.visible = true;
       return;
     }
     // After a mistake (or at the start) show one normal loop so the player can relearn the corridor.
@@ -729,11 +762,8 @@ export class NavbatchiGame {
     if (this.guard) this.guard.talking = l?.who === 'guard' && l.via === 'voice';
     if (l?.act === 'give' && this.guard) {
       this.guard.play('Interact', 0.3, true);
-      if (this.guardKey) this.guardKey.visible = true;
+      this.keyT = 0;
       this.audio.play('intercom_click', { vol: 0.25, rate: 1.6, delay: 0.7 });
-      this.after(1.6, () => {
-        if (this.guardKey) this.guardKey.visible = false;
-      });
       this.after(1.8, () => this.guard?.play('Idle', 0.5));
     }
     if (l?.via === 'intercom' && prev?.via !== 'intercom') this.audio.intercom(true);
@@ -775,6 +805,10 @@ export class NavbatchiGame {
     this.upstairsT = -1;
     this.loops = 0;
     this.backDoor.visible = true;
+    this.resetFinalDoor();
+    this.keyT = -1;
+    this.hasKey = false;
+    this.cb.onKey?.(false);
     const g = this.guard;
     this.inputLocked = true;
     if (g) {
@@ -794,6 +828,211 @@ export class NavbatchiGame {
         g?.lookAt(null);
       }),
     );
+  }
+
+  /** The guard holds the key out in his palm, then it comes to you and shows up on screen. */
+  private updateKeyHandover(dt: number) {
+    const key = this.guardKey;
+    if (!key) return;
+    if (this.keyT < 0) {
+      key.visible = false;
+      return;
+    }
+    this.keyT += dt;
+    const t = this.keyT;
+    const cam = this.camera.position;
+    // palm: from the wrist a hand's length towards you, a little lower
+    if (this.guardHand) this.guardHand.getWorldPosition(this.keyV);
+    else this.keyV.set(this.room.guardSpot.x, 1.1, this.room.guardSpot.z);
+    this.keyW.copy(cam).sub(this.keyV).setY(0).normalize();
+    this.keyV.addScaledVector(this.keyW, 0.09).add(new THREE.Vector3(0, -0.035, 0));
+    const fly = THREE.MathUtils.clamp((t - 2.2) / 0.45, 0, 1);
+    if (fly > 0) {
+      // towards the bottom of your view, as if you took it
+      const target = new THREE.Vector3(0, -0.32, -0.45).applyEuler(this.camera.rotation).add(cam);
+      this.keyV.lerp(target, fly * fly);
+    }
+    key.visible = t > 0.45 && fly < 1;
+    key.position.copy(this.keyV);
+    key.lookAt(cam);
+    key.rotation.z += Math.sin(t * 5) * 0.12;
+    if (fly >= 1) {
+      this.keyT = -1;
+      key.visible = false;
+      this.audio.play('intercom_click', { vol: 0.35, rate: 2.2 });
+      this.hasKey = true;
+      this.cb.onKey?.(true);
+    }
+  }
+
+  // ---------------------------------------------------------------- door 202 (the end of the chapter)
+  private buildFinalDoor() {
+    const hw = W / 2;
+    const x = DOOR_X[1];
+    const g = new THREE.Group();
+    // warm light leaking under the door
+    const strip = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.96, 0.025),
+      new THREE.MeshBasicMaterial({ color: 0xffe2a8 }),
+    );
+    strip.position.set(x, 0.0125, hw - 0.075);
+    strip.rotation.y = Math.PI;
+    const spill = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.1, 0.7),
+      new THREE.MeshBasicMaterial({ map: this.spillTexture(), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
+    );
+    spill.rotation.x = -Math.PI / 2;
+    spill.position.set(x, 0.006, hw - 0.42);
+    const l = new THREE.PointLight(0xffd59a, 0.9, 3.2, 2);
+    l.position.set(x, 0.25, hw - 0.35);
+    g.add(strip, spill, l);
+    g.visible = false;
+    this.m0.group.add(g);
+    this.finalGlow = g;
+    // what you see through the opened door: a room full of white morning light
+    const inside = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 2.14), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    inside.position.set(x, 1.07, hw + 0.01);
+    inside.rotation.y = Math.PI;
+    inside.visible = false;
+    this.m0.group.add(inside);
+    this.finalInside = inside;
+    const fl = new THREE.PointLight(0xfff4e0, 0, 9, 1.6);
+    fl.position.set(x, 1.3, hw - 0.6);
+    this.m0.group.add(fl);
+    this.finalLight = fl;
+  }
+
+  private spillTexture(): THREE.CanvasTexture {
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 64;
+    const x = c.getContext('2d')!;
+    const gr = x.createLinearGradient(0, 0, 0, 64);
+    gr.addColorStop(0, 'rgba(255,214,150,0.55)');
+    gr.addColorStop(1, 'rgba(255,214,150,0)');
+    x.fillStyle = gr;
+    x.fillRect(0, 0, 128, 64);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }
+
+  private resetFinalDoor() {
+    this.finalState = 'none';
+    this.finalT = 0;
+    if (this.finalGlow) this.finalGlow.visible = false;
+    if (this.finalInside) this.finalInside.visible = false;
+    if (this.finalLight) this.finalLight.intensity = 0;
+    this.m0.doors[1].pivot.rotation.y = 0;
+  }
+
+  private updateFinalDoor(dt: number) {
+    if (this.area !== 'corridor' || this.finalState === 'none') return;
+    const hw = W / 2;
+    const x = DOOR_X[1];
+    if (this.finalState === 'wait') {
+      if (Math.hypot(this.px - x, this.pz - (hw - 0.6)) < 1.35) {
+        // the key turns, the door swings open on white light
+        this.finalState = 'open';
+        this.finalT = 0;
+        this.inputLocked = true;
+        this.audio.play('lock', { vol: 0.9 });
+        this.hasKey = false;
+        this.cb.onKey?.(false);
+      }
+      return;
+    }
+    this.finalT += dt;
+    const t = this.finalT;
+    // face the door
+    const want = Math.atan2(-(x - this.px), -(hw - this.pz));
+    let d = want - this.yaw;
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    this.yaw += d * (1 - Math.exp(-4 * dt));
+    this.pitch += (0 - this.pitch) * (1 - Math.exp(-4 * dt));
+    if (t > 0.7) {
+      if (!this.finalInside.visible) {
+        this.finalInside.visible = true;
+        this.audio.door(true);
+        this.finalGlow.visible = false;
+      }
+      const k = Math.min(1, (t - 0.7) / 1.4);
+      this.m0.doors[1].pivot.rotation.y = -1.35 * (1 - Math.pow(1 - k, 3));
+      this.finalLight.intensity = 9 * k;
+    }
+    if (t > 2.4 && this.phase === 'playing') {
+      this.inputLocked = false;
+      this.beginFinale();
+    }
+  }
+
+  // ---------------------------------------------------------------- objective marker
+  private buildMarker(container: HTMLElement) {
+    const m = document.createElement('div');
+    m.style.cssText =
+      'position:absolute;left:0;top:0;width:34px;height:34px;margin:-17px 0 0 -17px;pointer-events:none;z-index:15;display:none;transition:opacity .4s';
+    m.innerHTML =
+      '<svg viewBox="0 0 34 34" width="34" height="34" style="filter:drop-shadow(0 0 6px rgba(255,200,110,.7))">' +
+      '<circle cx="17" cy="17" r="12" fill="rgba(20,16,10,.35)" stroke="#ffd27a" stroke-width="2"/>' +
+      '<path d="M17 9 L23 17 L17 25 L11 17 Z" fill="#ffd27a"/></svg>';
+    const a = document.createElement('div');
+    a.style.cssText = 'position:absolute;left:50%;top:50%;width:0;height:0;';
+    a.innerHTML =
+      '<svg viewBox="0 0 14 14" width="14" height="14" style="position:absolute;left:-7px;top:-33px"><path d="M7 1 L13 12 L1 12 Z" fill="#ffd27a"/></svg>';
+    m.appendChild(a);
+    container.appendChild(m);
+    this.marker = m;
+    this.markerArrow = a;
+  }
+
+  /** Where the player should head now, or null: the stairs after the guard's talk, door 202 at the end. */
+  private objective(): THREE.Vector3 | null {
+    if (this.phase !== 'playing' || this.inputLocked) return null;
+    if (this.area === 'prologue' && this.guardState === 'room' && this.upstairsT < 0)
+      return this.markerV.set(this.room.stairsMark.x, 1.25, this.room.stairsMark.z);
+    if (this.area === 'corridor' && this.finalState === 'wait') return this.markerV.set(DOOR_X[1], 1.5, W / 2 - 0.05);
+    return null;
+  }
+
+  private updateMarker() {
+    const m = this.marker;
+    if (!m) return;
+    const o = this.objective();
+    if (!o) {
+      m.style.display = 'none';
+      return;
+    }
+    const dist = Math.hypot(o.x - this.px, o.z - this.pz);
+    if (dist < 1.1) {
+      m.style.display = 'none';
+      return;
+    }
+    const w = this.container.clientWidth;
+    const h = this.container.clientHeight;
+    const v = o.clone().project(this.camera);
+    const behind = v.z > 1;
+    let sx = (v.x * 0.5 + 0.5) * w;
+    let sy = (-v.y * 0.5 + 0.5) * h;
+    if (behind) {
+      sx = w - sx;
+      sy = h - sy;
+    }
+    const pad = 40;
+    const off = behind || sx < pad || sx > w - pad || sy < pad || sy > h - pad;
+    if (off) {
+      // pin to the screen edge, pointing the way
+      const cx = w / 2, cy = h / 2;
+      let dx = sx - cx, dy = sy - cy;
+      if (behind && Math.abs(dx) < 1 && Math.abs(dy) < 1) dy = 1;
+      const s = Math.min((cx - pad) / Math.max(1e-3, Math.abs(dx)), (cy - pad) / Math.max(1e-3, Math.abs(dy)));
+      sx = cx + dx * s;
+      sy = cy + dy * s;
+      this.markerArrow.style.display = 'block';
+      this.markerArrow.style.transform = `rotate(${Math.atan2(dy, dx) + Math.PI / 2}rad)`;
+    } else this.markerArrow.style.display = 'none';
+    m.style.display = 'block';
+    m.style.transform = `translate(${sx.toFixed(1)}px, ${sy.toFixed(1)}px)`;
+    m.style.opacity = dist < 2.5 ? String(Math.max(0, (dist - 1.1) / 1.4)) : '1';
   }
 
   /** Walked onto the stairs: short fade, footsteps going up, then the second floor corridor. */

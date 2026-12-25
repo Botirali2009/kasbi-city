@@ -171,7 +171,7 @@ const setColor = (o: THREE.Object3D, name: string, hex: number, rough = 0.85) =>
 };
 
 /** Ergash aka: night guard in a navy uniform vest and cap, a flashlight on his belt. */
-export async function createGuard(): Promise<{ person: Person; torch: THREE.SpotLight; key: THREE.Object3D }> {
+export async function createGuard(): Promise<{ person: Person; torch: THREE.SpotLight; key: THREE.Object3D; hand: THREE.Object3D | null }> {
   const { scene, clips } = await loadPerson('Worker.glb');
   const model = SkeletonUtils.clone(scene);
   smoothShading(model);
@@ -264,14 +264,15 @@ export async function createGuard(): Promise<{ person: Person; torch: THREE.Spot
   const tagK = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.045, 0.003), new THREE.MeshStandardMaterial({ color: 0x3f78c2, roughness: 0.5 }));
   tagK.position.set(0.012, -0.035, 0);
   tagK.rotation.z = 0.25;
+  const brassK = new THREE.MeshStandardMaterial({ color: 0xd8b04a, roughness: 0.28, metalness: 0.95 });
   for (const [dx, rz] of [
     [-0.01, -0.2],
     [0.0, 0.15],
   ]) {
     const k = new THREE.Group();
-    const bow = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.003, 14), steelK);
+    const bow = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.003, 14), brassK);
     bow.rotation.x = Math.PI / 2;
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.007, 0.04, 0.002), steelK);
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.007, 0.04, 0.002), brassK);
     blade.position.y = -0.03;
     k.add(bow, blade);
     k.position.set(dx, -0.025, 0.002);
@@ -309,9 +310,9 @@ export async function createGuard(): Promise<{ person: Person; torch: THREE.Spot
   attach(head, cap, new THREE.Vector3(0, 0.2, 0.005), new THREE.Euler(-0.08, 0, 0));
   // on the left hip (the side you see from the door), head down, tilted slightly forward
   attachModel(hips, torchGroup, new THREE.Vector3(0.235, 0.9, 0.07), new THREE.Euler(Math.PI + 0.15, 0, 0.12));
-  attach(wristR, keyGroup, new THREE.Vector3(0.0, 0.08, 0.03), new THREE.Euler(0, 0, 0));
-  keyGroup.scale.multiplyScalar(1.6);
-  return { person, torch, key: keyGroup };
+  // the key isn't parented to the hand: the game holds it at the palm each frame, so it is always in view
+  keyGroup.scale.setScalar(1.9);
+  return { person, torch, key: keyGroup, hand: wristR };
 }
 
 /** Sardor: the classmate on the phone. Returns a small portrait (data URL) for the call screen. */

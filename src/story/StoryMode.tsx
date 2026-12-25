@@ -29,6 +29,30 @@ function IconButton({ onClick, children, primary }: { onClick: () => void; child
   );
 }
 
+/** The classroom key you carry: a drawn brass key with its numbered tag. */
+function KeyBadge() {
+  return (
+    <div className="pointer-events-none absolute left-4 top-4 z-20 animate-[kn-drop_0.5s_ease-out] rounded-2xl border border-white/15 bg-black/40 p-2 backdrop-blur-md">
+      <svg viewBox="0 0 64 40" width="64" height="40" aria-hidden>
+        <defs>
+          <linearGradient id="kb-brass" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stopColor="#f6d98a" />
+            <stop offset="1" stopColor="#b8892e" />
+          </linearGradient>
+        </defs>
+        <circle cx="12" cy="20" r="9" fill="none" stroke="#c9ced6" strokeWidth="2.2" />
+        <circle cx="24" cy="20" r="6.5" fill="url(#kb-brass)" />
+        <circle cx="24" cy="20" r="2.4" fill="#1a1712" />
+        <path d="M30 18.2 H52 V21.8 H49 V26 H46 V21.8 H43 V24.5 H40 V21.8 H30 Z" fill="url(#kb-brass)" />
+        <g transform="rotate(-18 8 31)">
+          <rect x="1" y="27" width="17" height="9" rx="2" fill="#e8e2d2" />
+          <text x="9.5" y="34" textAnchor="middle" fontSize="6.5" fontWeight="700" fill="#2b2b2b" fontFamily="system-ui">202</text>
+        </g>
+      </svg>
+    </div>
+  );
+}
+
 function NavbatchiScreen({ onExit }: { onExit: () => void }) {
   const host = useRef<HTMLDivElement>(null);
   const game = useRef<NavbatchiGame | null>(null);
@@ -44,6 +68,7 @@ function NavbatchiScreen({ onExit }: { onExit: () => void }) {
   const [lastPhone, setLastPhone] = useState<PhoneState>(null);
   const [epi, setEpi] = useState(0);
   const [portrait, setPortrait] = useState<string | null>(null);
+  const [hasKey, setHasKey] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -66,6 +91,7 @@ function NavbatchiScreen({ onExit }: { onExit: () => void }) {
         if (p) setLastPhone(p);
       },
       onEpilogue: setEpi,
+      onKey: setHasKey,
     });
     game.current = g;
     if (window.location.hash.includes('debug')) (window as unknown as { __kn: NavbatchiGame }).__kn = g;
@@ -113,6 +139,7 @@ function NavbatchiScreen({ onExit }: { onExit: () => void }) {
         <>
           <PhoneOverlay state={phone} portrait={portrait} onAnswer={() => game.current?.answerPhone()} />
           <Subtitle line={line} onSkip={() => game.current?.skipLine()} />
+          {hasKey && <KeyBadge />}
         </>
       )}
 

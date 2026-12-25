@@ -43,6 +43,8 @@ export interface GuardRoomHandle {
   guardSpot: { x: number; z: number; rotY: number };
   /** True once you have stepped onto the first flight of the central stairs (world coords). */
   onStairs: (x: number, z: number) => boolean;
+  /** Point at the foot of the stairs for the objective marker (world coords). */
+  stairsMark: { x: number; z: number };
 }
 
 interface Opening {
@@ -631,6 +633,7 @@ export function buildGuardRoom(mats: SharedMaterials, props: PropMaterials): Gua
     ],
     start: { x: o.x + start.x, z: o.z + start.z, yaw: Math.atan2(start.x - guard.x, start.z - guard.z) },
     guardSpot: { x: o.x + guard.x, z: o.z + guard.z, rotY: Math.atan2(start.x - guard.x, start.z - guard.z) },
+    stairsMark: { x: o.x + (X0 + XM) / 2, z: o.z - 2.3 },
     onStairs: (x: number, z: number) => {
       const lx = x - o.x, lz = z - o.z;
       return lx > X0 && lx < XM && lz < -3.3;
