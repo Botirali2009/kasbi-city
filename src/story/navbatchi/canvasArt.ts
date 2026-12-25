@@ -221,60 +221,157 @@ function drawArrow(ctx: CanvasRenderingContext2D, x: number, y: number, len: num
 }
 
 /** Rules poster drawn only with pictograms. */
-export function makeRulesPoster(): THREE.CanvasTexture {
-  const [c, ctx] = canvas(512, 720);
-  ctx.fillStyle = '#efe9da';
-  ctx.fillRect(0, 0, 512, 720);
-  // paper texture speckle
-  for (let i = 0; i < 2400; i++) {
-    ctx.fillStyle = `rgba(90,70,40,${Math.random() * 0.06})`;
-    ctx.fillRect(Math.random() * 512, Math.random() * 720, 2, 2);
+/** Little corridor in perspective: the "what you see" part of a rule row. */
+function drawCorridorIcon(ctx: CanvasRenderingContext2D, x: number, y: number, s: number, color: string) {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = s * 0.06;
+  ctx.lineJoin = 'round';
+  ctx.strokeRect(x, y, s, s * 0.8);
+  const ix = x + s * 0.36, iy = y + s * 0.3, iw = s * 0.28, ih = s * 0.24;
+  ctx.strokeRect(ix, iy, iw, ih);
+  ctx.beginPath();
+  ctx.moveTo(x, y); ctx.lineTo(ix, iy);
+  ctx.moveTo(x + s, y); ctx.lineTo(ix + iw, iy);
+  ctx.moveTo(x, y + s * 0.8); ctx.lineTo(ix, iy + ih);
+  ctx.moveTo(x + s, y + s * 0.8); ctx.lineTo(ix + iw, iy + ih);
+  ctx.stroke();
+  // ceiling lamps
+  ctx.fillStyle = color;
+  ctx.fillRect(x + s * 0.42, y + s * 0.12, s * 0.16, s * 0.05);
+  ctx.restore();
+}
+
+function drawBadge(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, bg: string, kind: 'check' | 'warn') {
+  ctx.save();
+  ctx.fillStyle = bg;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#ffffff';
+  ctx.fillStyle = '#ffffff';
+  ctx.lineWidth = r * 0.28;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  if (kind === 'check') {
+    ctx.beginPath();
+    ctx.moveTo(cx - r * 0.45, cy + r * 0.02);
+    ctx.lineTo(cx - r * 0.1, cy + r * 0.36);
+    ctx.lineTo(cx + r * 0.5, cy - r * 0.34);
+    ctx.stroke();
+  } else {
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - r * 0.5);
+    ctx.lineTo(cx, cy + r * 0.1);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx, cy + r * 0.45, r * 0.13, 0, Math.PI * 2);
+    ctx.fill();
   }
-  ctx.strokeStyle = '#2b2b2b';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(20, 20, 472, 680);
-  const rows = [
-    { y: 140, bad: false },
-    { y: 360, bad: true },
+  ctx.restore();
+}
+
+function drawBigArrow(ctx: CanvasRenderingContext2D, x: number, y: number, len: number, color: string, uturn: boolean) {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = 22;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  if (!uturn) {
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + len - 30, y);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(x + len, y);
+    ctx.lineTo(x + len - 46, y - 38);
+    ctx.lineTo(x + len - 46, y + 38);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    const r = 40;
+    ctx.moveTo(x, y - r);
+    ctx.lineTo(x + len - r, y - r);
+    ctx.arc(x + len - r, y, r, -Math.PI / 2, Math.PI / 2);
+    ctx.lineTo(x + 30, y + r);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(x, y + r);
+    ctx.lineTo(x + 46, y + r - 38);
+    ctx.lineTo(x + 46, y + r + 38);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/** Rules plaque: three icon rows, no words. */
+export function makeRulesPoster(): THREE.CanvasTexture {
+  const W = 640, H = 900;
+  const [c, ctx] = canvas(W, H);
+  // enamel plate
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#f7f3e8');
+  g.addColorStop(1, '#e9e2cf');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+  for (let i = 0; i < 3000; i++) {
+    ctx.fillStyle = `rgba(90,70,40,${Math.random() * 0.05})`;
+    ctx.fillRect(Math.random() * W, Math.random() * H, 2, 2);
+  }
+  // header band with the school-night mark: moon + bell
+  ctx.fillStyle = '#1d3a5f';
+  ctx.fillRect(0, 0, W, 120);
+  ctx.fillStyle = '#f3d27a';
+  ctx.beginPath();
+  ctx.arc(W / 2 - 40, 60, 34, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#1d3a5f';
+  ctx.beginPath();
+  ctx.arc(W / 2 - 24, 50, 30, 0, Math.PI * 2);
+  ctx.fill();
+  // bell
+  ctx.fillStyle = '#f3d27a';
+  ctx.beginPath();
+  ctx.moveTo(W / 2 + 30, 88);
+  ctx.quadraticCurveTo(W / 2 + 34, 30, W / 2 + 60, 28);
+  ctx.quadraticCurveTo(W / 2 + 86, 30, W / 2 + 90, 88);
+  ctx.closePath();
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(W / 2 + 60, 96, 9, 0, Math.PI * 2);
+  ctx.fill();
+
+  const rowH = 250;
+  const rows: Array<{ y: number; kind: 'ok' | 'bad' | 'exit' }> = [
+    { y: 130, kind: 'ok' },
+    { y: 130 + rowH, kind: 'bad' },
+    { y: 130 + rowH * 2, kind: 'exit' },
   ];
   for (const r of rows) {
-    drawEye(ctx, 140, r.y, 70, '#232323');
-    if (r.bad) {
-      ctx.strokeStyle = '#b3261e';
-      ctx.lineWidth = 12;
-      ctx.beginPath();
-      for (let i = 0; i <= 8; i++) {
-        const px = 70 + i * 18;
-        const py = r.y + 90 + (i % 2 === 0 ? -10 : 10);
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.stroke();
-      drawArrow(ctx, 300, r.y, 0, '#b3261e', true);
+    const cy = r.y + rowH / 2;
+    if (r.kind !== 'exit') {
+      drawCorridorIcon(ctx, 50, cy - 75, 190, '#262626');
+      drawBadge(ctx, 225, cy + 60, 38, r.kind === 'ok' ? '#2f8a3c' : '#c22a1f', r.kind === 'ok' ? 'check' : 'warn');
+      if (r.kind === 'ok') drawBigArrow(ctx, 330, cy, 250, '#2f8a3c', false);
+      else drawBigArrow(ctx, 330, cy, 250, '#c22a1f', true);
     } else {
-      ctx.strokeStyle = '#2f7d3a';
-      ctx.lineWidth = 12;
-      ctx.beginPath();
-      ctx.moveTo(100, r.y + 88);
-      ctx.lineTo(128, r.y + 110);
-      ctx.lineTo(180, r.y + 70);
-      ctx.stroke();
-      drawArrow(ctx, 270, r.y, 170, '#2f7d3a', false);
+      // LED counter at 8
+      ctx.fillStyle = '#121212';
+      ctx.fillRect(60, cy - 90, 170, 180);
+      drawSevenSeg(ctx, 8, 95, cy - 70, 100, 140, '#ffb12e', '#2a1d0a');
+      drawBigArrow(ctx, 270, cy, 130, '#262626', false);
+      drawExitIcon(ctx, 430, cy - 80, 160, '#2f8a3c');
+    }
+    if (r.kind !== 'exit') {
+      ctx.fillStyle = 'rgba(0,0,0,0.18)';
+      ctx.fillRect(40, r.y + rowH - 3, W - 80, 4);
     }
   }
-  // 8 in a circle -> exit
-  ctx.strokeStyle = '#232323';
+  ctx.strokeStyle = '#3a3a3a';
   ctx.lineWidth = 10;
-  ctx.beginPath();
-  ctx.arc(140, 590, 62, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.fillStyle = '#232323';
-  ctx.font = 'bold 92px "Plus Jakarta Sans", Arial, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('8', 140, 596);
-  drawArrow(ctx, 230, 590, 70, '#232323', false);
-  drawExitIcon(ctx, 330, 530, 120, '#232323');
+  ctx.strokeRect(5, 5, W - 10, H - 10);
   return toTex(c);
 }
 

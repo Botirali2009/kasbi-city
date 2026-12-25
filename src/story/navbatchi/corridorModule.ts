@@ -115,7 +115,7 @@ export function createSharedMaterials(): SharedMaterials {
     }),
     nightGlass: new THREE.MeshBasicMaterial({ map: makeNightWindow(false) }),
     dayGlass: new THREE.MeshBasicMaterial({ map: makeNightWindow(true) }),
-    rules: new THREE.MeshStandardMaterial({ map: makeRulesPoster(), roughness: 0.9 }),
+    rules: (() => { const t = makeRulesPoster(); return new THREE.MeshStandardMaterial({ map: t, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.35, roughness: 0.6 }); })(),
     shoePrints: new THREE.MeshStandardMaterial({
       map: makePrints('shoe'),
       transparent: true,
@@ -672,8 +672,19 @@ export function buildModule(mats: SharedMaterials, props: PropMaterials, live: b
   a.board.rotation.y = Math.PI;
   group.add(a.board);
   const signAMesh = a.face;
-  const rulesA = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.7), mats.rules);
-  rulesA.position.set(-2.62, 1.45, hw - 0.012);
+  // Rules plaque: framed, raised clear of the wall rail, lit a little so it reads on a phone.
+  const RULES_W = 0.64, RULES_H = 0.9;
+  const makeRules = () => {
+    const plaque = new THREE.Group();
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(RULES_W + 0.05, RULES_H + 0.05, 0.03), mats.metal);
+    frame.position.z = 0.015;
+    const face = new THREE.Mesh(new THREE.PlaneGeometry(RULES_W, RULES_H), mats.rules);
+    face.position.z = 0.032;
+    plaque.add(frame, face);
+    return plaque;
+  };
+  const rulesA = makeRules();
+  rulesA.position.set(-2.6, 1.78, hw);
   rulesA.rotation.y = Math.PI;
   group.add(rulesA);
   // point-reflected counterparts in the end bend
@@ -682,8 +693,8 @@ export function buildModule(mats: SharedMaterials, props: PropMaterials, live: b
   b.board.position.set(LC + 1.15, 2.0, -hw);
   group.add(b.board);
   const signBMesh = b.face;
-  const rulesB = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.7), mats.rules);
-  rulesB.position.set(LC + 2.62, 1.45, -hw + 0.012);
+  const rulesB = makeRules();
+  rulesB.position.set(LC + 2.6, 1.78, -hw);
   group.add(rulesB);
 
   bakeStatic(group, [
