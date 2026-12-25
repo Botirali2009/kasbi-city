@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  ChevronLeft as DriveLeft,
+  ChevronRight as DriveRight,
+  ChevronsUp as DriveGas,
+  ChevronsDown as DriveBrake,
   AppWindow,
   Archive,
   ArchiveRestore,
@@ -338,8 +342,22 @@ const GENDER_OPTIONS: Array<{ id: PlayerGender; label: string }> = [
 export default function SchoolWalkthrough() {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<SchoolEngine | null>(null);
+  const isTouchDevice = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
+  const drivePads = useRef({ gas: false, brake: false, left: false, right: false });
+  const setDrivePad = (k: 'gas' | 'brake' | 'left' | 'right', on: boolean) => {
+    drivePads.current[k] = on;
+    const d = drivePads.current;
+    engineRef.current?.setTouchDrive((d.gas ? 1 : 0) - (d.brake ? 1 : 0), (d.left ? 1 : 0) - (d.right ? 1 : 0));
+  };
 
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
+  const hasVehicle = !!hud.vehicle;
+  useEffect(() => {
+    if (!hasVehicle) {
+      drivePads.current = { gas: false, brake: false, left: false, right: false };
+      engineRef.current?.setTouchDrive(0, 0);
+    }
+  }, [hasVehicle]);
   const [settings, setSettings] = useState<UserSettings>(INITIAL_SETTINGS);
   const [joy, setJoy] = useState<JoystickState>({ active: false, ox: 0, oy: 0, dx: 0, dy: 0 });
   const [pointerLocked, setPointerLocked] = useState(false);
@@ -1087,6 +1105,58 @@ export default function SchoolWalkthrough() {
             <span>E</span>
           </button>
         </div>
+      )}
+
+      {/* Touch driving pads: steering bottom-left, pedals bottom-right */}
+      {started && hud.vehicle && isTouchDevice && !pcSession && !hud.phoneOpen && (
+        <>
+          <div className="fixed bottom-6 left-5 z-30 flex gap-3">
+            {(
+              [
+                ['left', DriveLeft],
+                ['right', DriveRight],
+              ] as const
+            ).map(([k, Icon]) => (
+              <button
+                key={k}
+                type="button"
+                onPointerDown={(e) => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  setDrivePad(k, true);
+                }}
+                onPointerUp={() => setDrivePad(k, false)}
+                onPointerCancel={() => setDrivePad(k, false)}
+                onContextMenu={(e) => e.preventDefault()}
+                className="w-16 h-16 flex items-center justify-center rounded-full bg-[#101822]/70 border-2 border-white/30 text-white active:bg-sky-500/60 touch-none select-none"
+              >
+                <Icon className="w-8 h-8" aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+          <div className="fixed bottom-6 right-5 z-30 flex items-end gap-3">
+            {(
+              [
+                ['brake', DriveBrake, 'w-16 h-16 bg-rose-900/70 border-rose-300/50'],
+                ['gas', DriveGas, 'w-[72px] h-24 bg-emerald-900/70 border-emerald-300/50'],
+              ] as const
+            ).map(([k, Icon, cls]) => (
+              <button
+                key={k}
+                type="button"
+                onPointerDown={(e) => {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  setDrivePad(k, true);
+                }}
+                onPointerUp={() => setDrivePad(k, false)}
+                onPointerCancel={() => setDrivePad(k, false)}
+                onContextMenu={(e) => e.preventDefault()}
+                className={`${cls} flex items-center justify-center rounded-2xl border-2 text-white active:brightness-150 touch-none select-none`}
+              >
+                <Icon className="w-8 h-8" aria-hidden="true" />
+              </button>
+            ))}
+          </div>
+        </>
       )}
 
       {/* Contextual Icon-Only Action Prompt ([E] + Lucide SVG icon) */}

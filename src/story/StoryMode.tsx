@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Clock, Lock, LogOut, Play, Repeat, RotateCcw, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
-import { NavbatchiGame, type FinishStats, type GamePhase } from './navbatchi/NavbatchiGame';
+import { Clock, Lock, LogOut, Pause, Play, Repeat, RotateCcw, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
+import { IS_TOUCH, NavbatchiGame, type FinishStats, type GamePhase } from './navbatchi/NavbatchiGame';
 
 type Screen = 'hub' | 'game';
 
@@ -32,7 +32,8 @@ function NavbatchiScreen({ onExit }: { onExit: () => void }) {
   const [fade, setFade] = useState<{ o: number; c: 'black' | 'white' }>({ o: 0, c: 'black' });
   const [stats, setStats] = useState<FinishStats | null>(null);
   const [muted, setMuted] = useState(false);
-  const [fx, setFx] = useState(true);
+  const [fx, setFx] = useState(!IS_TOUCH);
+  const [joy, setJoy] = useState<{ ox: number; oy: number; dx: number; dy: number } | null>(null);
   const [started, setStarted] = useState(false);
 
   useEffect(() => {
@@ -41,6 +42,7 @@ function NavbatchiScreen({ onExit }: { onExit: () => void }) {
       onPhase: setPhase,
       onFinish: setStats,
       onFade: (o, c) => setFade({ o, c }),
+      onJoystick: setJoy,
     });
     game.current = g;
     if (window.location.hash.includes('debug')) (window as unknown as { __kn: NavbatchiGame }).__kn = g;
@@ -62,6 +64,26 @@ function NavbatchiScreen({ onExit }: { onExit: () => void }) {
 
       {phase === 'playing' && (
         <div className="pointer-events-none absolute left-1/2 top-1/2 h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/60" />
+      )}
+
+      {phase === 'playing' && IS_TOUCH && (
+        <button
+          onClick={() => game.current?.pause()}
+          className="absolute right-4 top-4 flex h-11 w-11 items-center justify-center rounded-full border border-white/25 bg-black/30 text-white/80"
+        >
+          <Pause className="h-5 w-5" />
+        </button>
+      )}
+
+      {phase === 'playing' && joy && (
+        <div className="pointer-events-none absolute" style={{ left: joy.ox - 60, top: joy.oy - 60 }}>
+          <div className="relative h-[120px] w-[120px] rounded-full border-2 border-white/25 bg-black/25">
+            <div
+              className="absolute left-1/2 top-1/2 h-12 w-12 rounded-full bg-white/70"
+              style={{ transform: `translate(calc(-50% + ${joy.dx}px), calc(-50% + ${joy.dy}px))` }}
+            />
+          </div>
+        </div>
       )}
 
       {(phase === 'loading' || phase === 'ready') && !started && (

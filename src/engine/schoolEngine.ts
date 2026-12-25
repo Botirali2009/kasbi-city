@@ -1837,6 +1837,14 @@ export class SchoolEngine {
     this.transport?.exitCurrentVehicle();
   }
 
+  /** On-screen touch pedals and steering buttons (each -1..1, steer +left). */
+  private touchDrive = { throttle: 0, steer: 0 };
+
+  public setTouchDrive(throttle: number, steer: number): void {
+    this.touchDrive.throttle = throttle;
+    this.touchDrive.steer = steer;
+  }
+
   public openLibraryShelf(shelfIndex: number): void {
     if (this.libraryShelfOpen || this.bookReaderOpen) return;
     this.libraryShelfOpen = true;
@@ -3880,6 +3888,8 @@ export class SchoolEngine {
             throttle += clamp(-this.joy.dy / 46, -1, 1);
             steer += clamp(-this.joy.dx / 46, -1, 1);
           }
+          throttle += this.touchDrive.throttle;
+          steer += this.touchDrive.steer;
           throttle = clamp(throttle, -1, 1);
           steer = clamp(steer, -1, 1);
         }

@@ -39,7 +39,12 @@ export interface GameCallbacks {
   onPhase: (p: GamePhase) => void;
   onFinish: (s: FinishStats) => void;
   onFade: (opacity: number, color: 'black' | 'white') => void;
+  /** Touch joystick for the on-screen visual (null when not touching). */
+  onJoystick?: (j: { ox: number; oy: number; dx: number; dy: number } | null) => void;
 }
+
+export const IS_TOUCH = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
+const JOY_R = 56;
 
 interface Rect {
   minX: number;
@@ -59,7 +64,7 @@ export class NavbatchiGame {
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(70, 1, 0.05, 80);
   private postFx: PostFx | null = null;
-  private usePostFx = true;
+  private usePostFx = !IS_TOUCH;
   private mats: SharedMaterials;
   private m0: ModuleHandle;
   private mNext: ModuleHandle;
@@ -115,7 +120,7 @@ export class NavbatchiGame {
     this.container = container;
     this.cb = cb;
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, IS_TOUCH ? 1.25 : 1.5));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
@@ -176,6 +181,10 @@ export class NavbatchiGame {
     this.audio.unlock();
     this.requestLock();
     this.setPhase('playing');
+  }
+
+  pause(): void {
+    if (this.phase === 'playing') this.setPhase('paused');
   }
 
   restart(): void {
@@ -243,6 +252,11 @@ export class NavbatchiGame {
 
   // ---------------------------------------------------------------- setup
   private setPhase(p: GamePhase) {
+    if (p !== 'playing') {
+      this.touchMove.id = -1;
+      this.touchLook.id = -1;
+      this.cb.onJoystick?.(null);
+    }
     this.phase = p;
     this.cb.onPhase(p);
   }
@@ -302,6 +316,7 @@ export class NavbatchiGame {
     for (const t of Array.from(e.changedTouches)) {
       if (t.clientX < window.innerWidth / 2 && this.touchMove.id < 0) {
         this.touchMove = { id: t.identifier, sx: t.clientX, sy: t.clientY, x: t.clientX, y: t.clientY };
+        this.cb.onJoystick?.({ ox: t.clientX, oy: t.clientY, dx: 0, dy: 0 });
       } else if (this.touchLook.id < 0) {
         this.touchLook = { id: t.identifier, x: t.clientX, y: t.clientY };
       }
@@ -310,8 +325,16 @@ export class NavbatchiGame {
   private onTouchMove = (e: TouchEvent) => {
     for (const t of Array.from(e.changedTouches)) {
       if (t.identifier === this.touchMove.id) {
-        this.touchMove.x = t.clientX;
-        this.touchMove.y = t.clientY;
+        let dx = t.clientX - this.touchMove.sx;
+        let dy = t.clientY - this.touchMove.sy;
+        const l = Math.hypot(dx, dy);
+        if (l > JOY_R) {
+          dx = (dx / l) * JOY_R;
+          dy = (dy / l) * JOY_R;
+        }
+        this.touchMove.x = this.touchMove.sx + dx;
+        this.touchMove.y = this.touchMove.sy + dy;
+        this.cb.onJoystick?.({ ox: this.touchMove.sx, oy: this.touchMove.sy, dx, dy });
       } else if (t.identifier === this.touchLook.id) {
         this.yaw -= (t.clientX - this.touchLook.x) * 0.005;
         this.pitch = THREE.MathUtils.clamp(this.pitch - (t.clientY - this.touchLook.y) * 0.005, -1.3, 1.3);
@@ -322,7 +345,10 @@ export class NavbatchiGame {
   };
   private onTouchEnd = (e: TouchEvent) => {
     for (const t of Array.from(e.changedTouches)) {
-      if (t.identifier === this.touchMove.id) this.touchMove.id = -1;
+      if (t.identifier === this.touchMove.id) {
+        this.touchMove.id = -1;
+        this.cb.onJoystick?.(null);
+      }
       if (t.identifier === this.touchLook.id) this.touchLook.id = -1;
     }
   };
@@ -411,12 +437,15 @@ export class NavbatchiGame {
     if (k.has('KeyD') || k.has('ArrowRight')) side += 1;
     if (k.has('KeyA') || k.has('ArrowLeft')) side -= 1;
     if (this.touchMove.id >= 0) {
-      const dx = (this.touchMove.x - this.touchMove.sx) / 60;
-      const dy = (this.touchMove.y - this.touchMove.sy) / 60;
+      const dx = (this.touchMove.x - this.touchMove.sx) / (JOY_R * 0.8);
+      const dy = (this.touchMove.y - this.touchMove.sy) / (JOY_R * 0.8);
       side += THREE.MathUtils.clamp(dx, -1, 1);
       fwd -= THREE.MathUtils.clamp(dy, -1, 1);
     }
-    const running = k.has('ShiftLeft') || k.has('ShiftRight');
+    const touchFull =
+      this.touchMove.id >= 0 &&
+      Math.hypot(this.touchMove.x - this.touchMove.sx, this.touchMove.y - this.touchMove.sy) > JOY_R * 0.95;
+    const running = k.has('ShiftLeft') || k.has('ShiftRight') || touchFull;
     const len = Math.hypot(fwd, side);
     if (len > 1) {
       fwd /= len;
