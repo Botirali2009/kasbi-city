@@ -44,6 +44,8 @@ export class Person {
   private current: THREE.AnimationAction | null = null;
   private head: THREE.Object3D | null = null;
   private neck: THREE.Object3D | null = null;
+  private headRest = new THREE.Quaternion();
+  private neckRest = new THREE.Quaternion();
   private lookTarget: THREE.Vector3 | null = null;
   private lookAmt = 0;
   private talkT = 0;
@@ -55,8 +57,14 @@ export class Person {
     this.mixer = new THREE.AnimationMixer(model);
     for (const c of clips) this.actions.set(c.name, this.mixer.clipAction(c));
     model.traverse((o) => {
-      if (o.name === 'Head') this.head = o;
-      if (o.name === 'Neck') this.neck = o;
+      if (o.name === 'Head') {
+        this.head = o;
+        this.headRest.copy(o.quaternion);
+      }
+      if (o.name === 'Neck') {
+        this.neck = o;
+        this.neckRest.copy(o.quaternion);
+      }
       const m = o as THREE.Mesh;
       if (m.isMesh) {
         m.castShadow = false;
@@ -80,6 +88,22 @@ export class Person {
     this.current = a;
   }
 
+  /** Rotate a bone by pitch/yaw given in the character's own frame (up = character up), whatever the bone's axes. */
+  private turnBone(bone: THREE.Object3D, pitch: number, yaw: number): void {
+    const parent = bone.parent;
+    if (!parent) return;
+    this.root.updateWorldMatrix(true, false);
+    parent.updateWorldMatrix(true, false);
+    const rootQ = new THREE.Quaternion();
+    this.root.getWorldQuaternion(rootQ);
+    const parentQ = new THREE.Quaternion();
+    parent.getWorldQuaternion(parentQ);
+    const delta = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch, yaw, 0, 'YXZ'));
+    const world = rootQ.clone().multiply(delta).multiply(rootQ.clone().invert());
+    const local = parentQ.clone().invert().multiply(world).multiply(parentQ);
+    bone.quaternion.premultiply(local);
+  }
+
   /** World-space point to turn the head towards (null = forward). */
   lookAt(p: THREE.Vector3 | null): void {
     this.lookTarget = p ? p.clone() : null;
@@ -94,6 +118,10 @@ export class Person {
   }
 
   update(dt: number): void {
+    // Start every frame from the rest pose: clips that do not animate the head would otherwise
+    // keep our look/nod offsets and add them up frame after frame (the head spun round).
+    this.head?.quaternion.copy(this.headRest);
+    this.neck?.quaternion.copy(this.neckRest);
     this.mixer.update(dt);
     // head follows the look target on top of the animation, so the guard really talks to you
     const want = this.lookTarget ? 1 : 0;
@@ -108,17 +136,15 @@ export class Person {
       const dy = local.y - hl.y;
       const yaw = THREE.MathUtils.clamp(Math.atan2(dx, dz), -1.0, 1.0) * this.lookAmt;
       const pitch = THREE.MathUtils.clamp(-Math.atan2(dy, Math.hypot(dx, dz)), -0.5, 0.4) * this.lookAmt;
-      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch * 0.7, yaw * 0.6, 0, 'YXZ'));
-      this.head.quaternion.premultiply(q);
-      if (this.neck) this.neck.quaternion.premultiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch * 0.3, yaw * 0.4, 0, 'YXZ')));
+      this.turnBone(this.head, pitch * 0.7, yaw * 0.6);
+      if (this.neck) this.turnBone(this.neck, pitch * 0.3, yaw * 0.4);
     }
     // small nods and tilts while speaking
     if (this.talking && this.head) {
       this.talkT += dt;
       const n = Math.sin(this.talkT * 7.3) * 0.035 + Math.sin(this.talkT * 2.1) * 0.03;
-      this.head.rotateX(n);
-      this.head.rotateZ(Math.sin(this.talkT * 1.7) * 0.025);
-    }
+      this.turnBone(this.head, n, Math.sin(this.talkT * 1.7) * 0.03);
+    } else this.talkT = 0;
   }
 }
 

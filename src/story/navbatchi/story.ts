@@ -6,6 +6,8 @@ export type Speaker = 'guard' | 'friend' | 'me' | 'unknown';
 export type Via = 'voice' | 'intercom' | 'phone' | 'thought';
 
 export interface Line {
+  /** 'give': the guard hands you the key while saying it. */
+  act?: 'give';
   who: Speaker;
   text: string;
   via: Via;
@@ -29,18 +31,18 @@ export const NAMES: Record<Speaker, string> = {
 export const lineDur = (l: Line) => l.dur ?? Math.min(6.5, 1.6 + l.text.length * 0.055);
 
 export const INTRO: Line[] = [
-  { who: 'guard', via: 'voice', text: "Hali shu yerdamisan? Soat o'ndan oshdi-ku, bolam." },
+  { who: 'guard', via: 'voice', text: "Hali ketmadingmi? Soat o'ndan oshdi-ku, bolam." },
   { who: 'guard', via: 'voice', text: "Zalni bezab bo'ldinglarmi? Ertaga oxirgi qo'ng'iroq, direktor hammasini tekshiradi." },
-  { who: 'guard', via: 'voice', text: "Mana, kalit. Ikkinchi qavatdagi derazalarni yopib, pastga tush." },
+  { who: 'guard', via: 'voice', act: 'give', text: "Mana, kalit. Ikkinchi qavatdagi derazalarni yopib, keyin uyga ket." },
   { who: 'guard', via: 'voice', text: "Bir gapni eslab qol: koridorda g'alati narsa ko'rsang, orqaga qayt. Hammasi joyida bo'lsa, oldinga yur." },
   { who: 'me', via: 'voice', text: "G'alati narsa? Masalan, nima?" },
   { who: 'guard', via: 'voice', text: "Ko'rsang, o'zing bilasan. Devordagi raqam sakkizga yetsa, chiqib ketasan." },
-  { who: 'guard', via: 'voice', text: "Men pastdaman. Kechikma.", dur: 2.4 },
+  { who: 'guard', via: 'voice', text: "Men shu xonadaman. Biror narsa bo'lsa, interkomdan aytaman.", dur: 3.4 },
 ];
 
 export const CALL: Line[] = [
   { who: 'friend', via: 'phone', text: "Allo! Hali maktabdamisan?" },
-  { who: 'me', via: 'phone', text: "Ha, derazalarni yopyapman. Ergash aka tushib ketdi." },
+  { who: 'me', via: 'phone', text: "Ha, ikkinchi qavatdaman. Derazalarni yopib chiqaman." },
   { who: 'friend', via: 'phone', text: "Tezroq chiq. Ertaga oxirgi qo'ng'iroq, kechikma! Soat 07:30 da maktab oldida." },
   { who: 'friend', via: 'phone', text: "Aytgancha, bolalar ikkinchi qavat kechasi g'alati bo'ladi deyishyapti..." },
   { who: 'friend', via: 'phone', text: "...eshityapsanmi? ...koridor... qayt...", dur: 2.6 },

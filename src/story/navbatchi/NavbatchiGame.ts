@@ -17,6 +17,7 @@ import {
 } from './anomalies';
 import { NavbatchiAudio } from './audio';
 import { createGuard, type Person } from './people';
+import { buildGuardRoom, type GuardRoomHandle } from './guardRoom';
 import { BY_COUNT, CALL, INTRO, lineDur, ON_MISTAKE, UNKNOWN_SMS, MORNING_SMS, MORNING_THOUGHT, type Line, type PhoneState } from './story';
 
 /*
@@ -121,11 +122,14 @@ export class NavbatchiGame {
   private finaleT = 0;
 
   // story
+  private area: 'prologue' | 'corridor' = 'corridor';
+  private room!: GuardRoomHandle;
+  private exterior!: THREE.Object3D;
+  private backDoor!: THREE.Group;
+  private upstairsT = -1;
   private guard: Person | null = null;
   private guardTorch: THREE.SpotLight | null = null;
-  private guardState: 'hidden' | 'talk' | 'walk' | 'fade' = 'hidden';
-  private guardPath: THREE.Vector2[] = [];
-  private guardFade = 1;
+  private guardState: 'hidden' | 'talk' | 'room' = 'hidden';
   private inputLocked = false;
   private introDone = false;
   private lines: Line[] = [];
@@ -180,7 +184,14 @@ export class NavbatchiGame {
     this.mNext = buildModule(this.mats, props, false);
     this.mPrev = buildModule(this.mats, props, false);
     const ext = createExteriorMaterials();
-    this.scene.add(buildExterior(ext.asphalt, ext.grass));
+    this.exterior = buildExterior(ext.asphalt, ext.grass);
+    this.scene.add(this.exterior);
+    this.room = buildGuardRoom(this.mats, props);
+    this.room.group.visible = false;
+    this.scene.add(this.room.group);
+    this.backDoor = this.buildBackDoor();
+    this.backDoor.visible = false;
+    this.m0.group.add(this.backDoor);
     // soft reflections for metal, glass and plastic
     const pmrem = new THREE.PMREMGenerator(this.renderer);
     this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -304,6 +315,7 @@ export class NavbatchiGame {
 
   /** Test hook: place the camera and force an anomaly. */
   debugSet(x: number, z: number, yaw: number, pitch = 0, anomalyId?: string): void {
+    if (this.area === 'prologue') this.setArea('corridor');
     this.px = x;
     this.pz = z;
     this.yaw = yaw;
@@ -471,6 +483,7 @@ export class NavbatchiGame {
     if (this.phase === 'playing') this.updatePlayer(dt);
     if (this.phase === 'finale') this.updateFinale(dt);
     if (this.phase === 'playing' || this.phase === 'finale') this.updateStory(dt);
+    if (this.phase === 'playing') this.updateUpstairs(dt);
     if (this.phase === 'finished') this.updateEpilogue(dt);
     if (this.guard?.root.visible) this.updateGuard(dt);
     this.updateWorld(dt);
@@ -489,14 +502,16 @@ export class NavbatchiGame {
   private inside(x: number, z: number): boolean {
     const r = RADIUS;
     let ok = false;
-    for (const q of this.walkRects) {
+    const pro = this.area === 'prologue';
+    if (!pro && this.backDoor.visible && x < 0 && z < -HP / 2 + 0.12 + r) return false;
+    for (const q of pro ? this.room.walkRects : this.walkRects) {
       if (x >= q.minX + r && x <= q.maxX - r && z >= q.minZ + r && z <= q.maxZ - r) {
         ok = true;
         break;
       }
     }
     if (!ok) return false;
-    for (const o of this.m0.obstacles) {
+    for (const o of pro ? this.room.obstacles : this.m0.obstacles) {
       if (x > o.minX - r && x < o.maxX + r && z > o.minZ - r && z < o.maxZ + r) return false;
     }
     return true;
@@ -574,6 +589,10 @@ export class NavbatchiGame {
 
     if (this.px > 2 && this.px < LC - 2) this.visitedCorridor = true;
 
+    if (this.area === 'prologue') {
+      if (this.px > this.room.stairsX && this.upstairsT < 0) this.goUpstairs();
+      return;
+    }
     // ---- loop triggers
     if (this.pz > HP / 2 && this.px > LC - 0.01) {
       this.px -= MODULE_DX;
@@ -597,6 +616,7 @@ export class NavbatchiGame {
     }
     this.visitedCorridor = false;
     this.loops++;
+    this.backDoor.visible = false;
     const hadAnomaly = this.anomaly !== null;
     const correct = forward ? !hadAnomaly : hadAnomaly;
     if (correct) this.count++;
@@ -705,6 +725,11 @@ export class NavbatchiGame {
     this.curLine = l;
     this.lineT = 0;
     if (this.guard) this.guard.talking = l?.who === 'guard' && l.via === 'voice';
+    if (l?.act === 'give' && this.guard) {
+      this.guard.play('Interact', 0.3, true);
+      this.audio.play('intercom_click', { vol: 0.25, rate: 1.6, delay: 0.7 });
+      this.after(1.8, () => this.guard?.play('Idle', 0.5));
+    }
     if (l?.via === 'intercom' && prev?.via !== 'intercom') this.audio.intercom(true);
     if (l?.via === 'phone' && l.text.startsWith('...')) this.audio.phoneStatic();
     this.cb.onLine?.(l);
@@ -722,38 +747,132 @@ export class NavbatchiGame {
     return `${h}:${String(m).padStart(2, '0')}`;
   }
 
+  private setArea(a: 'prologue' | 'corridor') {
+    this.area = a;
+    const pro = a === 'prologue';
+    this.room.group.visible = pro;
+    this.m0.group.visible = this.mNext.group.visible = this.mPrev.group.visible = !pro;
+    this.exterior.visible = !pro;
+    this.lights.forEach((l) => (l.visible = !pro));
+    if (this.guard) this.guard.root.visible = pro;
+  }
+
   private beginIntro() {
     this.introDone = true;
     this.gameClock = 22 * 3600 + 4 * 60;
+    this.setArea('prologue');
+    this.px = this.room.start.x;
+    this.pz = this.room.start.z;
+    this.yaw = this.room.start.yaw;
+    this.pitch = -0.08;
+    this.vx = this.vz = 0;
+    this.upstairsT = -1;
+    this.loops = 0;
+    this.backDoor.visible = true;
     const g = this.guard;
     this.inputLocked = true;
     if (g) {
       g.root.visible = true;
-      g.root.position.set(-W / 2 + 0.2, 0, -HP / 2 + 2.9);
-      g.root.rotation.y = Math.PI;
+      g.root.position.set(this.room.guardSpot.x, 0, this.room.guardSpot.z);
+      g.root.rotation.y = this.room.guardSpot.rotY;
       g.setOpacity(1);
-      this.guardFade = 1;
-      if (this.guardTorch) this.guardTorch.intensity = 6;
+      if (this.guardTorch) this.guardTorch.visible = false;
       g.play('Idle', 0.01);
       this.guardState = 'talk';
     }
-    this.after(1.0, () =>
+    this.after(0.8, () =>
       this.say(INTRO, () => {
         this.inputLocked = false;
-        this.guardLeaves();
-        this.after(4.5, () => this.ring());
+        // back to his monitors
+        this.guardState = 'room';
+        g?.lookAt(null);
       }),
     );
   }
 
-  private guardLeaves() {
-    const g = this.guard;
-    if (!g) return;
-    g.lookAt(null);
-    g.play('Walk', 0.4);
-    this.guardState = 'walk';
-    // up the passage, then right along the corridor, where he fades into the far lights
-    this.guardPath = [new THREE.Vector2(-W / 2 + 0.2, -0.2), new THREE.Vector2(2.2, -0.35), new THREE.Vector2(9, -0.35)];
+  /** Walked onto the stairs: short fade, footsteps going up, then the second floor corridor. */
+  private goUpstairs() {
+    this.upstairsT = 0;
+    this.inputLocked = true;
+  }
+
+  private updateUpstairs(dt: number) {
+    if (this.upstairsT < 0) return;
+    const prev = this.upstairsT;
+    this.upstairsT += dt;
+    const t = this.upstairsT;
+    if (t < 0.7) this.cb.onFade(t / 0.7, 'black');
+    // eight steps up in the dark, a little faster each time
+    for (let i = 0; i < 8; i++) {
+      const at = 0.6 + i * 0.36;
+      if (prev < at && t >= at) this.audio.step(false, 0.9);
+    }
+    if (prev < 3.6 && t >= 3.6) {
+      this.setArea('corridor');
+      this.px = -W / 2;
+      this.pz = -HP / 2 + 0.75;
+      this.yaw = Math.PI;
+      this.pitch = 0;
+      this.vx = this.vz = 0;
+      this.visitedCorridor = false;
+      this.setAnomaly(null);
+      this.updateSigns();
+      this.audio.door(false);
+    }
+    if (t >= 3.6 && t < 4.6) this.cb.onFade(1 - (t - 3.6), 'black');
+    if (t >= 4.6) {
+      this.cb.onFade(0, 'black');
+      this.upstairsT = -1;
+      this.inputLocked = false;
+      this.after(3.0, () => this.ring());
+    }
+  }
+
+  /** Steel stairwell doors behind you on the first pass: the way down is closed. */
+  private buildBackDoor(): THREE.Group {
+    const g = new THREE.Group();
+    const steel = new THREE.MeshStandardMaterial({ color: 0x8fa39a, roughness: 0.5, metalness: 0.25 });
+    const frameM = new THREE.MeshStandardMaterial({ color: 0x2c3230, roughness: 0.5, metalness: 0.5 });
+    const glass = new THREE.MeshStandardMaterial({ color: 0x0b0f12, roughness: 0.1, metalness: 0.3 });
+    const wire = new THREE.MeshBasicMaterial({ color: 0x7f8a8a, transparent: true, opacity: 0.35 });
+    const DH = 2.25;
+    const z = -HP / 2 + 0.12;
+    const b = (w: number, h: number, d: number, m: THREE.Material, x: number, y: number, zz: number) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+      mesh.position.set(x, y, zz);
+      g.add(mesh);
+      return mesh;
+    };
+    // wall above the doors up to the ceiling
+    const over = new THREE.Mesh(new THREE.PlaneGeometry(W, H - DH), this.mats.wallUpper);
+    over.position.set(-W / 2, (DH + H) / 2, z);
+    g.add(over);
+    b(W, 0.08, 0.14, frameM, -W / 2, DH + 0.04, z);
+    b(0.08, DH, 0.14, frameM, -W + 0.04, DH / 2, z);
+    b(0.08, DH, 0.14, frameM, -0.04, DH / 2, z);
+    const leafW = (W - 0.16) / 2;
+    for (const side of [-1, 1]) {
+      const cx = -W / 2 + side * (leafW / 2);
+      b(leafW, DH - 0.03, 0.05, steel, cx, DH / 2, z + 0.02);
+      // wired glass window
+      b(0.42, 0.62, 0.055, glass, cx, 1.55, z + 0.022);
+      for (let i = 0; i < 6; i++) b(0.42, 0.006, 0.058, wire, cx, 1.27 + i * 0.11, z + 0.023);
+      for (let i = 0; i < 4; i++) b(0.006, 0.62, 0.058, wire, cx - 0.18 + i * 0.12, 1.55, z + 0.023);
+      // push bar
+      b(leafW * 0.75, 0.05, 0.06, this.mats.metal, cx, 1.0, z + 0.08);
+      b(0.05, 0.12, 0.06, this.mats.metal, cx - side * leafW * 0.37, 1.0, z + 0.07);
+      // kick plate
+      b(leafW - 0.06, 0.22, 0.052, this.mats.metal, cx, 0.13, z + 0.022);
+    }
+    // centre strip where the leaves meet
+    b(0.05, DH - 0.03, 0.065, frameM, -W / 2, DH / 2, z + 0.03);
+    // small emergency lamp above the doors so they read in the dark
+    const lampM = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff3dc, emissiveIntensity: 1.0 });
+    b(0.32, 0.08, 0.08, lampM, -W / 2, DH + 0.32, z + 0.05);
+    const lamp = new THREE.PointLight(0xfff0d8, 1.6, 4, 2);
+    lamp.position.set(-W / 2, DH + 0.2, z + 0.4);
+    g.add(lamp);
+    return g;
   }
 
   private updateGuard(dt: number) {
@@ -761,40 +880,18 @@ export class NavbatchiGame {
     const cam = this.camera.position;
     if (this.guardState === 'talk') {
       g.lookAt(new THREE.Vector3(cam.x, cam.y, cam.z));
-      // keep facing the player with the body too, slowly
       const want = Math.atan2(cam.x - g.root.position.x, cam.z - g.root.position.z);
       let d = want - g.root.rotation.y;
       d = Math.atan2(Math.sin(d), Math.cos(d));
       g.root.rotation.y += d * (1 - Math.exp(-2 * dt));
-    }
-    if (this.guardState === 'walk' || this.guardState === 'fade') {
-      const tgt = this.guardPath[0];
-      if (tgt) {
-        const p = g.root.position;
-        const dx = tgt.x - p.x;
-        const dz = tgt.y - p.z;
-        const dist = Math.hypot(dx, dz);
-        const sp = 1.25;
-        if (dist < 0.15) this.guardPath.shift();
-        else {
-          p.x += (dx / dist) * sp * dt;
-          p.z += (dz / dist) * sp * dt;
-          const want = Math.atan2(dx, dz);
-          let d = want - g.root.rotation.y;
-          d = Math.atan2(Math.sin(d), Math.cos(d));
-          g.root.rotation.y += d * (1 - Math.exp(-6 * dt));
-        }
-        if (p.x > 4.5 && this.guardState === 'walk') this.guardState = 'fade';
-      }
-      if (this.guardState === 'fade') {
-        this.guardFade = Math.max(0, this.guardFade - dt / 1.8);
-        g.setOpacity(this.guardFade);
-        if (this.guardTorch) this.guardTorch.intensity = 6 * this.guardFade;
-        if (this.guardFade <= 0) {
-          g.root.visible = false;
-          this.guardState = 'hidden';
-        }
-      }
+    } else if (this.guardState === 'room') {
+      // turns back to the CCTV monitor on the south wall, glances at you when you are close
+      const dist = Math.hypot(cam.x - g.root.position.x, cam.z - g.root.position.z);
+      g.lookAt(dist < 2.2 ? new THREE.Vector3(cam.x, cam.y, cam.z) : null);
+      const want = Math.PI * 0.85;
+      let d = want - g.root.rotation.y;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      g.root.rotation.y += d * (1 - Math.exp(-1.5 * dt));
     }
     g.update(dt);
   }

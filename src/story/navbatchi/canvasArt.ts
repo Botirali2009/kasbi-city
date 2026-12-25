@@ -667,3 +667,167 @@ export function makeHalo(): THREE.CanvasTexture {
   ctx.fillRect(0, 0, 256, 128);
   return toTex(c);
 }
+
+/** CCTV monitor in the guard room: four grainy feeds of a dark school. */
+export function makeCctvScreen(): THREE.CanvasTexture {
+  const [c, ctx] = canvas(768, 432);
+  ctx.fillStyle = '#050706';
+  ctx.fillRect(0, 0, 768, 432);
+  const feed = (fx: number, fy: number, kind: number) => {
+    const w = 376, h = 208;
+    const g = ctx.createLinearGradient(fx, fy, fx, fy + h);
+    g.addColorStop(0, '#1c2420');
+    g.addColorStop(1, '#0b100d');
+    ctx.fillStyle = g;
+    ctx.fillRect(fx, fy, w, h);
+    ctx.strokeStyle = 'rgba(170,200,180,0.35)';
+    ctx.lineWidth = 2;
+    const cx = fx + w / 2, cy = fy + h * 0.45;
+    if (kind < 3) {
+      // corridor in perspective
+      const vw = 46, vh = 34;
+      ctx.beginPath();
+      ctx.moveTo(fx, fy); ctx.lineTo(cx - vw, cy - vh);
+      ctx.moveTo(fx + w, fy); ctx.lineTo(cx + vw, cy - vh);
+      ctx.moveTo(fx, fy + h); ctx.lineTo(cx - vw, cy + vh);
+      ctx.moveTo(fx + w, fy + h); ctx.lineTo(cx + vw, cy + vh);
+      ctx.stroke();
+      ctx.strokeRect(cx - vw, cy - vh, vw * 2, vh * 2);
+      for (let i = 0; i < 4; i++) {
+        const t = 0.2 + i * 0.2;
+        ctx.fillStyle = `rgba(220,240,225,${0.5 - i * 0.1})`;
+        ctx.fillRect(cx - 16 * (1 - t) - 4, fy + 8 + (cy - vh - fy) * t, 32 * (1 - t) + 8, 4);
+      }
+      if (kind === 1) {
+        // someone standing far down the second floor
+        ctx.fillStyle = 'rgba(5,8,6,0.9)';
+        ctx.fillRect(cx + 6, cy - 14, 7, 30);
+        ctx.beginPath();
+        ctx.arc(cx + 9.5, cy - 18, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      // school yard with a lamp
+      ctx.fillStyle = 'rgba(200,190,150,0.25)';
+      ctx.beginPath();
+      ctx.ellipse(cx + 60, fy + h * 0.78, 70, 18, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(160,180,170,0.4)';
+      ctx.fillRect(cx + 58, fy + 40, 3, h * 0.72 - 40);
+      ctx.fillStyle = 'rgba(255,230,170,0.9)';
+      ctx.fillRect(cx + 52, fy + 36, 14, 6);
+      ctx.strokeStyle = 'rgba(170,200,180,0.25)';
+      for (let i = 0; i < 8; i++) {
+        ctx.beginPath();
+        ctx.moveTo(fx + 10 + i * 46, fy + h * 0.55);
+        ctx.lineTo(fx + 10 + i * 46, fy + h * 0.66);
+        ctx.stroke();
+      }
+    }
+    // grain and scan lines
+    for (let i = 0; i < 900; i++) {
+      ctx.fillStyle = `rgba(200,230,210,${Math.random() * 0.08})`;
+      ctx.fillRect(fx + Math.random() * w, fy + Math.random() * h, 2, 2);
+    }
+    for (let y = 0; y < h; y += 4) {
+      ctx.fillStyle = 'rgba(0,0,0,0.18)';
+      ctx.fillRect(fx, fy + y, w, 1);
+    }
+    ctx.fillStyle = 'rgba(220,240,225,0.85)';
+    ctx.font = 'bold 15px monospace';
+    ctx.fillText(`CAM ${kind + 1}`, fx + 10, fy + 22);
+    ctx.fillText('24-05-2026 22:04', fx + w - 170, fy + h - 12);
+    ctx.fillStyle = '#d0342c';
+    ctx.beginPath();
+    ctx.arc(fx + w - 16, fy + 16, 5, 0, Math.PI * 2);
+    ctx.fill();
+  };
+  feed(4, 4, 0);
+  feed(388, 4, 1);
+  feed(4, 220, 2);
+  feed(388, 220, 3);
+  return toTex(c);
+}
+
+/** Key board on the guard room wall: hooks with keys and coloured tags. */
+export function makeKeyBoard(): THREE.CanvasTexture {
+  const [c, ctx] = canvas(512, 384);
+  const g = ctx.createLinearGradient(0, 0, 512, 384);
+  g.addColorStop(0, '#7a5232');
+  g.addColorStop(1, '#5d3c22');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 512, 384);
+  for (let i = 0; i < 40; i++) {
+    ctx.strokeStyle = `rgba(40,22,10,${0.08 + Math.random() * 0.08})`;
+    ctx.beginPath();
+    const y = Math.random() * 384;
+    ctx.moveTo(0, y);
+    ctx.bezierCurveTo(170, y + 6, 340, y - 6, 512, y + 3);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = '#2e1c0f';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(5, 5, 502, 374);
+  const tags = ['#d9c24a', '#c8473b', '#3f78c2', '#4b9a5a', '#e0e0d8', '#d98b3a'];
+  let n = 201;
+  for (let r = 0; r < 3; r++)
+    for (let k = 0; k < 5; k++) {
+      const x = 62 + k * 96, y = 62 + r * 112;
+      ctx.fillStyle = '#c9c9c9';
+      ctx.beginPath();
+      ctx.arc(x, y, 5, 0, Math.PI * 2);
+      ctx.fill();
+      const missing = r === 0 && k === 1; // the key you get: room 202 is gone
+      if (!missing) {
+        ctx.strokeStyle = '#b8b8b0';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(x, y + 14, 9, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#b5ab88';
+        ctx.fillRect(x - 3, y + 22, 6, 26);
+        ctx.fillRect(x, y + 38, 8, 4);
+        ctx.fillStyle = tags[(r * 5 + k) % tags.length];
+        ctx.beginPath();
+        ctx.moveTo(x + 10, y + 10);
+        ctx.lineTo(x + 40, y + 16);
+        ctx.lineTo(x + 40, y + 36);
+        ctx.lineTo(x + 10, y + 30);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#1b1b1b';
+        ctx.font = 'bold 13px Arial';
+        ctx.fillText(String(n), x + 13, y + 28);
+      }
+      n++;
+    }
+  return toTex(c);
+}
+
+/** Floor sign at the stairwell: a big 2 with an arrow up. */
+export function makeFloorSign(): THREE.CanvasTexture {
+  const [c, ctx] = canvas(256, 256);
+  ctx.fillStyle = '#1d3a5f';
+  roundRect(ctx, 6, 6, 244, 244, 26);
+  ctx.fill();
+  ctx.strokeStyle = '#f3efe2';
+  ctx.lineWidth = 8;
+  roundRect(ctx, 18, 18, 220, 220, 18);
+  ctx.stroke();
+  ctx.fillStyle = '#f3efe2';
+  ctx.font = 'bold 150px "Plus Jakarta Sans", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('2', 100, 138);
+  ctx.beginPath();
+  ctx.moveTo(196, 70);
+  ctx.lineTo(226, 112);
+  ctx.lineTo(206, 112);
+  ctx.lineTo(206, 190);
+  ctx.lineTo(186, 190);
+  ctx.lineTo(186, 112);
+  ctx.lineTo(166, 112);
+  ctx.closePath();
+  ctx.fill();
+  return toTex(c);
+}
