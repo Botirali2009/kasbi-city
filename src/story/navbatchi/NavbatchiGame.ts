@@ -129,6 +129,7 @@ export class NavbatchiGame {
   private upstairsT = -1;
   private guard: Person | null = null;
   private guardTorch: THREE.SpotLight | null = null;
+  private guardKey: THREE.Object3D | null = null;
   private guardState: 'hidden' | 'talk' | 'room' = 'hidden';
   private inputLocked = false;
   private introDone = false;
@@ -214,10 +215,11 @@ export class NavbatchiGame {
     addLight(LC + W / 2, HP / 2, 2); // end passage
 
     void createGuard()
-      .then(({ person, torch }) => {
+      .then(({ person, torch, key }) => {
         if (this.disposed) return;
         this.guard = person;
         this.guardTorch = torch;
+        this.guardKey = key;
         person.root.visible = false;
         this.scene.add(person.root);
       })
@@ -727,7 +729,11 @@ export class NavbatchiGame {
     if (this.guard) this.guard.talking = l?.who === 'guard' && l.via === 'voice';
     if (l?.act === 'give' && this.guard) {
       this.guard.play('Interact', 0.3, true);
+      if (this.guardKey) this.guardKey.visible = true;
       this.audio.play('intercom_click', { vol: 0.25, rate: 1.6, delay: 0.7 });
+      this.after(1.6, () => {
+        if (this.guardKey) this.guardKey.visible = false;
+      });
       this.after(1.8, () => this.guard?.play('Idle', 0.5));
     }
     if (l?.via === 'intercom' && prev?.via !== 'intercom') this.audio.intercom(true);

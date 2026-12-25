@@ -170,8 +170,8 @@ const setColor = (o: THREE.Object3D, name: string, hex: number, rough = 0.85) =>
   });
 };
 
-/** Ergash aka: night guard in a navy uniform vest and cap, with a torch. */
-export async function createGuard(): Promise<{ person: Person; torch: THREE.SpotLight }> {
+/** Ergash aka: night guard in a navy uniform vest and cap, a flashlight on his belt. */
+export async function createGuard(): Promise<{ person: Person; torch: THREE.SpotLight; key: THREE.Object3D }> {
   const { scene, clips } = await loadPerson('Worker.glb');
   const model = SkeletonUtils.clone(scene);
   smoothShading(model);
@@ -218,26 +218,72 @@ export async function createGuard(): Promise<{ person: Person; torch: THREE.Spot
   const badge = new THREE.Mesh(new THREE.CircleGeometry(0.018, 16), badgeMat);
   badge.position.set(0, 0.005, 0.117);
   cap.add(crown, top, band, peak, badge);
-  // torch in the right hand
+  // torch: a proper police-style flashlight, worn on the belt (he is indoors, at his desk)
   const torchGroup = new THREE.Group();
-  const body = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.022, 0.019, 0.22, 14),
-    new THREE.MeshStandardMaterial({ color: 0x202020, roughness: 0.4, metalness: 0.6 }),
-  );
-  const lens = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.03, 0.024, 0.04, 14),
-    new THREE.MeshStandardMaterial({ color: 0xfff2d0, emissive: 0xfff2d0, emissiveIntensity: 2 }),
-  );
-  lens.position.y = 0.125;
-  torchGroup.add(body, lens);
+  const alu = new THREE.MeshStandardMaterial({ color: 0x1b1c1f, roughness: 0.35, metalness: 0.7 });
+  const rubber = new THREE.MeshStandardMaterial({ color: 0x0c0c0d, roughness: 0.9 });
+  const glassM = new THREE.MeshStandardMaterial({ color: 0xcfd6dc, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.55 });
+  const reflector = new THREE.MeshStandardMaterial({ color: 0xe8e8e8, roughness: 0.15, metalness: 1 });
+  const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.16, 16), alu);
+  tube.position.y = 0.0;
+  for (let i = 0; i < 5; i++) {
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.0175, 0.0175, 0.008, 16), rubber);
+    ring.position.y = -0.05 + i * 0.018;
+    torchGroup.add(ring);
+  }
+  const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.015, 0.022, 16), alu);
+  tail.position.y = -0.09;
+  const button = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.006, 12), rubber);
+  button.position.y = -0.103;
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.016, 0.04, 18), alu);
+  neck.position.y = 0.1;
+  const headT = new THREE.Mesh(new THREE.CylinderGeometry(0.027, 0.027, 0.03, 18), alu);
+  headT.position.y = 0.135;
+  const refl = new THREE.Mesh(new THREE.ConeGeometry(0.023, 0.022, 18, 1, true), reflector);
+  refl.position.y = 0.14;
+  refl.rotation.x = Math.PI;
+  const lens = new THREE.Mesh(new THREE.CircleGeometry(0.024, 18), glassM);
+  lens.position.y = 0.1505;
+  lens.rotation.x = -Math.PI / 2;
+  torchGroup.add(tube, tail, button, neck, headT, refl, lens);
+  // holster ring on the belt
+  const holster = new THREE.Mesh(new THREE.TorusGeometry(0.021, 0.004, 8, 18), alu);
+  holster.position.y = 0.075;
+  holster.rotation.x = Math.PI / 2;
+  torchGroup.add(holster);
   const torch = new THREE.SpotLight(0xfff1d6, 6, 9, 0.38, 0.55, 1.6);
-  torch.position.y = 0.14;
+  torch.position.y = 0.16;
   torch.target.position.set(0, 2, 0);
+  torch.visible = false;
   torchGroup.add(torch, torch.target);
 
+  // the key he hands you: a ring, a tag and two keys; shown only while giving it
+  const keyGroup = new THREE.Group();
+  const steelK = new THREE.MeshStandardMaterial({ color: 0xc9c4b2, roughness: 0.3, metalness: 0.9 });
+  const ringK = new THREE.Mesh(new THREE.TorusGeometry(0.016, 0.0025, 8, 20), steelK);
+  const tagK = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.045, 0.003), new THREE.MeshStandardMaterial({ color: 0x3f78c2, roughness: 0.5 }));
+  tagK.position.set(0.012, -0.035, 0);
+  tagK.rotation.z = 0.25;
+  for (const [dx, rz] of [
+    [-0.01, -0.2],
+    [0.0, 0.15],
+  ]) {
+    const k = new THREE.Group();
+    const bow = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.003, 14), steelK);
+    bow.rotation.x = Math.PI / 2;
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.007, 0.04, 0.002), steelK);
+    blade.position.y = -0.03;
+    k.add(bow, blade);
+    k.position.set(dx, -0.025, 0.002);
+    k.rotation.z = rz;
+    keyGroup.add(k);
+  }
+  keyGroup.add(ringK, tagK);
+  keyGroup.visible = false;
+
   const person = new Person(model, clips);
-  // bone space on these rigs is in centimetres-ish units; attach after we know the scale
   model.updateMatrixWorld(true);
+  // bone space on these rigs is scaled; attach in bone space with the scale undone
   const attach = (bone: THREE.Object3D | null, obj: THREE.Object3D, pos: THREE.Vector3, rot: THREE.Euler) => {
     if (!bone) return;
     const ws = new THREE.Vector3();
@@ -247,9 +293,25 @@ export async function createGuard(): Promise<{ person: Person; torch: THREE.Spot
     obj.rotation.copy(rot);
     bone.add(obj);
   };
+  /** Attach with a pose given in the character's own space (metres, +z forward, -x his right), so it sits right whatever the bone axes are. */
+  const attachModel = (bone: THREE.Object3D | null, obj: THREE.Object3D, pos: THREE.Vector3, rot: THREE.Euler) => {
+    if (!bone) return;
+    const want = new THREE.Matrix4().compose(pos, new THREE.Quaternion().setFromEuler(rot), new THREE.Vector3(1, 1, 1));
+    want.premultiply(model.matrixWorld);
+    const local = bone.matrixWorld.clone().invert().multiply(want);
+    local.decompose(obj.position, obj.quaternion, obj.scale);
+    bone.add(obj);
+  };
+  let hips: THREE.Object3D | null = null;
+  model.traverse((o) => {
+    if (o.name === 'Hips') hips = o;
+  });
   attach(head, cap, new THREE.Vector3(0, 0.2, 0.005), new THREE.Euler(-0.08, 0, 0));
-  attach(wristR, torchGroup, new THREE.Vector3(0.0, 0.07, 0.035), new THREE.Euler(0, 0, 0));
-  return { person, torch };
+  // on the left hip (the side you see from the door), head down, tilted slightly forward
+  attachModel(hips, torchGroup, new THREE.Vector3(0.235, 0.9, 0.07), new THREE.Euler(Math.PI + 0.15, 0, 0.12));
+  attach(wristR, keyGroup, new THREE.Vector3(0.0, 0.08, 0.03), new THREE.Euler(0, 0, 0));
+  keyGroup.scale.multiplyScalar(1.6);
+  return { person, torch, key: keyGroup };
 }
 
 /** Sardor: the classmate on the phone. Returns a small portrait (data URL) for the call screen. */
