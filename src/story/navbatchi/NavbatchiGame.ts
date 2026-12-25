@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { PostFx, DEFAULT_POSTFX_TUNING } from '../../engine/postFx';
-import { buildModule, createSharedMaterials, type ModuleHandle, type SharedMaterials } from './corridorModule';
+import { buildModule, createExteriorMaterials, createSharedMaterials, type ModuleHandle, type SharedMaterials } from './corridorModule';
+import { createPropMaterials } from './props';
+import { buildExterior } from './exterior';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { H, HP, LC, LIGHT_X, MODULE_DX, MODULE_DZ, W } from './layout';
 import {
   ANOMALIES,
@@ -138,9 +141,17 @@ export class NavbatchiGame {
     };
 
     this.mats = createSharedMaterials();
-    this.m0 = buildModule(this.mats);
-    this.mNext = buildModule(this.mats);
-    this.mPrev = buildModule(this.mats);
+    const props = createPropMaterials();
+    this.m0 = buildModule(this.mats, props, true);
+    this.mNext = buildModule(this.mats, props, false);
+    this.mPrev = buildModule(this.mats, props, false);
+    const ext = createExteriorMaterials();
+    this.scene.add(buildExterior(ext.asphalt, ext.grass));
+    // soft reflections for metal, glass and plastic
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.12;
+    pmrem.dispose();
     this.mNext.group.position.set(MODULE_DX, 0, MODULE_DZ);
     this.mPrev.group.position.set(-MODULE_DX, 0, -MODULE_DZ);
     this.scene.add(this.m0.group, this.mNext.group, this.mPrev.group);

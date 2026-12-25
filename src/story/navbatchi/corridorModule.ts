@@ -1,6 +1,20 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DOOR_X, H, HP, LC, LIGHT_X, W, WINDOW_X } from './layout';
 import {
+  buildCctv,
+  buildExitSign,
+  buildFireCabinet,
+  buildLightSwitch,
+  buildLockers,
+  buildPlant,
+  buildPvcWindow,
+  buildRadiator,
+  buildWaterCooler,
+  type PropMaterials,
+} from './props';
+import {
+  makeExitSignFace,
   makeClockFace,
   makeCounterSign,
   makeNightWindow,
@@ -66,6 +80,12 @@ function pbrSet(name: string, colorHex: number, roughScale = 1, normalScale = 1)
   });
 }
 
+export function createExteriorMaterials(): { asphalt: THREE.MeshStandardMaterial; grass: THREE.MeshStandardMaterial } {
+  return { asphalt: pbrSet('asphalt', 0x8a8a8a, 1, 0.8), grass: pbrSet('grass', 0x5d6b48, 1, 0.8) };
+}
+
+let exitFace: THREE.CanvasTexture | null = null;
+
 export function createSharedMaterials(): SharedMaterials {
   const portraitTex = loader.load('/faces/navoiy-test/face.webp');
   portraitTex.colorSpace = THREE.SRGBColorSpace;
@@ -120,6 +140,45 @@ export function createSharedMaterials(): SharedMaterials {
   };
 }
 
+/**
+ * Merge every mesh that never changes into one mesh per material, so a module costs a few
+ * dozen draw calls instead of hundreds (matters on phones). Objects in `keep` stay live.
+ */
+function bakeStatic(group: THREE.Group, keep: THREE.Object3D[]): void {
+  const keepSet = new Set(keep);
+  const isKept = (o: THREE.Object3D): boolean => {
+    for (let p: THREE.Object3D | null = o; p && p !== group; p = p.parent) if (keepSet.has(p)) return true;
+    return false;
+  };
+  group.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(group.matrixWorld).invert();
+  const byMat = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  const order = new Map<THREE.Material, number>();
+  const victims: THREE.Mesh[] = [];
+  group.traverse((o) => {
+    if (!(o instanceof THREE.Mesh) || isKept(o) || Array.isArray(o.material)) return;
+    const g = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()) as THREE.BufferGeometry;
+    for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
+    if (!g.getAttribute('normal')) g.computeVertexNormals();
+    if (!g.getAttribute('uv')) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.getAttribute('position').count * 2), 2));
+    g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld));
+    const list = byMat.get(o.material) ?? [];
+    list.push(g);
+    byMat.set(o.material, list);
+    order.set(o.material, Math.max(order.get(o.material) ?? 0, o.renderOrder));
+    victims.push(o);
+  });
+  for (const v of victims) v.removeFromParent();
+  byMat.forEach((geos, mat) => {
+    const merged = mergeGeometries(geos, false);
+    geos.forEach((g) => g.dispose());
+    if (!merged) return;
+    const mesh = new THREE.Mesh(merged, mat);
+    mesh.renderOrder = order.get(mat) ?? 0;
+    group.add(mesh);
+  });
+}
+
 /** Plane whose UVs repeat every `tile` metres so shared textures keep their real scale. */
 function tiledPlane(w: number, h: number, tile: number): THREE.PlaneGeometry {
   const g = new THREE.PlaneGeometry(w, h);
@@ -169,7 +228,7 @@ export interface ModuleHandle {
  * One loop module: start bend, corridor, end bend, end passage. Module-local frame:
  * corridor runs x 0..LC, z -W/2..W/2. See layout.ts.
  */
-export function buildModule(mats: SharedMaterials): ModuleHandle {
+export function buildModule(mats: SharedMaterials, props: PropMaterials, live: boolean): ModuleHandle {
   const group = new THREE.Group();
   const hw = W / 2;
   const obstacles: ModuleHandle['obstacles'] = [];
@@ -220,7 +279,51 @@ export function buildModule(mats: SharedMaterials): ModuleHandle {
   wall(-W, hw, 0, hw, 0, -1); // north (sign A)
   // corridor
   wall(0, hw, LC, hw, 0, -1); // north: classroom doors
-  wall(0, -hw, LC, -hw, 0, 1); // south: windows
+  // south wall: full panel below the sills, plaster with window openings above
+  {
+    const WIN_W = 1.7;
+    const WIN_Y0 = PANEL;
+    const WIN_Y1 = 2.6;
+    const DEPTH = 0.36;
+    const z = -hw;
+    const lower = new THREE.Mesh(tiledPlane(LC, PANEL, 2.5), mats.wallLower);
+    lower.position.set(LC / 2, PANEL / 2, z);
+    group.add(lower);
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(LC, 0.04, 0.02), mats.skirting);
+    strip.position.set(LC / 2, PANEL, z + 0.01);
+    const skirt = new THREE.Mesh(new THREE.BoxGeometry(LC, 0.1, 0.02), mats.skirting);
+    skirt.position.set(LC / 2, 0.05, z + 0.01);
+    group.add(strip, skirt);
+    const upperSeg = (x0: number, x1: number, y0: number, y1: number) => {
+      if (x1 - x0 < 0.001 || y1 - y0 < 0.001) return;
+      const pl = new THREE.Mesh(tiledPlane(x1 - x0, y1 - y0, 2.5), mats.wallUpper);
+      pl.position.set((x0 + x1) / 2, (y0 + y1) / 2, z);
+      group.add(pl);
+    };
+    let x = 0;
+    for (const wx of WINDOW_X) {
+      upperSeg(x, wx - WIN_W / 2, PANEL, H);
+      upperSeg(wx - WIN_W / 2, wx + WIN_W / 2, WIN_Y1, H);
+      // reveals (wall thickness around the opening)
+      const jamb = (side: number) => {
+        const j = new THREE.Mesh(tiledPlane(DEPTH, WIN_Y1 - WIN_Y0, 2.5), mats.wallUpper);
+        j.rotation.y = side > 0 ? -Math.PI / 2 : Math.PI / 2;
+        j.position.set(wx + side * WIN_W / 2, (WIN_Y0 + WIN_Y1) / 2, z - DEPTH / 2);
+        group.add(j);
+      };
+      jamb(-1);
+      jamb(1);
+      const top = new THREE.Mesh(tiledPlane(WIN_W, DEPTH, 2.5), mats.wallUpper);
+      top.rotation.x = Math.PI / 2;
+      top.position.set(wx, WIN_Y1, z - DEPTH / 2);
+      group.add(top);
+      const outerSill = new THREE.Mesh(new THREE.BoxGeometry(WIN_W + 0.1, 0.04, 0.2), mats.metal);
+      outerSill.position.set(wx, WIN_Y0 - 0.03, z - DEPTH - 0.05);
+      group.add(outerSill);
+      x = wx + WIN_W / 2;
+    }
+    upperSeg(x, LC, PANEL, H);
+  }
   // end bend B1
   wall(LC + W, -hw, LC + W, hw, -1, 0); // east
   wall(LC, -hw, LC + W, -hw, 0, 1); // south (sign B)
@@ -267,10 +370,19 @@ export function buildModule(mats: SharedMaterials): ModuleHandle {
     pivot.position.set(x - 0.5, 0, z - 0.04);
     const leaf = box(1.0, 2.14, 0.05, mats.wood, 0.5, 1.07, 0);
     const win = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.5), mats.doorGlass);
-    win.position.set(0.5, 1.6, -0.027);
+    win.position.set(0.5, 1.6, -0.03);
     win.rotation.y = Math.PI;
-    const handle = box(0.14, 0.03, 0.05, mats.metal, 0.86, 1.02, -0.05);
-    pivot.add(leaf, win, handle);
+    const handle = box(0.14, 0.022, 0.03, mats.metal, 0.83, 1.02, -0.07);
+    const rose = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.012, 16), mats.metal);
+    rose.rotation.x = Math.PI / 2;
+    rose.position.set(0.9, 1.02, -0.032);
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.04, 8), mats.metal);
+    neck.rotation.x = Math.PI / 2;
+    neck.position.set(0.9, 1.02, -0.05);
+    const kick = box(0.96, 0.22, 0.006, mats.metal, 0.5, 0.13, -0.028);
+    const lockPlate = box(0.03, 0.08, 0.006, mats.metal, 0.9, 0.92, -0.028);
+    const beading = box(0.42, 0.56, 0.01, mats.darkWood, 0.5, 1.6, -0.024);
+    pivot.add(leaf, beading, win, handle, rose, neck, kick, lockPlate);
     // dark void behind the door when it opens
     const voidM = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 2.14), mats.figure);
     voidM.position.set(x, 1.07, z + 0.02);
@@ -316,30 +428,23 @@ export function buildModule(mats: SharedMaterials): ModuleHandle {
   const windows: THREE.Mesh[] = [];
   for (const x of WINDOW_X) {
     const z = -hw;
-    const glass = new THREE.Mesh(new THREE.PlaneGeometry(1.7, 1.3), mats.nightGlass);
-    glass.position.set(x, 1.95, z + 0.015);
-    windows.push(glass);
-    group.add(glass);
-    // frame
-    group.add(
-      box(1.86, 0.08, 0.12, mats.frame, x, 1.27, z + 0.06),
-      box(1.86, 0.08, 0.08, mats.frame, x, 2.63, z + 0.04),
-      box(0.08, 1.42, 0.08, mats.frame, x - 0.89, 1.95, z + 0.04),
-      box(0.08, 1.42, 0.08, mats.frame, x + 0.89, 1.95, z + 0.04),
-      box(0.05, 1.3, 0.06, mats.frame, x, 1.95, z + 0.035),
-    );
-    // radiator below
-    const rad = new THREE.Group();
-    for (let i = 0; i < 10; i++) rad.add(box(0.07, 0.55, 0.1, mats.radiator, x - 0.5 + i * 0.11, 0.55, z + 0.1));
-    rad.add(box(0.02, 0.02, 0.02, mats.metal, x - 0.62, 0.3, z + 0.08));
+    const win = buildPvcWindow(props, 1.7, 2.6 - PANEL, PANEL, 0.36);
+    win.group.position.set(x, 0, z);
+    const base = live ? props.windowGlass : mats.nightGlass;
+    win.glass.material = base;
+    win.glass.userData.base = base;
+    windows.push(win.glass);
+    group.add(win.group);
+    const rad = buildRadiator(props);
+    rad.position.set(x, 0, z);
     group.add(rad);
-    obstacles.push({ minX: x - 0.6, maxX: x + 0.6, minZ: z - 1, maxZ: z + 0.18 });
+    obstacles.push({ minX: x - 0.6, maxX: x + 0.6, minZ: z - 1, maxZ: z + 0.24 });
   }
   // handprints on the second window (anomaly)
   const handprints = new THREE.Group();
   for (let i = 0; i < 3; i++) {
     const p = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.3), mats.handPrints);
-    p.position.set(WINDOW_X[1] - 0.4 + i * 0.38, 1.7 + (i % 2) * 0.35, -hw + 0.02);
+    p.position.set(WINDOW_X[1] - 0.4 + i * 0.38, 1.75 + (i % 2) * 0.3, -hw - 0.15);
     p.rotation.z = (i - 1) * 0.3;
     handprints.add(p);
   }
@@ -361,7 +466,7 @@ export function buildModule(mats: SharedMaterials): ModuleHandle {
     group.add(p);
   }
   const portrait = new THREE.Group();
-  portrait.position.set(DOOR_X[2] + 2.7, 1.85, hw - 0.04);
+  portrait.position.set((DOOR_X[3] + DOOR_X[4]) / 2, 1.95, hw - 0.04);
   {
     const fr = box(0.6, 0.78, 0.04, mats.darkWood, 0, 0, 0);
     const pic = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.66), mats.portrait);
@@ -417,66 +522,60 @@ export function buildModule(mats: SharedMaterials): ModuleHandle {
   group.add(bench);
 
   // ---------- water cooler near the window side ----------
-  const coolerGroup = new THREE.Group();
   const cx = LC - 3.4;
-  coolerGroup.position.set(cx, 0, -hw + 0.35);
-  coolerGroup.add(box(0.34, 0.95, 0.34, mats.plastic, 0, 0.475, 0));
-  const bottle = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.42, 24), mats.water);
-  bottle.position.y = 1.16;
-  const waterLevel = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.13, 0.13, 0.2, 24),
-    new THREE.MeshStandardMaterial({ color: 0x4f8fcf, roughness: 0.1, transparent: true, opacity: 0.75 }),
-  );
-  waterLevel.position.y = 1.05;
-  coolerGroup.add(bottle, waterLevel, box(0.06, 0.04, 0.05, mats.metal, 0, 0.75, -0.19));
+  const cool = buildWaterCooler(props);
+  const coolerGroup = cool.group;
+  coolerGroup.position.set(cx, 0, -hw + 0.2);
+  const waterLevel = cool.waterLevel;
   const puddle = new THREE.Mesh(
     new THREE.CircleGeometry(0.9, 32),
     new THREE.MeshStandardMaterial({ color: 0x1c262e, roughness: 0.03, metalness: 0.7, transparent: true, opacity: 0.4 }),
   );
   puddle.rotation.x = -Math.PI / 2;
-  puddle.position.set(0, 0.004, 0.55);
+  puddle.position.set(0, 0.004, 0.75);
+  puddle.scale.set(1, 0.7, 1);
   puddle.visible = false;
   coolerGroup.add(puddle);
-  obstacles.push({ minX: cx - 0.25, maxX: cx + 0.25, minZ: -hw - 1, maxZ: -hw + 0.55 });
+  obstacles.push({ minX: cx - 0.25, maxX: cx + 0.3, minZ: -hw - 1, maxZ: -hw + 0.45 });
   group.add(coolerGroup);
 
-  // ---------- fire extinguisher on the north wall near the end ----------
-  const extinguisherBody = new THREE.MeshStandardMaterial({ color: 0xb21d17, roughness: 0.35 });
-  {
-    const ex = new THREE.Group();
-    ex.position.set(LC - 1.6, 0, hw - 0.14);
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.5, 20), extinguisherBody);
-    body.position.y = 0.6;
-    ex.add(body, box(0.06, 0.08, 0.06, mats.black, 0, 0.9, 0), box(0.22, 0.3, 0.02, mats.metal, 0, 0.62, 0.12));
-    group.add(ex);
-  }
+  // ---------- fire cabinet with extinguisher on the north wall near the end ----------
+  const cab = buildFireCabinet(props);
+  cab.group.position.set(LC - 1.7, 0, hw);
+  cab.group.rotation.y = Math.PI;
+  group.add(cab.group);
+  const extinguisherBody = cab.tank;
 
   // ---------- trash bin near door 1 ----------
   const bin = new THREE.Group();
   bin.position.set(DOOR_X[0] - 1.1, 0, hw - 0.25);
   {
-    const b = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.14, 0.5, 20, 1, true), mats.metal);
-    b.position.y = 0.25;
-    bin.add(b);
+    const pts = [
+      [0, 0.005],
+      [0.13, 0.006],
+      [0.135, 0.04],
+      [0.16, 0.46],
+      [0.168, 0.48],
+      [0.168, 0.5],
+      [0.152, 0.5],
+      [0.146, 0.46],
+      [0.12, 0.04],
+      [0, 0.04],
+    ].map(([r, y]) => new THREE.Vector2(r, y));
+    bin.add(new THREE.Mesh(new THREE.LatheGeometry(pts, 24), mats.metal));
+    const liner = new THREE.Mesh(new THREE.CircleGeometry(0.145, 20), mats.black);
+    liner.rotation.x = -Math.PI / 2;
+    liner.position.y = 0.42;
+    bin.add(liner);
   }
   group.add(bin);
   obstacles.push({ minX: DOOR_X[0] - 1.3, maxX: DOOR_X[0] - 0.9, minZ: hw - 0.45, maxZ: hw });
 
   // ---------- potted plant at the start of the corridor (point-symmetric pair) ----------
   const plantAt = (x: number, z: number) => {
-    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.15, 0.4, 16), mats.darkWood);
-    pot.position.set(x, 0.2, z);
-    group.add(pot);
-    const leafGeo = new THREE.SphereGeometry(0.1, 10, 8);
-    for (let i = 0; i < 9; i++) {
-      const a = (i / 9) * Math.PI * 2;
-      const leaf = new THREE.Mesh(leafGeo, mats.plant);
-      const tilt = 0.5 + (i % 3) * 0.25;
-      leaf.scale.set(0.45, 3.2, 0.18);
-      leaf.position.set(x + Math.cos(a) * 0.12, 0.62 + (i % 3) * 0.05, z + Math.sin(a) * 0.12);
-      leaf.rotation.set(Math.sin(a) * tilt, 0, -Math.cos(a) * tilt);
-      group.add(leaf);
-    }
+    const pl = buildPlant(props);
+    pl.position.set(x, 0, z);
+    group.add(pl);
     obstacles.push({ minX: x - 0.25, maxX: x + 0.25, minZ: z - 0.25, maxZ: z + 0.25 });
   };
   plantAt(1.0, -hw + 0.35);
@@ -507,6 +606,37 @@ export function buildModule(mats: SharedMaterials): ModuleHandle {
     figure.visible = false;
   }
   group.add(figure);
+
+  // ---------- lockers between doors 202 and 203 ----------
+  {
+    const lx = (DOOR_X[1] + DOOR_X[2]) / 2;
+    const lk = buildLockers(props, 6);
+    lk.position.set(lx, 0, hw);
+    lk.rotation.y = Math.PI;
+    group.add(lk);
+    obstacles.push({ minX: lx - 1.25, maxX: lx + 1.25, minZ: hw - 0.48, maxZ: hw });
+  }
+
+  // ---------- light switches beside each door, CCTV dome, exit signs at both ends ----------
+  for (const dx of DOOR_X) {
+    const sw = buildLightSwitch(props);
+    sw.position.set(dx - 0.75, 1.35, hw);
+    sw.rotation.y = Math.PI;
+    group.add(sw);
+  }
+  const cam = buildCctv(props);
+  cam.position.set(LC / 2 + 0.8, H, -hw + 0.5);
+  group.add(cam);
+  if (!exitFace) exitFace = makeExitSignFace();
+  for (const [x, ry] of [
+    [0.9, Math.PI / 2],
+    [LC - 0.9, -Math.PI / 2],
+  ] as const) {
+    const es = buildExitSign(props, exitFace);
+    es.position.set(x, H - 0.4, 0);
+    es.rotation.y = ry;
+    group.add(es);
+  }
 
   // ---------- signs and rules poster ----------
   const signA = makeCounterSign();
@@ -543,11 +673,23 @@ export function buildModule(mats: SharedMaterials): ModuleHandle {
   rulesB.position.set(LC + W / 2 + 0.55, 1.45, -hw + 0.012);
   group.add(rulesB);
 
-  group.traverse((o) => {
-    if (o instanceof THREE.Mesh) {
-      o.receiveShadow = true;
-    }
-  });
+  bakeStatic(group, [
+    ...doors.map((d) => d.pivot),
+    extraDoor,
+    doorShadow,
+    ...windows,
+    ...boardPapers,
+    handprints,
+    portrait,
+    clock,
+    bench,
+    coolerGroup,
+    footprints,
+    figure,
+    bin,
+    signAMesh,
+    signBMesh,
+  ]);
 
   return {
     group,

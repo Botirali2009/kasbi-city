@@ -344,3 +344,137 @@ export function makePrints(kind: 'shoe' | 'hand'): THREE.CanvasTexture {
   }
   return toTex(c);
 }
+
+/** Green emergency-exit sign face. */
+export function makeExitSignFace(): THREE.CanvasTexture {
+  const [c, ctx] = canvas(512, 172);
+  ctx.fillStyle = '#0f8a3a';
+  ctx.fillRect(0, 0, 512, 172);
+  ctx.strokeStyle = '#e9fff0';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(10, 10, 492, 152);
+  drawExitIcon(ctx, 150, 26, 120, '#f4fff6');
+  ctx.lineWidth = 14;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(300, 86);
+  ctx.lineTo(400, 86);
+  ctx.moveTo(366, 54);
+  ctx.lineTo(402, 86);
+  ctx.lineTo(366, 118);
+  ctx.stroke();
+  return toTex(c);
+}
+
+/** Tiling facade: plaster with a grid of windows; returns colour map and lit-window emissive map. */
+export function makeFacade(cols: number, rows: number, seed: number, wall = '#b9ab92'): { map: THREE.CanvasTexture; lit: THREE.CanvasTexture } {
+  const W = 128 * cols;
+  const Hh = 160 * rows;
+  const [c, ctx] = canvas(W, Hh);
+  const [c2, ctx2] = canvas(W, Hh);
+  ctx.fillStyle = wall;
+  ctx.fillRect(0, 0, W, Hh);
+  for (let i = 0; i < 3000; i++) {
+    ctx.fillStyle = `rgba(60,50,40,${Math.random() * 0.08})`;
+    ctx.fillRect(Math.random() * W, Math.random() * Hh, 3, 3);
+  }
+  ctx2.fillStyle = '#000';
+  ctx2.fillRect(0, 0, W, Hh);
+  let s = seed;
+  const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  for (let r = 0; r < rows; r++) {
+    // floor band
+    ctx.fillStyle = 'rgba(0,0,0,0.12)';
+    ctx.fillRect(0, r * 160 + 150, W, 10);
+    for (let k = 0; k < cols; k++) {
+      const x = k * 128 + 24;
+      const y = r * 160 + 30;
+      ctx.fillStyle = '#e8e6e0';
+      ctx.fillRect(x - 5, y - 5, 90, 110);
+      const lit = rnd() < 0.22;
+      ctx.fillStyle = lit ? '#e8b56a' : '#141a22';
+      ctx.fillRect(x, y, 80, 100);
+      ctx.fillStyle = '#e8e6e0';
+      ctx.fillRect(x + 38, y, 4, 100);
+      if (lit) {
+        ctx2.fillStyle = '#ffc27a';
+        ctx2.fillRect(x, y, 80, 100);
+        ctx2.fillStyle = '#000';
+        ctx2.fillRect(x + 38, y, 4, 100);
+      }
+    }
+  }
+  const map = toTex(c);
+  const lit = toTex(c2);
+  return { map, lit };
+}
+
+export function makeSky(): THREE.CanvasTexture {
+  const [c, ctx] = canvas(1024, 512);
+  const g = ctx.createLinearGradient(0, 0, 0, 512);
+  g.addColorStop(0, '#02030a');
+  g.addColorStop(0.45, '#0a1024');
+  g.addColorStop(0.5, '#1a2236');
+  g.addColorStop(0.52, '#1c1a1c');
+  g.addColorStop(1, '#07080a');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 1024, 512);
+  for (let i = 0; i < 500; i++) {
+    const y = Math.random() * 240;
+    ctx.fillStyle = `rgba(220,228,255,${Math.random() * 0.8})`;
+    ctx.fillRect(Math.random() * 1024, y, Math.random() < 0.1 ? 2 : 1, Math.random() < 0.1 ? 2 : 1);
+  }
+  // moon
+  const mg = ctx.createRadialGradient(700, 110, 2, 700, 110, 60);
+  mg.addColorStop(0, 'rgba(255,250,235,1)');
+  mg.addColorStop(0.25, 'rgba(255,248,230,0.95)');
+  mg.addColorStop(0.32, 'rgba(200,210,235,0.25)');
+  mg.addColorStop(1, 'rgba(120,140,190,0)');
+  ctx.fillStyle = mg;
+  ctx.beginPath();
+  ctx.arc(700, 110, 60, 0, Math.PI * 2);
+  ctx.fill();
+  // warm city glow at the horizon
+  const hg = ctx.createLinearGradient(0, 200, 0, 262);
+  hg.addColorStop(0, 'rgba(255,150,70,0)');
+  hg.addColorStop(1, 'rgba(255,150,70,0.16)');
+  ctx.fillStyle = hg;
+  ctx.fillRect(0, 200, 1024, 62);
+  return toTex(c);
+}
+
+/** Soft radial light pool for street lamps (used additively on the ground). */
+export function makeLightPool(): THREE.CanvasTexture {
+  const [c, ctx] = canvas(256, 256);
+  const g = ctx.createRadialGradient(128, 128, 0, 128, 128, 128);
+  g.addColorStop(0, 'rgba(255,170,80,0.9)');
+  g.addColorStop(0.35, 'rgba(255,150,60,0.4)');
+  g.addColorStop(1, 'rgba(255,140,50,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 256);
+  return toTex(c);
+}
+
+export function makeUzFlag(): THREE.CanvasTexture {
+  const [c, ctx] = canvas(256, 128);
+  ctx.fillStyle = '#1eb5ea';
+  ctx.fillRect(0, 0, 256, 42);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 42, 256, 44);
+  ctx.fillStyle = '#1eb53a';
+  ctx.fillRect(0, 86, 256, 42);
+  ctx.fillStyle = '#ce1126';
+  ctx.fillRect(0, 40, 256, 3);
+  ctx.fillRect(0, 85, 256, 3);
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(34, 21, 13, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#1eb5ea';
+  ctx.beginPath();
+  ctx.arc(39, 21, 12, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  for (let i = 0; i < 12; i++) ctx.fillRect(56 + (i % 5) * 9, 9 + Math.floor(i / 5) * 9, 4, 4);
+  return toTex(c);
+}

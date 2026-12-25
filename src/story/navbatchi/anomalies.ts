@@ -45,11 +45,11 @@ export function resetModule(m: ModuleHandle, mats: SharedMaterials): void {
   m.portrait.rotation.set(0, 0, 0);
   m.bench.position.y = 0;
   m.cooler.puddle.visible = false;
-  m.cooler.waterLevel.scale.y = 1;
-  m.cooler.waterLevel.position.y = 1.05;
+  m.cooler.waterLevel.scale.y = 0.18;
+  m.cooler.waterLevel.position.y = 1.16;
   m.extinguisherBody.color.setHex(0xb21d17);
   m.boardPapers.forEach((p, i) => (p.material = mats.papers[i]));
-  m.windows.forEach((w) => (w.material = mats.nightGlass));
+  m.windows.forEach((w) => (w.material = w.userData.base ?? mats.nightGlass));
   m.footprints.visible = false;
   m.handprints.visible = false;
   m.figure.visible = false;
@@ -97,8 +97,7 @@ export const ANOMALIES: Anomaly[] = [
     id: 'cooler_overflow',
     apply: (m, _x, st) => {
       m.cooler.puddle.visible = true;
-      m.cooler.waterLevel.scale.y = 2.0;
-      m.cooler.waterLevel.position.y = 1.15;
+      m.cooler.waterLevel.scale.y = 0.34;
       st.coolerGurgle = true;
     },
   },
