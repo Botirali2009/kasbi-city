@@ -1,17 +1,31 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { SharedMaterials } from './corridorModule';
-import { buildFireCabinet, buildPlant, buildRadiator, buildExitSign, type PropMaterials } from './props';
-import { makeCctvScreen, makeClockFace, makeExitSignFace, makeFloorSign, makeKeyBoard, makeNightWindow, makePaper } from './canvasArt';
+import { buildPlant, buildRadiator, buildExitSign, buildFireCabinet, type PropMaterials } from './props';
+import {
+  makeCctvScreen,
+  makeCertificates,
+  makeClockFace,
+  makeExitSignFace,
+  makeIkat,
+  makeKeyBoard,
+  makeNightWindow,
+  makePaper,
+  makeRoomPlate,
+  makeSchoolFlag,
+  makeUzFlag,
+} from './canvasArt';
 
 /**
- * Prologue: the guard's room and the ground-floor hall up to the stairwell.
- * Built far from the corridor loop (world z ~ +60), enclosed, so nothing of the loop is seen from it.
- *
- * Local layout (metres): room x 0..4.2, z 0..3.8; hall x 4.2..13.6, z 0..2.2; stairs from x 11.2 going up east.
+ * Prologue: the ground floor of the real school, around the main entrance (same plan as the 3D school map):
+ * entrance vestibule and two-storey lobby with the two ikat columns, the guard's small room on the left
+ * as you come in (its door faces the classroom corridor), the corridor, the lift, the admin gallery with
+ * the two flags, and the open central staircase on the north side of the corridor.
+ * Coordinates are the school's own (x east, z towards the entrance), floor at y = 0, shifted to ROOM_ORIGIN.
  */
 export const ROOM_ORIGIN = new THREE.Vector3(0, 0, 60);
-const RH = 2.9;
+const CH = 3.25; // corridor ceiling
+const AH = 6.75; // lobby and stairwell (two storeys)
 
 export interface Rect {
   minX: number;
@@ -25,12 +39,17 @@ export interface GuardRoomHandle {
   lights: THREE.PointLight[];
   walkRects: Rect[];
   obstacles: Rect[];
-  /** Player start (world) and the yaw that looks at the guard. */
   start: { x: number; z: number; yaw: number };
-  /** Guard spot behind the desk (world) and his facing. */
   guardSpot: { x: number; z: number; rotY: number };
-  /** Walking past this x (world) means you went up the stairs. */
-  stairsX: number;
+  /** True once you have stepped onto the first flight of the central stairs (world coords). */
+  onStairs: (x: number, z: number) => boolean;
+}
+
+interface Opening {
+  a: number;
+  b: number;
+  y0: number;
+  y1: number;
 }
 
 function tiled(w: number, h: number, tile: number): THREE.PlaneGeometry {
@@ -43,324 +62,578 @@ function tiled(w: number, h: number, tile: number): THREE.PlaneGeometry {
 export function buildGuardRoom(mats: SharedMaterials, props: PropMaterials): GuardRoomHandle {
   const g = new THREE.Group();
   g.position.copy(ROOM_ORIGIN);
-  const add = (m: THREE.Object3D) => (g.add(m), m);
+  const add = <T extends THREE.Object3D>(m: T): T => {
+    g.add(m);
+    return m;
+  };
   const box = (w: number, h: number, d: number, mat: THREE.Material, x: number, y: number, z: number) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
     m.position.set(x, y, z);
-    return add(m) as THREE.Mesh;
+    return add(m);
   };
-  /** Wall plane along x (normal ±z) or along z (normal ±x), with the two-tone paint split at 1.25 m. */
-  const wall = (x0: number, z0: number, x1: number, z1: number, normalSign: 1 | -1, h = RH, y0 = 0) => {
-    const len = Math.hypot(x1 - x0, z1 - z0);
+  const white = new THREE.MeshStandardMaterial({ color: 0xf2f0ea, roughness: 0.55 });
+  const alu = new THREE.MeshStandardMaterial({ color: 0xb9bec4, roughness: 0.35, metalness: 0.8 });
+  const steel = new THREE.MeshStandardMaterial({ color: 0xc8ccd0, roughness: 0.25, metalness: 0.9 });
+  const glass = new THREE.MeshStandardMaterial({ color: 0x9fb4c0, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.18, depthWrite: false });
+  const nightGlass = new THREE.MeshBasicMaterial({ map: makeNightWindow(false) });
+  const marble = new THREE.MeshStandardMaterial({ color: 0xd8c7a6, roughness: 0.35 });
+
+  /** One face of a wall (plane), two-tone at 1.25 m, from y0 to y1. Along x when z0 == z1, else along z. */
+  const face = (x0: number, z0: number, x1: number, z1: number, n: 1 | -1, y0: number, y1: number, upperOnly = false) => {
     const alongX = Math.abs(z1 - z0) < 1e-6;
-    const mk = (mat: THREE.Material, yA: number, yB: number) => {
-      if (yB <= yA) return;
-      const p = new THREE.Mesh(tiled(len, yB - yA, 2), mat);
-      p.position.set((x0 + x1) / 2, (yA + yB) / 2, (z0 + z1) / 2);
-      if (alongX) p.rotation.y = normalSign > 0 ? 0 : Math.PI;
-      else p.rotation.y = normalSign > 0 ? Math.PI / 2 : -Math.PI / 2;
+    const len = Math.hypot(x1 - x0, z1 - z0);
+    if (len < 1e-3 || y1 - y0 < 1e-3) return;
+    const mk = (mat: THREE.Material, ya: number, yb: number) => {
+      if (yb - ya < 1e-3) return;
+      const p = new THREE.Mesh(tiled(len, yb - ya, 2), mat);
+      p.position.set((x0 + x1) / 2, (ya + yb) / 2, (z0 + z1) / 2);
+      p.rotation.y = alongX ? (n > 0 ? 0 : Math.PI) : n > 0 ? Math.PI / 2 : -Math.PI / 2;
       add(p);
     };
-    mk(mats.wallLower, y0, Math.min(1.25, y0 + h));
-    mk(mats.wallUpper, Math.max(1.25, y0), y0 + h);
-    if (y0 < 1.25) {
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(alongX ? len : 0.03, 0.04, alongX ? 0.03 : len), mats.skirting);
-      rail.position.set((x0 + x1) / 2, 1.25, (z0 + z1) / 2);
+    if (upperOnly) {
+      mk(mats.wallUpper, y0, y1);
+      return;
+    }
+    mk(mats.wallLower, y0, Math.min(1.25, y1));
+    mk(mats.wallUpper, Math.max(1.25, y0), y1);
+    if (y0 < 1.25 && y1 > 1.25) {
+      const off = 0.012 * n;
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(alongX ? len : 0.024, 0.04, alongX ? 0.024 : len), mats.skirting);
+      rail.position.set((x0 + x1) / 2 + (alongX ? 0 : off), 1.25, (z0 + z1) / 2 + (alongX ? off : 0));
       add(rail);
     }
+    if (y0 < 0.01) {
+      const off = 0.012 * n;
+      const sk = new THREE.Mesh(new THREE.BoxGeometry(alongX ? len : 0.024, 0.09, alongX ? 0.024 : len), mats.skirting);
+      sk.position.set((x0 + x1) / 2 + (alongX ? 0 : off), 0.045, (z0 + z1) / 2 + (alongX ? off : 0));
+      add(sk);
+    }
   };
-  const floorCeil = (x0: number, x1: number, z0: number, z1: number, ceilY = RH, floorMat: THREE.Material = mats.floor) => {
-    const f = new THREE.Mesh(tiled(x1 - x0, z1 - z0, 2), floorMat);
+  /** Wall with rectangular openings, built as strips around them. `a` runs along x or z. */
+  const wall = (along: 'x' | 'z', c: number, a0: number, a1: number, n: 1 | -1, top: number, ops: Opening[] = []) => {
+    const P = (a: number) => (along === 'x' ? [a, c] : [c, a]) as [number, number];
+    const sorted = ops.slice().sort((p, q) => p.a - q.a);
+    let cur = a0;
+    for (const o of sorted) {
+      if (o.a > cur) face(...P(cur), ...P(o.a), n, 0, top);
+      face(...P(o.a), ...P(o.b), n, 0, o.y0);
+      face(...P(o.a), ...P(o.b), n, o.y1, top, o.y1 > 1.25);
+      cur = o.b;
+    }
+    if (cur < a1) face(...P(cur), ...P(a1), n, 0, top);
+  };
+  const floor = (x0: number, x1: number, z0: number, z1: number, mat: THREE.Material = mats.floor, y = 0) => {
+    const f = new THREE.Mesh(tiled(x1 - x0, z1 - z0, 2), mat);
     f.rotation.x = -Math.PI / 2;
-    f.position.set((x0 + x1) / 2, 0, (z0 + z1) / 2);
+    f.position.set((x0 + x1) / 2, y, (z0 + z1) / 2);
     add(f);
+  };
+  const ceiling = (x0: number, x1: number, z0: number, z1: number, y: number) => {
     const c = new THREE.Mesh(tiled(x1 - x0, z1 - z0, 2), mats.ceiling);
     c.rotation.x = Math.PI / 2;
-    c.position.set((x0 + x1) / 2, ceilY, (z0 + z1) / 2);
+    c.position.set((x0 + x1) / 2, y, (z0 + z1) / 2);
     add(c);
   };
-
-  // ---------------- guard room
-  floorCeil(0, 4.2, 0, 3.8, RH, mats.wood);
-  wall(0, 0, 4.2, 0, 1); // south
-  wall(0, 3.8, 4.2, 3.8, -1); // north
-  // west wall with a window opening (z 1.3..2.7, y 1.0..2.15)
-  const W0 = 1.3, W1 = 2.7, WY0 = 1.0, WY1 = 2.15;
-  wall(0, 0, 0, W0, 1);
-  wall(0, W1, 0, 3.8, 1);
-  wall(0, W0, 0, W1, 1, WY0, 0);
-  wall(0, W0, 0, W1, 1, RH - WY1, WY1);
-  const night = new THREE.Mesh(new THREE.PlaneGeometry(W1 - W0, WY1 - WY0), new THREE.MeshBasicMaterial({ map: makeNightWindow(false) }));
-  night.position.set(-0.12, (WY0 + WY1) / 2, (W0 + W1) / 2);
-  night.rotation.y = Math.PI / 2;
-  add(night);
-  // window frame (white PVC) and sill
-  const pvc = props.pvc;
-  box(0.07, WY1 - WY0, 0.06, pvc, -0.06, (WY0 + WY1) / 2, W0 + 0.03);
-  box(0.07, WY1 - WY0, 0.06, pvc, -0.06, (WY0 + WY1) / 2, W1 - 0.03);
-  box(0.07, 0.06, W1 - W0, pvc, -0.06, WY1 - 0.03, (W0 + W1) / 2);
-  box(0.07, 0.06, W1 - W0, pvc, -0.06, WY0 + 0.03, (W0 + W1) / 2);
-  box(0.05, WY1 - WY0, 0.05, pvc, -0.06, (WY0 + WY1) / 2, (W0 + W1) / 2);
-  box(0.26, 0.03, W1 - W0 + 0.14, mats.plastic, 0.08, WY0 - 0.015, (W0 + W1) / 2);
-  const rad = buildRadiator(props, 9);
-  rad.position.set(0.02, 0, (W0 + W1) / 2);
-  rad.rotation.y = Math.PI / 2;
-  add(rad);
-  // east wall with the door (z 0.55..1.6)
-  const D0 = 0.55, D1 = 1.6, DH = 2.1;
-  wall(4.2, 0, 4.2, D0, -1);
-  wall(4.2, D1, 4.2, 3.8, -1);
-  wall(4.2, D0, 4.2, D1, -1, RH - DH, DH);
-  box(0.12, DH, 0.06, mats.frame, 4.2, DH / 2, D0 - 0.03);
-  box(0.12, DH, 0.06, mats.frame, 4.2, DH / 2, D1 + 0.03);
-  box(0.12, 0.06, D1 - D0 + 0.12, mats.frame, 4.2, DH + 0.03, (D0 + D1) / 2);
-  // door leaf standing open into the room against the south wall
-  const leaf = box(0.04, DH - 0.02, D1 - D0 - 0.02, mats.wood, 0, DH / 2, 0);
-  leaf.position.set(3.65, DH / 2, 0.08);
-  leaf.rotation.y = Math.PI / 2;
-  const lever = box(0.12, 0.02, 0.02, props.chrome, 3.3, 1.0, 0.13);
-  lever.rotation.y = 0;
-
-  // desk facing the door, guard stands behind it
-  const deskX = 1.25, deskZ = 1.95;
-  box(0.75, 0.04, 1.6, mats.wood, deskX, 0.76, deskZ);
-  box(0.7, 0.72, 0.03, mats.darkWood, deskX, 0.38, deskZ - 0.78);
-  box(0.7, 0.72, 0.03, mats.darkWood, deskX, 0.38, deskZ + 0.78);
-  box(0.03, 0.5, 1.5, mats.darkWood, deskX + 0.33, 0.5, deskZ); // modesty panel
-  // on the desk: tea set, register, phone, lamp
-  const teapot = new THREE.Group();
-  const potMat = new THREE.MeshStandardMaterial({ color: 0xf3f1ea, roughness: 0.25 });
-  const blueMat = new THREE.MeshStandardMaterial({ color: 0x2a5aa8, roughness: 0.3 });
-  const body = new THREE.Mesh(new THREE.SphereGeometry(0.075, 20, 14), potMat);
-  body.scale.y = 0.85;
-  body.position.y = 0.07;
-  const band = new THREE.Mesh(new THREE.TorusGeometry(0.073, 0.006, 6, 24), blueMat);
-  band.rotation.x = Math.PI / 2;
-  band.position.y = 0.07;
-  const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.02, 16), blueMat);
-  lid.position.y = 0.135;
-  const spout = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.014, 0.08, 8), potMat);
-  spout.position.set(0.085, 0.09, 0);
-  spout.rotation.z = -0.9;
-  const handle = new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.007, 6, 12, Math.PI * 1.2), potMat);
-  handle.position.set(-0.08, 0.08, 0);
-  handle.rotation.z = Math.PI / 2;
-  teapot.add(body, band, lid, spout, handle);
-  teapot.position.set(deskX + 0.1, 0.78, deskZ + 0.55);
-  add(teapot);
-  for (const [dx, dz] of [
-    [-0.05, 0.3],
-    [0.18, 0.36],
-  ]) {
-    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.022, 0.045, 18, 1, true), potMat);
-    cup.position.set(deskX + dx, 0.802, deskZ + dz);
-    add(cup);
-    const tea = new THREE.Mesh(new THREE.CircleGeometry(0.03, 16), new THREE.MeshStandardMaterial({ color: 0x6b3a12, roughness: 0.1 }));
-    tea.rotation.x = -Math.PI / 2;
-    tea.position.set(deskX + dx, 0.815, deskZ + dz);
-    add(tea);
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.003, 6, 20), blueMat);
-    rim.rotation.x = Math.PI / 2;
-    rim.position.set(deskX + dx, 0.824, deskZ + dz);
-    add(rim);
-  }
-  // register book, open
-  const page = new THREE.MeshStandardMaterial({ map: makePaper(3), roughness: 0.9 });
-  const book = box(0.3, 0.02, 0.42, page, deskX + 0.05, 0.79, deskZ - 0.2);
-  book.rotation.y = 0.12;
-  box(0.32, 0.012, 0.44, new THREE.MeshStandardMaterial({ color: 0x5a1f1f, roughness: 0.6 }), deskX + 0.05, 0.778, deskZ - 0.2).rotation.y = 0.12;
-  // desk phone
-  const phoneBody = new THREE.Mesh(new RoundedBoxGeometry(0.16, 0.06, 0.2, 2, 0.02), props.darkPlastic);
-  phoneBody.position.set(deskX + 0.12, 0.81, deskZ - 0.62);
-  add(phoneBody);
-  // desk lamp with a warm glow
-  const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.02, 20), props.darkPlastic);
-  lampBase.position.set(deskX - 0.22, 0.79, deskZ + 0.7);
-  add(lampBase);
-  const arm = box(0.015, 0.4, 0.015, props.darkPlastic, deskX - 0.22, 0.99, deskZ + 0.7);
-  arm.rotation.z = 0.25;
-  const shade = new THREE.Mesh(
-    new THREE.ConeGeometry(0.08, 0.12, 20, 1, true),
-    new THREE.MeshStandardMaterial({ color: 0x2c4a3a, roughness: 0.5, side: THREE.DoubleSide }),
-  );
-  shade.position.set(deskX - 0.16, 1.17, deskZ + 0.7);
-  shade.rotation.z = -0.6;
-  add(shade);
-  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.025, 10, 8), new THREE.MeshStandardMaterial({ color: 0xffe2a8, emissive: 0xffd28a, emissiveIntensity: 3 }));
-  bulb.position.set(deskX - 0.13, 1.13, deskZ + 0.7);
-  add(bulb);
-  // chair behind the desk
-  const seatMat = new THREE.MeshStandardMaterial({ color: 0x1d1f24, roughness: 0.7 });
-  box(0.46, 0.07, 0.46, seatMat, 0.55, 0.47, deskZ + 0.35);
-  box(0.06, 0.55, 0.44, seatMat, 0.31, 0.8, deskZ + 0.35);
-  box(0.04, 0.44, 0.04, props.chrome, 0.55, 0.22, deskZ + 0.35);
-  for (let i = 0; i < 5; i++) {
-    const a = (i / 5) * Math.PI * 2;
-    box(0.26, 0.025, 0.03, props.chrome, 0.55 + Math.cos(a) * 0.12, 0.03, deskZ + 0.35 + Math.sin(a) * 0.12).rotation.y = -a;
-  }
-
-  // CCTV monitor bank on the south wall, readable from the doorway
-  const cctvTex = makeCctvScreen();
-  const cctvMat = new THREE.MeshStandardMaterial({ map: cctvTex, emissive: 0xffffff, emissiveMap: cctvTex, emissiveIntensity: 0.9, roughness: 0.3 });
-  const mon = new THREE.Group();
-  const bezel = new THREE.Mesh(new RoundedBoxGeometry(1.0, 0.6, 0.06, 2, 0.015), props.darkPlastic);
-  const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.94, 0.53), cctvMat);
-  scr.position.z = 0.032;
-  const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.12), props.darkPlastic);
-  bracket.position.z = -0.08;
-  mon.add(bezel, scr, bracket);
-  mon.position.set(1.6, 1.85, 0.16);
-  mon.rotation.x = -0.12;
-  add(mon);
-  const cctvGlow = new THREE.PointLight(0x9fd0b4, 1.2, 3, 2);
-  cctvGlow.position.set(1.6, 1.8, 0.5);
-  add(cctvGlow);
-
-  // key board on the north wall
-  const keyTex = makeKeyBoard();
-  const keys = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.6), new THREE.MeshStandardMaterial({ map: keyTex, roughness: 0.8 }));
-  keys.position.set(1.4, 1.65, 3.79);
-  keys.rotation.y = Math.PI;
-  add(keys);
-  // clock above the key board, stopped at 22:04
-  const clock = new THREE.Group();
-  const face = new THREE.Mesh(new THREE.CircleGeometry(0.16, 32), new THREE.MeshStandardMaterial({ map: makeClockFace(), roughness: 0.5 }));
-  const rimC = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.012, 8, 32), props.darkPlastic);
-  const handMat = new THREE.MeshStandardMaterial({ color: 0x111111 });
-  const hourH = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.09, 0.004), handMat);
-  hourH.geometry.translate(0, 0.045, 0);
-  hourH.rotation.z = -((10 + 4 / 60) / 12) * Math.PI * 2;
-  hourH.position.z = 0.004;
-  const minH = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.13, 0.004), handMat);
-  minH.geometry.translate(0, 0.065, 0);
-  minH.rotation.z = -(4 / 60) * Math.PI * 2;
-  minH.position.z = 0.007;
-  clock.add(face, rimC, hourH, minH);
-  clock.position.set(1.4, 2.35, 3.78);
-  clock.rotation.y = Math.PI;
-  add(clock);
-  // calendar sheet and a cabinet
-  const cal = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.56), new THREE.MeshStandardMaterial({ map: makePaper(5), roughness: 0.9 }));
-  cal.position.set(3.0, 1.6, 3.79);
-  cal.rotation.y = Math.PI;
-  add(cal);
-  const cabMat = new THREE.MeshStandardMaterial({ color: 0x8f969b, roughness: 0.5, metalness: 0.4 });
-  box(0.9, 1.9, 0.45, cabMat, 3.4, 0.95, 3.55);
-  box(0.008, 1.84, 0.01, props.darkPlastic, 3.4, 0.95, 3.322); // door seam
-  for (const sx of [-1, 1]) box(0.02, 0.16, 0.025, props.chrome, 3.4 + sx * 0.05, 1.05, 3.31); // handles
-  for (let i = 0; i < 3; i++) box(0.3, 0.012, 0.01, props.darkPlastic, 3.4 + (i - 1) * 0.0, 1.7 - i * 0.03, 3.322).visible = false;
-  // vents at the top of the cabinet doors
-  for (let i = 0; i < 4; i++) for (const sx of [-1, 1]) box(0.28, 0.01, 0.01, props.darkPlastic, 3.4 + sx * 0.22, 1.72 + i * 0.035, 3.322);
-  const plant = buildPlant(props);
-  plant.position.set(0.35, 0, 3.45);
-  add(plant);
-
-  // room light: a tired fluorescent panel
   const panelMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xf4f7ff, emissiveIntensity: 1.3 });
-  box(1.2, 0.04, 0.3, panelMat, 2.2, RH - 0.02, 1.9);
-  const roomLight = new THREE.PointLight(0xf2f5ff, 7, 9, 2);
-  roomLight.position.set(2.2, RH - 0.5, 1.9);
-  add(roomLight);
-  const lampLight = new THREE.PointLight(0xffc77a, 2.2, 3.5, 2);
-  lampLight.position.set(deskX - 0.12, 1.05, deskZ + 0.7);
-  add(lampLight);
+  const lights: THREE.PointLight[] = [];
+  const lamp = (x: number, z: number, y: number, i = 6, dist = 9, color = 0xf2f5ff) => {
+    box(1.2, 0.04, 0.3, panelMat, x, y - 0.02, z);
+    const l = new THREE.PointLight(color, i, dist, 2);
+    l.position.set(x, y - 0.5, z);
+    add(l);
+    lights.push(l);
+  };
+  const plate = (num: string, x: number, z: number, rotY: number) => {
+    const p = makeRoomPlate();
+    p.set(num);
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.15), new THREE.MeshStandardMaterial({ map: p.texture, roughness: 0.5 }));
+    m.position.set(x, 2.0, z);
+    m.rotation.y = rotY;
+    add(m);
+  };
+  /** Classroom door set in a wall: frame, wooden leaf with a glass slit, lever. */
+  const classDoor = (along: 'x' | 'z', c: number, a: number, b: number, n: 1 | -1) => {
+    const w = b - a, mid = (a + b) / 2;
+    const P = (u: number, y: number, off: number) => (along === 'x' ? new THREE.Vector3(u, y, c + off * n) : new THREE.Vector3(c + off * n, y, u));
+    const mk = (sw: number, sh: number, sd: number, mat: THREE.Material, u: number, y: number, off: number) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(along === 'x' ? sw : sd, sh, along === 'x' ? sd : sw), mat);
+      m.position.copy(P(u, y, off));
+      add(m);
+    };
+    mk(w, 2.1, 0.05, mats.wood, mid, 1.05, -0.03);
+    mk(0.08, 2.16, 0.1, mats.frame, a - 0.04, 1.08, 0);
+    mk(0.08, 2.16, 0.1, mats.frame, b + 0.04, 1.08, 0);
+    mk(w + 0.16, 0.08, 0.1, mats.frame, mid, 2.18, 0);
+    mk(0.16, 0.7, 0.055, mats.doorGlass, mid + w * 0.22, 1.45, -0.02);
+    mk(0.12, 0.02, 0.04, props.chrome, b - 0.12, 1.0, 0.02);
+  };
 
-  // ---------------- ground floor hall to the stairwell
-  const HX0 = 4.2, HX1 = 13.6, HZ = 2.2;
-  floorCeil(HX0, 11.2, 0, HZ);
-  wall(HX0, 0, HX1, 0, 1); // south wall
-  wall(HX0, HZ, 11.2, HZ, -1); // north wall up to the stairwell
-  wall(HX0, 0, HX0, D0, 1);
-  wall(HX0, D1, HX0, HZ, 1);
-  wall(HX0, D0, HX0, D1, 1, RH - DH, DH);
-  const exitTex = makeExitSignFace();
-  const ex = buildExitSign(props, exitTex);
-  ex.position.set(10.8, RH - 0.4, HZ / 2);
-  ex.rotation.y = -Math.PI / 2;
-  add(ex);
+  // ======================================================= floors and ceilings
+  floor(-14, 14, -1.7, 1.7);
+  floor(-6, 6, 1.6, 7.35);
+  const inlay = new THREE.Mesh(new THREE.PlaneGeometry(9.2, 4.8), new THREE.MeshStandardMaterial({ color: 0x3b3a38, roughness: 0.35 }));
+  inlay.rotation.x = -Math.PI / 2;
+  inlay.position.set(0, 0.004, 4.4);
+  add(inlay);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(1.2, 1.32, 48), marble);
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.set(0, 0.006, 4.4);
+  add(ring);
+  floor(1.6, 6.5, -7.35, -1.7);
+  floor(-1.6, 1.6, -5.7, -1.7);
+  ceiling(-14, 14, -1.7, 1.6, CH);
+  ceiling(-6, 6, 1.6, 7.35, AH);
+  ceiling(1.6, 6.5, -7.35, -1.7, AH);
+  ceiling(-1.6, 1.6, -5.7, -1.7, CH);
+
+  // ======================================================= corridor walls
+  // north side: classrooms, lift, admin gallery, central stairs
+  wall('x', -1.6, -14, -6.42, 1, CH);
+  wall('x', -1.6, -4.4, -1.6, 1, CH);
+  wall('x', -1.6, 6.5, 14, 1, CH);
+  face(-6.42, -1.6, -4.4, -1.6, 1, 2.2, CH, true);
+  face(-1.6, -1.6, 1.6, -1.6, 1, 2.6, CH, true);
+  // south side: classrooms west and east of the lobby
+  wall('x', 1.6, -14, -6, -1, CH);
+  wall('x', 1.6, 6, 14, -1, CH);
+  wall('z', -14, -1.7, 1.7, 1, CH);
+  wall('z', 14, -1.7, 1.7, -1, CH);
+  classDoor('x', 1.6, -12.3, -11.0, -1);
+  plate('103', -10.75, 1.57, Math.PI);
+  classDoor('x', 1.6, 6.95, 8.1, -1);
+  plate('113', 8.35, 1.57, Math.PI);
+  classDoor('x', -1.6, 7.05, 8.35, 1);
+  plate('111', 8.6, -1.57, 0);
+  classDoor('x', -1.6, -12.4, -11.1, 1);
+  plate('110', -10.85, -1.57, 0);
+  // lift: brushed steel doors, call buttons
+  {
+    face(-6.42, -1.6, -6.42, -2.1, 1, 0, CH, true);
+    face(-4.4, -2.1, -4.4, -1.6, -1, 0, CH, true);
+    box(2.0, 2.2, 0.04, steel, -5.41, 1.1, -2.1);
+    box(0.012, 2.15, 0.05, props.darkPlastic, -5.41, 1.08, -2.08);
+    box(2.1, 0.1, 0.08, alu, -5.41, 2.25, -2.05);
+    box(0.1, 0.22, 0.03, alu, -4.2, 1.15, -1.58);
+    for (const dy of [0.05, -0.05]) {
+      const b = new THREE.Mesh(new THREE.CircleGeometry(0.022, 16), new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0x9ad0ff, emissiveIntensity: 0.6 }));
+      b.position.set(-4.2, 1.15 + dy, -1.563);
+      add(b);
+    }
+  }
+  // fire cabinet and radiator along the corridor
   const fire = buildFireCabinet(props);
-  fire.group.position.set(7.6, 0, HZ);
+  fire.group.position.set(-8.6, 0, 1.6);
   fire.group.rotation.y = Math.PI;
   add(fire.group);
-  const rad2 = buildRadiator(props, 10);
-  rad2.position.set(6.2, 0, 0.02);
-  add(rad2);
-  const plant2 = buildPlant(props);
-  plant2.position.set(10.6, 0, 0.35);
-  add(plant2);
-  // notice board
-  box(1.1, 0.75, 0.03, mats.cork, 9.0, 1.65, HZ - 0.02);
-  for (let i = 0; i < 4; i++) {
-    const p = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.3), mats.papers[i % mats.papers.length]);
-    p.position.set(8.62 + i * 0.25, 1.68 + (i % 2) * 0.05, HZ - 0.04);
-    p.rotation.y = Math.PI;
-    p.rotation.z = (i - 1.5) * 0.04;
+  const radC = buildRadiator(props, 10);
+  radC.position.set(10.6, 0, 1.58);
+  radC.rotation.y = Math.PI;
+  add(radC);
+  const exitTex = makeExitSignFace();
+  for (const [x, ry] of [
+    [-13.2, Math.PI / 2],
+    [13.2, -Math.PI / 2],
+  ] as const) {
+    const ex = buildExitSign(props, exitTex);
+    ex.position.set(x, CH - 0.4, 0);
+    ex.rotation.y = ry;
+    add(ex);
+  }
+  for (const x of [-6, 0, 6]) lamp(x, 0, CH, 5.5);
+  lamp(12, 0, CH, 2.5);
+  lamp(-12, 0, CH, 2.5);
+
+  // ======================================================= admin gallery (certificates) with the two flags
+  wall('z', -1.6, -5.7, -1.7, 1, CH);
+  wall('z', 1.6, -5.7, -1.7, -1, CH);
+  const certMat = new THREE.MeshStandardMaterial({ map: makeCertificates(), roughness: 0.6 });
+  for (const [x, ry] of [
+    [-1.585, Math.PI / 2],
+    [1.585, -Math.PI / 2],
+  ] as const) {
+    const cm = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.3), certMat);
+    cm.position.set(x, 1.6, -3.9);
+    cm.rotation.y = ry;
+    add(cm);
+  }
+  // closed double door at the end of the gallery
+  face(-1.6, -5.7, 1.6, -5.7, 1, 2.35, CH, true);
+  box(1.0, 2.3, 0.05, white, -0.52, 1.15, -5.68);
+  box(1.0, 2.3, 0.05, white, 0.52, 1.15, -5.68);
+  box(0.6, 2.35, 0.06, mats.wallUpper, -1.3, 1.17, -5.7);
+  box(0.6, 2.35, 0.06, mats.wallUpper, 1.3, 1.17, -5.7);
+  for (const sx of [-1, 1]) box(0.02, 0.18, 0.04, props.chrome, sx * 0.08, 1.05, -5.64);
+  // the two ceremonial flags flanking the gallery mouth
+  const flagPole = (x: number, z: number, tex: THREE.Texture, yaw: number) => {
+    const fg = new THREE.Group();
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 2.5, 10), new THREE.MeshStandardMaterial({ color: 0xd9b55a, roughness: 0.3, metalness: 0.9 }));
+    pole.position.y = 1.25;
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.04, 12, 8), pole.material);
+    tip.position.y = 2.52;
+    const baseM = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 0.08, 18), new THREE.MeshStandardMaterial({ color: 0x2a2a2a, roughness: 0.5 }));
+    baseM.position.y = 0.04;
+    // cloth hanging in folds: a pleated strip
+    const cloth = new THREE.PlaneGeometry(0.55, 1.15, 10, 8);
+    const pos = cloth.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      const u = pos.getX(i) + 0.275, v = pos.getY(i);
+      pos.setZ(i, Math.sin(u * 22) * 0.035 * (0.4 + u * 1.2));
+      pos.setX(i, pos.getX(i) * (0.55 + (0.575 - v) * 0.25));
+    }
+    cloth.computeVertexNormals();
+    const fl = new THREE.Mesh(cloth, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.8, side: THREE.DoubleSide }));
+    fl.position.set(0.3, 1.88, 0);
+    fg.add(pole, tip, baseM, fl);
+    fg.position.set(x, 0, z);
+    fg.rotation.y = yaw;
+    add(fg);
+  };
+  flagPole(-1.3, -2.3, makeSchoolFlag(), 0.25);
+  flagPole(1.3, -2.55, makeUzFlag(), Math.PI - 0.25);
+
+  // ======================================================= central open staircase (north of the corridor)
+  wall('z', 1.6, -7.35, -5.7, 1, AH);
+  face(1.6, -5.7, 1.6, -1.7, 1, CH, AH, true);
+  // the gallery's east wall is also the stair's west wall: give it its stair-side face
+  face(1.62, -5.7, 1.62, -1.7, 1, 0, CH);
+  wall('z', 6.5, -7.35, -1.7, -1, AH);
+  wall('x', -7.35, 1.6, 6.5, 1, AH, [{ a: 2.9, b: 5.3, y0: 4.6, y1: 5.6 }]);
+  {
+    const hw = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.0), nightGlass);
+    hw.position.set(4.1, 5.1, -7.4);
+    add(hw);
+  }
+  face(1.6, -1.6, 6.5, -1.6, -1, CH, AH, true); // bulkhead above the stair opening, seen from the stairs
+  const stairMat = new THREE.MeshStandardMaterial({ color: 0xbdb6a8, roughness: 0.45 });
+  const nosing = new THREE.MeshStandardMaterial({ color: 0x3a3a38, roughness: 0.6 });
+  const N = 11, RISE = 1.75 / N, RUN = 3 / N;
+  const X0 = 1.7, X1 = 6.4, XM = 4.05;
+  for (let i = 0; i < N; i++) {
+    const top = RISE * (i + 1);
+    const z = -3 - RUN * i;
+    box(XM - 0.1 - X0, top, RUN, stairMat, (X0 + XM - 0.1) / 2, top / 2, z - RUN / 2);
+    box(XM - 0.1 - X0, 0.012, 0.03, nosing, (X0 + XM - 0.1) / 2, top + 0.006, z - 0.015);
+  }
+  box(X1 - X0, 0.24, 1.2, stairMat, (X0 + X1) / 2, 1.75 - 0.12, -6.6);
+  box(X1 - X0, 1.51, 0.02, stairMat, (X0 + X1) / 2, 0.75, -7.21).visible = false;
+  for (let i = 0; i < N; i++) {
+    const top = 1.75 + RISE * (i + 1);
+    const z = -6 + RUN * i;
+    box(X1 - XM - 0.1, 0.18, RUN, stairMat, (XM + 0.1 + X1) / 2, top - 0.09, z + RUN / 2);
+    box(X1 - XM - 0.1, 0.012, 0.03, nosing, (XM + 0.1 + X1) / 2, top + 0.006, z + RUN - 0.015);
+  }
+  // glass balustrade with a steel top rail between the two flights
+  {
+    const len = Math.hypot(3, 1.75);
+    const ang = Math.atan2(1.75, 3);
+    const mkRail = (x: number, yA: number, zA: number, yB: number, zB: number) => {
+      const midY = (yA + yB) / 2 + 0.5, midZ = (zA + zB) / 2;
+      const pane = new THREE.Mesh(new THREE.PlaneGeometry(len, 0.9), glass);
+      pane.position.set(x, midY, midZ);
+      pane.rotation.set(0, Math.PI / 2, 0);
+      pane.rotateZ(zB < zA ? ang : -ang);
+      add(pane);
+      const top = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, len, 10), steel);
+      top.position.set(x, midY + 0.47, midZ);
+      top.rotation.x = Math.PI / 2 - (zB < zA ? -ang : ang);
+      add(top);
+    };
+    mkRail(XM - 0.13, 0, -3, 1.75, -6);
+    // soffit under the upper flight, so it reads as a solid concrete flight
+    const sof = new THREE.Mesh(new THREE.BoxGeometry(X1 - XM - 0.1, 0.16, len), stairMat);
+    sof.position.set((XM + 0.1 + X1) / 2, 1.75 + 0.875 - 0.2, -4.5);
+    sof.rotation.x = -ang;
+    add(sof);
+    mkRail(XM + 0.13, 1.75, -6, 3.5, -3);
+    // wall handrail on the outer side of the first flight
+    const hr = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, len, 10), steel);
+    hr.position.set(X0 + 0.08, 0.94 + 0.875, -4.5);
+    hr.rotation.x = Math.PI / 2 + ang;
+    add(hr);
+  }
+  lamp(4.05, -4.6, AH, 5, 10, 0xe6ecff);
+
+  // ======================================================= lobby (two storeys) and entrance
+  wall('z', -6, 1.6, 7.35, 1, AH);
+  wall('z', 6, 1.6, 7.35, -1, AH);
+  // front: glass bays and the entrance door, two storeys high
+  const frontOps: Opening[] = [
+    { a: -5.3, b: -2.3, y0: 0.35, y1: 2.95 },
+    { a: -1.6, b: 1.6, y0: 0, y1: 2.6 },
+    { a: 2.3, b: 5.3, y0: 0.35, y1: 2.95 },
+  ];
+  wall('x', 7.35, -6, 6, -1, CH, frontOps);
+  wall('x', 7.35, -6, 6, -1, AH, []);
+  for (const o of frontOps) {
+    const gpl = new THREE.Mesh(new THREE.PlaneGeometry(o.b - o.a, o.y1 - o.y0), nightGlass);
+    gpl.position.set((o.a + o.b) / 2, (o.y0 + o.y1) / 2, 7.4);
+    gpl.rotation.y = Math.PI;
+    add(gpl);
+    for (const xx of [o.a, o.b, (o.a + o.b) / 2]) box(0.05, o.y1 - o.y0, 0.06, alu, xx, (o.y0 + o.y1) / 2, 7.33);
+    box(o.b - o.a, 0.05, 0.06, alu, (o.a + o.b) / 2, o.y1, 7.33);
+    if (o.y0 > 0) box(o.b - o.a, 0.05, 0.06, alu, (o.a + o.b) / 2, o.y0, 7.33);
+  }
+  // upper bays (2nd storey of the lobby)
+  for (const [a, b] of [
+    [-5.5, -2.2],
+    [-1.8, 1.8],
+    [2.2, 5.5],
+  ]) {
+    const gpl = new THREE.Mesh(new THREE.PlaneGeometry(b - a, 2.9), nightGlass);
+    gpl.position.set((a + b) / 2, 3.5 + 1.6, 7.33);
+    gpl.rotation.y = Math.PI;
+    add(gpl);
+    box(b - a, 0.06, 0.06, alu, (a + b) / 2, 3.5 + 0.15, 7.3);
+  }
+  // vestibule: aluminium and glass box with inner doors
+  {
+    const tz0 = 5.66, tz1 = 7.22, tx = 1.82, tTop = 2.66;
+    for (const sx of [-tx, tx]) {
+      box(0.07, tTop, 0.06, alu, sx, tTop / 2, tz0 + 0.03);
+      box(0.07, tTop, 0.06, alu, sx, tTop / 2, tz1 - 0.03);
+      box(0.07, 0.14, tz1 - tz0, alu, sx, 0.07, (tz0 + tz1) / 2);
+      box(0.07, 0.08, tz1 - tz0, alu, sx, tTop - 0.04, (tz0 + tz1) / 2);
+      box(0.024, tTop - 0.22, tz1 - tz0 - 0.12, glass, sx, tTop / 2, (tz0 + tz1) / 2);
+    }
+    box(tx * 2 + 0.08, 0.08, tz1 - tz0 + 0.08, alu, 0, tTop + 0.04, (tz0 + tz1) / 2);
+    for (const sx of [-1, 1]) {
+      box(0.3, tTop, 0.07, alu, sx * 1.67, tTop / 2, tz0);
+      box(1.46, 2.5, 0.03, glass, sx * 0.76, 1.27, tz0);
+      box(0.05, 2.54, 0.06, alu, sx * 1.5, 1.27, tz0);
+      box(0.05, 2.54, 0.06, alu, sx * 0.03, 1.27, tz0);
+      box(0.03, 0.5, 0.05, steel, sx * 0.14, 1.1, tz0 - 0.05);
+    }
+    box(1.48, 0.05, 0.06, alu, 0, 2.54, tz0);
+    const mat = new THREE.Mesh(new THREE.PlaneGeometry(2.9, 1.2), new THREE.MeshStandardMaterial({ color: 0x1e2022, roughness: 0.95 }));
+    mat.rotation.x = -Math.PI / 2;
+    mat.position.set(0, 0.008, 6.45);
+    add(mat);
+  }
+  // balcony fascia of the 2nd floor with a clock, and the railing above it
+  box(12, 0.86, 0.22, white, 0, 3.5 - 0.43, 1.61);
+  {
+    const ck = new THREE.Group();
+    const faceC = new THREE.Mesh(new THREE.CircleGeometry(0.34, 40), new THREE.MeshStandardMaterial({ map: makeClockFace(), roughness: 0.5 }));
+    const rimC = new THREE.Mesh(new THREE.TorusGeometry(0.35, 0.02, 8, 40), props.darkPlastic);
+    const hm = new THREE.MeshStandardMaterial({ color: 0x111111 });
+    const hh = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.19, 0.006), hm);
+    hh.geometry.translate(0, 0.095, 0);
+    hh.rotation.z = -((10 + 4 / 60) / 12) * Math.PI * 2;
+    hh.position.z = 0.006;
+    const mh = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.28, 0.006), hm);
+    mh.geometry.translate(0, 0.14, 0);
+    mh.rotation.z = -(4 / 60) * Math.PI * 2;
+    mh.position.z = 0.01;
+    ck.add(faceC, rimC, hh, mh);
+    ck.position.set(0, 3.08, 1.73);
+    add(ck);
+  }
+  for (const y of [3.84, 4.12, 4.45]) {
+    const r = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 11.9, 8), steel);
+    r.rotation.z = Math.PI / 2;
+    r.position.set(0, y, 1.78);
+    add(r);
+  }
+  for (let x = -5.9; x <= 5.95; x += 1.18) box(0.03, 0.95, 0.03, steel, x, 3.5 + 0.47, 1.78);
+  // the two tall white columns with ikat inlays
+  for (const [cx, kind] of [
+    [-3.0, 'atlas'],
+    [2.4, 'adras'],
+  ] as const) {
+    box(0.6, AH, 0.6, white, cx + 0.3, AH / 2, 2.04);
+    box(0.68, 0.42, 0.68, marble, cx + 0.3, 0.21, 2.04);
+    const ik = new THREE.Mesh(new THREE.PlaneGeometry(0.44, AH - 0.5), new THREE.MeshStandardMaterial({ map: makeIkat(kind), roughness: 0.7 }));
+    ik.position.set(cx + 0.3, 0.44 + (AH - 0.5) / 2, 2.345);
+    add(ik);
+  }
+  for (const [x, z] of [
+    [-2.72, 2.72],
+    [2.72, 2.72],
+    [5.3, 6.6],
+  ]) {
+    const p = buildPlant(props);
+    p.position.set(x, 0, z);
+    p.scale.setScalar(1.35);
     add(p);
   }
-  const hallLights: THREE.PointLight[] = [];
-  for (const x of [6.3, 9.6]) {
-    box(1.2, 0.04, 0.3, panelMat, x, RH - 0.02, HZ / 2);
-    const l = new THREE.PointLight(0xf2f5ff, 6, 9, 2);
-    l.position.set(x, RH - 0.55, HZ / 2);
-    add(l);
-    hallLights.push(l);
-  }
+  const lobbyL1 = new THREE.PointLight(0xf2f5ff, 5, 11, 2);
+  lobbyL1.position.set(-3, 5.9, 4.4);
+  const lobbyL2 = new THREE.PointLight(0xf2f5ff, 5, 11, 2);
+  lobbyL2.position.set(3, 5.9, 4.4);
+  add(lobbyL1);
+  add(lobbyL2);
+  lights.push(lobbyL1, lobbyL2);
+  box(1.2, 0.04, 0.3, panelMat, -3, AH - 0.02, 4.4);
+  box(1.2, 0.04, 0.3, panelMat, 3, AH - 0.02, 4.4);
 
-  // stairwell: a flight going up east, open to a tall shaft
-  const SX = 11.2, SH = 5.8;
-  floorCeil(SX, HX1, 0, HZ, SH);
-  wall(SX, HZ, HX1, HZ, -1, SH);
-  wall(SX, 0, HX1, 0, 1, SH);
-  wall(HX1, 0, HX1, HZ, -1, SH);
-  const stepMat = new THREE.MeshStandardMaterial({ color: 0x9b958a, roughness: 0.8 });
-  const nosing = new THREE.MeshStandardMaterial({ color: 0x3a3a38, roughness: 0.6 });
-  const STEPS = 9, TREAD = 0.27, RISE = 0.16;
-  for (let i = 0; i < STEPS; i++) {
-    const x = SX + 0.3 + i * TREAD + TREAD / 2;
-    box(TREAD, RISE * (i + 1), HZ - 0.4, stepMat, x, (RISE * (i + 1)) / 2, HZ / 2 - 0.2);
-    box(0.03, 0.012, HZ - 0.4, nosing, x - TREAD / 2 + 0.015, RISE * (i + 1) + 0.006, HZ / 2 - 0.2);
+  // ======================================================= the guard's room: on the left as you come in
+  const RX0 = -6, RX1 = -3.4, RZ0 = 2.6, RZ1 = 5.6, RH = CH;
+  const DA = -4.95, DB = -3.95; // door on the corridor side
+  const WA = 3.7, WB = 5.0; // window to the lobby
+  // outside faces
+  wall('x', RZ0, RX0, RX1, -1, RH, [{ a: DA, b: DB, y0: 0, y1: 2.1 }]);
+  wall('z', RX1, RZ0, RZ1, 1, RH, [{ a: WA, b: WB, y0: 1.0, y1: 2.05 }]);
+  wall('x', RZ1, RX0, RX1, 1, RH);
+  // inside faces
+  wall('x', RZ0 + 0.12, RX0, RX1 - 0.12, 1, RH, [{ a: DA, b: DB, y0: 0, y1: 2.1 }]);
+  wall('z', RX1 - 0.12, RZ0 + 0.12, RZ1 - 0.12, -1, RH, [{ a: WA, b: WB, y0: 1.0, y1: 2.05 }]);
+  wall('x', RZ1 - 0.12, RX0, RX1 - 0.12, -1, RH);
+  // wall thickness at the openings and the roof slab
+  box(DB - DA, 0.02, 0.12, mats.frame, (DA + DB) / 2, 2.1, RZ0 + 0.06);
+  box(0.06, 2.1, 0.14, mats.frame, DA - 0.03, 1.05, RZ0 + 0.06);
+  box(0.06, 2.1, 0.14, mats.frame, DB + 0.03, 1.05, RZ0 + 0.06);
+  box(0.12, 0.02, WB - WA, white, RX1 - 0.06, 1.0, (WA + WB) / 2);
+  box(0.12, 0.02, WB - WA, white, RX1 - 0.06, 2.05, (WA + WB) / 2);
+  box(0.06, 1.05, 0.06, alu, RX1 - 0.06, 1.525, (WA + WB) / 2);
+  box(0.02, 1.0, WB - WA - 0.04, glass, RX1 - 0.06, 1.525, (WA + WB) / 2);
+  box(RX1 - RX0 + 0.05, 0.14, RZ1 - RZ0 + 0.05, white, (RX0 + RX1) / 2, RH + 0.07, (RZ0 + RZ1) / 2);
+  floor(RX0, RX1 - 0.12, RZ0 + 0.12, RZ1 - 0.12, mats.wood, 0.006);
+  ceiling(RX0, RX1 - 0.12, RZ0 + 0.12, RZ1 - 0.12, RH - 0.01);
+  // door leaf standing open into the corridor side
+  const leaf = box(0.04, 2.08, DB - DA - 0.02, mats.wood, DA + 0.02, 1.04, RZ0 - 0.48);
+  leaf.rotation.y = 0;
+
+  // desk against the back (south) wall, guard stands in front of it
+  const deskZ = RZ1 - 0.12 - 0.34;
+  box(1.6, 0.04, 0.66, mats.wood, -5.15, 0.76, deskZ);
+  box(0.03, 0.72, 0.62, mats.darkWood, -5.92, 0.38, deskZ);
+  box(0.03, 0.72, 0.62, mats.darkWood, -4.38, 0.38, deskZ);
+  box(1.5, 0.5, 0.03, mats.darkWood, -5.15, 0.5, deskZ + 0.3);
+  // tea set
+  const potMat = new THREE.MeshStandardMaterial({ color: 0xf3f1ea, roughness: 0.25 });
+  const blueMat = new THREE.MeshStandardMaterial({ color: 0x2a5aa8, roughness: 0.3 });
+  {
+    const tp = new THREE.Group();
+    const bd = new THREE.Mesh(new THREE.SphereGeometry(0.075, 20, 14), potMat);
+    bd.scale.y = 0.85;
+    bd.position.y = 0.07;
+    const band = new THREE.Mesh(new THREE.TorusGeometry(0.073, 0.006, 6, 24), blueMat);
+    band.rotation.x = Math.PI / 2;
+    band.position.y = 0.07;
+    const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.02, 16), blueMat);
+    lid.position.y = 0.135;
+    const spout = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.014, 0.08, 8), potMat);
+    spout.position.set(0.085, 0.09, 0);
+    spout.rotation.z = -0.9;
+    const hd = new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.007, 6, 12, Math.PI * 1.2), potMat);
+    hd.position.set(-0.08, 0.08, 0);
+    hd.rotation.z = Math.PI / 2;
+    tp.add(bd, band, lid, spout, hd);
+    tp.position.set(-5.7, 0.78, deskZ - 0.05);
+    add(tp);
+    for (const [dx, dz] of [
+      [-5.45, deskZ - 0.15],
+      [-5.32, deskZ + 0.05],
+    ]) {
+      const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.022, 0.045, 18, 1, true), potMat);
+      cup.position.set(dx, 0.802, dz);
+      add(cup);
+      const tea = new THREE.Mesh(new THREE.CircleGeometry(0.03, 16), new THREE.MeshStandardMaterial({ color: 0x6b3a12, roughness: 0.1 }));
+      tea.rotation.x = -Math.PI / 2;
+      tea.position.set(dx, 0.815, dz);
+      add(tea);
+    }
   }
-  // landing
-  box(HX1 - (SX + 0.3 + STEPS * TREAD), RISE * STEPS, HZ - 0.4, stepMat, (HX1 + SX + 0.3 + STEPS * TREAD) / 2, (RISE * STEPS) / 2, HZ / 2 - 0.2);
-  // handrail
-  const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, Math.hypot(STEPS * TREAD, STEPS * RISE) + 0.4, 10), props.chrome);
-  rail.position.set(SX + 0.3 + (STEPS * TREAD) / 2, 0.95 + (STEPS * RISE) / 2, HZ - 0.32);
-  rail.rotation.z = Math.PI / 2 - Math.atan2(STEPS * RISE, STEPS * TREAD);
-  add(rail);
-  for (let i = 0; i <= STEPS; i += 3) {
-    const x = SX + 0.3 + i * TREAD;
-    box(0.025, 0.95, 0.025, props.chrome, x, RISE * i + 0.48, HZ - 0.32);
+  // register book, desk phone, lamp
+  box(0.42, 0.02, 0.3, new THREE.MeshStandardMaterial({ map: makePaper(3), roughness: 0.9 }), -4.95, 0.79, deskZ - 0.08).rotation.y = 0.1;
+  const phoneBody = new THREE.Mesh(new RoundedBoxGeometry(0.2, 0.06, 0.16, 2, 0.02), props.darkPlastic);
+  phoneBody.position.set(-4.6, 0.81, deskZ + 0.1);
+  add(phoneBody);
+  // CCTV: a monitor on the desk facing the room, and a bigger screen on the wall above
+  const cctvTex = makeCctvScreen();
+  const cctvMat = new THREE.MeshStandardMaterial({ map: cctvTex, emissive: 0xffffff, emissiveIntensity: 0.9, emissiveMap: cctvTex, roughness: 0.3 });
+  {
+    const mon = new THREE.Group();
+    const bezel = new THREE.Mesh(new RoundedBoxGeometry(1.0, 0.6, 0.06, 2, 0.015), props.darkPlastic);
+    const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.94, 0.53), cctvMat);
+    scr.position.z = 0.032;
+    mon.add(bezel, scr);
+    mon.position.set(-5.15, 1.85, RZ1 - 0.12 - 0.04);
+    mon.rotation.y = Math.PI;
+    mon.rotateX(-0.1);
+    add(mon);
+    const glow = new THREE.PointLight(0x9fd0b4, 1.0, 3, 2);
+    glow.position.set(-5.15, 1.7, RZ1 - 0.6);
+    add(glow);
+    lights.push(glow);
   }
-  // floor sign: 2 and an arrow up
-  const fs = new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.55), new THREE.MeshStandardMaterial({ map: makeFloorSign(), roughness: 0.5, emissive: 0xffffff, emissiveMap: makeFloorSign(), emissiveIntensity: 0.25 }));
-  fs.position.set(HX1 - 0.01, 2.9, HZ / 2 - 0.2);
-  fs.rotation.y = -Math.PI / 2;
-  add(fs);
-  const stairLight = new THREE.PointLight(0xdfe6ff, 4, 8, 2);
-  stairLight.position.set(12.6, 4.2, HZ / 2);
-  add(stairLight);
-  box(0.9, 0.04, 0.3, panelMat, 12.6, SH - 0.02, HZ / 2);
+  // key board on the west wall, clock above the door, calendar by the window
+  const keys = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.54), new THREE.MeshStandardMaterial({ map: makeKeyBoard(), roughness: 0.8 }));
+  keys.position.set(RX0 + 0.01, 1.65, 3.7);
+  keys.rotation.y = Math.PI / 2;
+  add(keys);
+  {
+    const ck = new THREE.Group();
+    const faceC = new THREE.Mesh(new THREE.CircleGeometry(0.15, 32), new THREE.MeshStandardMaterial({ map: makeClockFace(), roughness: 0.5 }));
+    const rimC = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.012, 8, 32), props.darkPlastic);
+    const hm = new THREE.MeshStandardMaterial({ color: 0x111111 });
+    const hh = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.085, 0.004), hm);
+    hh.geometry.translate(0, 0.042, 0);
+    hh.rotation.z = -((10 + 4 / 60) / 12) * Math.PI * 2;
+    hh.position.z = 0.004;
+    const mh = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.12, 0.004), hm);
+    mh.geometry.translate(0, 0.06, 0);
+    mh.rotation.z = -(4 / 60) * Math.PI * 2;
+    mh.position.z = 0.007;
+    ck.add(faceC, rimC, hh, mh);
+    ck.position.set(-5.5, 2.45, RZ0 + 0.13);
+    add(ck);
+  }
+  const cal = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.5), new THREE.MeshStandardMaterial({ map: makePaper(5), roughness: 0.9 }));
+  cal.position.set(RX1 - 0.13, 1.55, 3.2);
+  cal.rotation.y = -Math.PI / 2;
+  add(cal);
+  // chair pushed to the side, coat hook with a jacket, small radiator
+  const seatMat = new THREE.MeshStandardMaterial({ color: 0x1d1f24, roughness: 0.7 });
+  box(0.44, 0.06, 0.44, seatMat, -5.65, 0.47, 4.1);
+  box(0.44, 0.55, 0.05, seatMat, -5.65, 0.8, 4.33);
+  box(0.04, 0.44, 0.04, props.chrome, -5.65, 0.22, 4.1);
+  box(0.05, 0.05, 0.08, props.chrome, RX0 + 0.04, 1.75, 4.7);
+  const radR = buildRadiator(props, 7);
+  radR.position.set(RX1 - 0.14, 0, 4.35);
+  radR.rotation.y = -Math.PI / 2;
+  add(radR);
+  // room light
+  box(0.9, 0.04, 0.3, panelMat, (RX0 + RX1) / 2, RH - 0.03, (RZ0 + RZ1) / 2);
+  const roomLight = new THREE.PointLight(0xf2f5ff, 5, 6, 2);
+  roomLight.position.set((RX0 + RX1) / 2, RH - 0.5, (RZ0 + RZ1) / 2);
+  add(roomLight);
+  lights.push(roomLight);
 
   const o = ROOM_ORIGIN;
   const R = (a: Rect): Rect => ({ minX: a.minX + o.x, maxX: a.maxX + o.x, minZ: a.minZ + o.z, maxZ: a.maxZ + o.z });
+  const guard = { x: -5.0, z: 4.45 };
+  const start = { x: -4.35, z: 3.2 };
   return {
     group: g,
-    lights: [roomLight, lampLight, cctvGlow, ...hallLights, stairLight],
+    lights,
     walkRects: [
-      R({ minX: 0.1, maxX: 4.2, minZ: 0.1, maxZ: 3.7 }),
-      // doorway: overlaps both the room and the hall so you can walk through (a rect must hold the whole player circle)
-      R({ minX: 3.5, maxX: 4.9, minZ: D0, maxZ: D1 }),
-      R({ minX: 4.2, maxX: 12.4, minZ: 0.1, maxZ: HZ - 0.05 }),
+      R({ minX: -13.8, maxX: 13.8, minZ: -1.55, maxZ: 1.55 }), // corridor
+      R({ minX: -3.35, maxX: 5.9, minZ: 0.0, maxZ: 5.55 }), // lobby
+      R({ minX: -5.95, maxX: -3.3, minZ: 0.0, maxZ: 2.55 }), // strip in front of the guard room
+      R({ minX: DA, maxX: DB, minZ: 1.6, maxZ: 3.4 }), // guard room door
+      R({ minX: -5.85, maxX: -3.55, minZ: RZ0 + 0.1, maxZ: RZ1 - 0.15 }), // guard room
+      R({ minX: X0 + 0.05, maxX: XM - 0.12, minZ: -5.5, maxZ: 0.0 }), // first flight of the stairs
+      R({ minX: -1.55, maxX: 1.55, minZ: -5.55, maxZ: 0.0 }), // admin gallery
+      R({ minX: -6.35, maxX: -4.45, minZ: -2.05, maxZ: 0.0 }), // lift recess
     ],
     obstacles: [
-      R({ minX: deskX - 0.4, maxX: deskX + 0.4, minZ: deskZ - 0.82, maxZ: deskZ + 0.82 }),
-      R({ minX: 2.9, maxX: 3.9, minZ: 3.3, maxZ: 3.8 }),
-      R({ minX: 0, maxX: 0.3, minZ: W0, maxZ: W1 }),
-      R({ minX: 7.2, maxX: 8.0, minZ: HZ - 0.3, maxZ: HZ }),
-      R({ minX: 3.2, maxX: 4.2, minZ: 0, maxZ: 0.2 }),
+      R({ minX: -3.0, maxX: -2.4, minZ: 1.74, maxZ: 2.34 }),
+      R({ minX: 2.4, maxX: 3.0, minZ: 1.74, maxZ: 2.34 }),
+      R({ minX: -3.0, maxX: -2.45, minZ: 2.45, maxZ: 3.0 }),
+      R({ minX: 2.45, maxX: 3.0, minZ: 2.45, maxZ: 3.0 }),
+      R({ minX: -5.95, maxX: -4.35, minZ: deskZ - 0.35, maxZ: RZ1 }),
+      R({ minX: -5.9, maxX: -5.4, minZ: 3.85, maxZ: 4.4 }),
+      R({ minX: guard.x - 0.22, maxX: guard.x + 0.22, minZ: guard.z - 0.22, maxZ: guard.z + 0.22 }),
+      R({ minX: -1.45, maxX: -1.15, minZ: -2.45, maxZ: -2.15 }),
+      R({ minX: 1.15, maxX: 1.45, minZ: -2.7, maxZ: -2.4 }),
+      R({ minX: -1.85, maxX: 1.85, minZ: 5.6, maxZ: 7.4 }),
     ],
-    start: { x: o.x + 3.35, z: o.z + 1.15, yaw: Math.atan2(3.35 - 0.62, 1.15 - 1.75) },
-    guardSpot: { x: o.x + 0.62, z: o.z + 1.75, rotY: Math.PI / 2 },
-    stairsX: o.x + SX + 0.7,
+    start: { x: o.x + start.x, z: o.z + start.z, yaw: Math.atan2(start.x - guard.x, start.z - guard.z) },
+    guardSpot: { x: o.x + guard.x, z: o.z + guard.z, rotY: Math.atan2(start.x - guard.x, start.z - guard.z) },
+    onStairs: (x: number, z: number) => {
+      const lx = x - o.x, lz = z - o.z;
+      return lx > X0 && lx < XM && lz < -3.3;
+    },
   };
 }

@@ -592,7 +592,7 @@ export class NavbatchiGame {
     if (this.px > 2 && this.px < LC - 2) this.visitedCorridor = true;
 
     if (this.area === 'prologue') {
-      if (this.px > this.room.stairsX && this.upstairsT < 0) this.goUpstairs();
+      if (this.room.onStairs(this.px, this.pz) && this.upstairsT < 0) this.goUpstairs();
       return;
     }
     // ---- loop triggers
@@ -894,7 +894,7 @@ export class NavbatchiGame {
       // turns back to the CCTV monitor on the south wall, glances at you when you are close
       const dist = Math.hypot(cam.x - g.root.position.x, cam.z - g.root.position.z);
       g.lookAt(dist < 2.2 ? new THREE.Vector3(cam.x, cam.y, cam.z) : null);
-      const want = Math.PI * 0.85;
+      const want = 0.05;
       let d = want - g.root.rotation.y;
       d = Math.atan2(Math.sin(d), Math.cos(d));
       g.root.rotation.y += d * (1 - Math.exp(-1.5 * dt));

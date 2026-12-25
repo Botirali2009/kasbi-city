@@ -831,3 +831,83 @@ export function makeFloorSign(): THREE.CanvasTexture {
   ctx.fill();
   return toTex(c);
 }
+
+/** Uzbek ikat (abr) strip for the lobby columns: soft-edged vertical diamonds. */
+export function makeIkat(kind: 'atlas' | 'adras'): THREE.CanvasTexture {
+  const [c, ctx] = canvas(128, 512);
+  const pal = kind === 'atlas' ? ['#7a1a3a', '#e9b23a', '#f4ead2', '#2b6b5a', '#c43a2f'] : ['#1f3f8a', '#e7e1cf', '#c9a23a', '#6a1e2e', '#3d7fbf'];
+  ctx.fillStyle = pal[0];
+  ctx.fillRect(0, 0, 128, 512);
+  for (let y = -40; y < 560; y += 96) {
+    for (let k = 0; k < 4; k++) {
+      ctx.fillStyle = pal[1 + ((k + y / 96) % 4 | 0)];
+      const w = 54 - k * 12, h = 48 - k * 10;
+      ctx.beginPath();
+      // ragged edges, like dyed threads
+      for (let i = 0; i <= 24; i++) {
+        const a = (i / 24) * Math.PI * 2;
+        const r = 1 + (Math.random() - 0.5) * 0.12;
+        const px = 64 + Math.sin(a) * w * r * (Math.abs(Math.cos(a)) * 0.2 + 0.8);
+        const py = y + 48 + Math.cos(a) * h * r;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  for (let i = 0; i < 1400; i++) {
+    ctx.fillStyle = `rgba(0,0,0,${Math.random() * 0.06})`;
+    ctx.fillRect(Math.random() * 128, Math.random() * 512, 1, 3);
+  }
+  return toTex(c);
+}
+
+/** Certificates and diplomas in gold frames for the admin gallery wall. */
+export function makeCertificates(): THREE.CanvasTexture {
+  const [c, ctx] = canvas(512, 256);
+  ctx.fillStyle = '#e9e4d6';
+  ctx.fillRect(0, 0, 512, 256);
+  for (let r = 0; r < 2; r++)
+    for (let k = 0; k < 4; k++) {
+      const x = 14 + k * 124, y = 14 + r * 122;
+      ctx.fillStyle = '#b8902e';
+      ctx.fillRect(x, y, 112, 108);
+      ctx.fillStyle = '#faf6e8';
+      ctx.fillRect(x + 7, y + 7, 98, 94);
+      ctx.fillStyle = '#c9a23a';
+      ctx.beginPath();
+      ctx.arc(x + 56, y + 30, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#7d7564';
+      for (let l = 0; l < 5; l++) ctx.fillRect(x + 20, y + 52 + l * 9, 72 - (l % 2) * 18, 3);
+    }
+  return toTex(c);
+}
+
+/** Generic cloth flag (school flag: green with a book emblem). */
+export function makeSchoolFlag(): THREE.CanvasTexture {
+  const [c, ctx] = canvas(256, 128);
+  ctx.fillStyle = '#17804a';
+  ctx.fillRect(0, 0, 256, 128);
+  ctx.fillStyle = '#f3c63c';
+  ctx.fillRect(0, 0, 256, 10);
+  ctx.fillRect(0, 118, 256, 10);
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.moveTo(98, 44);
+  ctx.quadraticCurveTo(116, 36, 128, 46);
+  ctx.quadraticCurveTo(140, 36, 158, 44);
+  ctx.lineTo(158, 86);
+  ctx.quadraticCurveTo(140, 78, 128, 88);
+  ctx.quadraticCurveTo(116, 78, 98, 86);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#17804a';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(128, 46);
+  ctx.lineTo(128, 88);
+  ctx.stroke();
+  return toTex(c);
+}
