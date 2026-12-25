@@ -279,7 +279,38 @@ export class NavbatchiGame {
     if (this.startTime === 0) this.startTime = performance.now();
     this.requestLock();
     this.setPhase('playing');
-    if (!this.introDone) this.beginIntro();
+    if (!this.introDone) {
+      // #/ichki-yakun opens the chapter at corridor 7 (…-toliq: with all five traces found), to see the ending
+      const h = window.location.hash;
+      if (h.startsWith('#/ichki-yakun')) this.beginAtEnd(h.includes('toliq'));
+      else this.beginIntro();
+    }
+  }
+
+  /** Straight to the seventh corridor with the key in hand: one more correct pass reaches door 202. */
+  private beginAtEnd(full: boolean) {
+    this.beginIntro();
+    this.resetStory();
+    this.inputLocked = false;
+    this.guardState = 'room';
+    this.keyT = -1;
+    this.hasKey = true;
+    this.cb.onKey?.(true);
+    this.found = full ? CLUES.map((c) => c.id) : [];
+    this.cb.onClues?.(this.found.slice(), this.thumbs);
+    for (let i = 1; i <= 7; i++) this.playedCounts.add(i);
+    this.count = 7;
+    this.loops = 7;
+    this.setArea('corridor');
+    this.backDoor.visible = false;
+    this.px = -W / 2;
+    this.pz = -HP / 2 + 0.75;
+    this.yaw = Math.PI;
+    this.pitch = 0;
+    this.vx = this.vz = 0;
+    this.visitedCorridor = false;
+    this.setAnomaly(null);
+    this.updateSigns();
   }
 
   /** Skip the subtitle on screen (tap, Space or Enter). */
