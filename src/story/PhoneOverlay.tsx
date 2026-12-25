@@ -1,0 +1,172 @@
+import { BatteryMedium, MessageCircle, Mic, Phone, PhoneOff, Signal, User, Volume2, Wifi } from 'lucide-react';
+import { NAMES, type PhoneState, type Speaker } from './navbatchi/story';
+
+function Avatar({ who, portrait, size }: { who: Speaker; portrait: string | null; size: number }) {
+  if (who === 'friend' && portrait)
+    return (
+      <img
+        src={portrait}
+        alt=""
+        className="rounded-full object-cover ring-2 ring-white/25"
+        style={{ width: size, height: size, background: 'radial-gradient(circle at 50% 35%, #5b6b8c, #1c2233)' }}
+      />
+    );
+  return (
+    <div
+      className="flex items-center justify-center rounded-full ring-2 ring-white/15"
+      style={{ width: size, height: size, background: 'linear-gradient(160deg,#4a4f5c,#22252d)' }}
+    >
+      <User className="text-white/70" style={{ width: size * 0.5, height: size * 0.5 }} />
+    </div>
+  );
+}
+
+const mmss = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+
+/** The player's own phone, drawn on screen for calls and messages. */
+export default function PhoneOverlay({
+  state,
+  portrait,
+  onAnswer,
+  centered,
+  date = '24-may',
+}: {
+  state: PhoneState;
+  portrait: string | null;
+  onAnswer?: () => void;
+  centered?: boolean;
+  date?: string;
+}) {
+  const show = state !== null;
+  const s = state;
+  return (
+    <div
+      className={`pointer-events-none absolute z-30 transition-all duration-500 ease-out ${
+        centered ? 'left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2' : 'right-3 top-20 origin-top-right scale-[0.72] md:right-8 md:top-auto md:bottom-24 md:scale-100'
+      } ${show ? 'opacity-100' : centered ? 'opacity-0' : 'translate-y-8 opacity-0'}`}
+    >
+      <div className="relative h-[470px] w-[232px] rounded-[40px] border-[7px] border-[#16181d] bg-[#16181d] shadow-[0_30px_80px_rgba(0,0,0,0.65)]">
+        {/* side buttons */}
+        <div className="absolute -left-[10px] top-24 h-10 w-[3px] rounded bg-[#2a2d34]" />
+        <div className="absolute -left-[10px] top-36 h-14 w-[3px] rounded bg-[#2a2d34]" />
+        <div className="absolute -right-[10px] top-32 h-16 w-[3px] rounded bg-[#2a2d34]" />
+        <div
+          className="relative h-full w-full overflow-hidden rounded-[33px] text-white"
+          style={{
+            background:
+              s?.mode === 'sms'
+                ? 'radial-gradient(120% 70% at 20% 0%, #3b4a7a 0%, #161b33 45%, #07080f 100%)'
+                : 'linear-gradient(180deg,#1d2433 0%,#0c0f17 60%,#07080c 100%)',
+          }}
+        >
+          {/* stars on the night wallpaper */}
+          {s?.mode === 'sms' && (
+            <div
+              className="absolute inset-0 opacity-60"
+              style={{
+                backgroundImage:
+                  'radial-gradient(1px 1px at 20% 30%, #fff8 50%, transparent 51%), radial-gradient(1px 1px at 70% 18%, #fff6 50%, transparent 51%), radial-gradient(1.5px 1.5px at 45% 55%, #fff5 50%, transparent 51%), radial-gradient(1px 1px at 85% 62%, #fff7 50%, transparent 51%), radial-gradient(1px 1px at 12% 75%, #fff5 50%, transparent 51%)',
+              }}
+            />
+          )}
+          {/* island */}
+          <div className="absolute left-1/2 top-2 h-[22px] w-[74px] -translate-x-1/2 rounded-full bg-black" />
+          {/* status bar */}
+          <div className="relative flex items-center justify-between px-6 pt-[10px] text-[12px] font-semibold">
+            <span>{s?.time ?? ''}</span>
+            <span className="flex items-center gap-1 opacity-90">
+              <Signal className="h-3 w-3" />
+              <Wifi className="h-3 w-3" />
+              <BatteryMedium className="h-4 w-4" />
+            </span>
+          </div>
+
+          {s && (s.mode === 'ringing' || s.mode === 'call' || s.mode === 'ended') && (
+            <div className="relative flex h-full flex-col items-center pt-14">
+              <div className="relative">
+                {s.mode === 'ringing' && (
+                  <>
+                    <span className="absolute inset-0 animate-ping rounded-full bg-emerald-400/25" />
+                    <span className="absolute -inset-3 animate-pulse rounded-full border border-emerald-300/20" />
+                  </>
+                )}
+                <Avatar who={s.who} portrait={portrait} size={s.mode === 'ringing' ? 104 : 84} />
+              </div>
+              <div className="mt-5 text-[26px] font-semibold tracking-tight">{NAMES[s.who]}</div>
+              <div className="mt-1 h-5 text-[14px] text-white/60">
+                {s.mode === 'ringing' ? (
+                  <Phone className="mx-auto h-4 w-4 animate-pulse" />
+                ) : (
+                  <span className={s.mode === 'ended' ? 'text-rose-300/80' : ''}>{mmss(s.seconds)}</span>
+                )}
+              </div>
+              {s.mode === 'call' && (
+                <div className={`mt-4 flex h-8 items-end gap-[5px] ${s.glitch ? 'opacity-40' : ''}`}>
+                  {[0, 1, 2, 3, 4, 5, 6].map((i) => (
+                    <span
+                      key={i}
+                      className="w-[5px] rounded-full bg-emerald-300/80"
+                      style={{ animation: `kn-wave ${0.5 + (i % 3) * 0.17}s ease-in-out ${i * 0.07}s infinite alternate`, height: 8 }}
+                    />
+                  ))}
+                </div>
+              )}
+              {s.mode === 'ringing' ? (
+                <div className="absolute bottom-16 flex w-full justify-around px-8">
+                  <div className="flex h-[58px] w-[58px] items-center justify-center rounded-full bg-rose-500">
+                    <PhoneOff className="h-6 w-6" />
+                  </div>
+                  <button
+                    onClick={onAnswer}
+                    className="pointer-events-auto flex h-[58px] w-[58px] animate-bounce items-center justify-center rounded-full bg-emerald-500"
+                  >
+                    <Phone className="h-6 w-6" />
+                  </button>
+                </div>
+              ) : (
+                <div className="absolute bottom-10 flex w-full flex-col items-center gap-5">
+                  <div className="flex gap-6 text-white/80">
+                    <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white/10">
+                      <Mic className="h-5 w-5" />
+                    </div>
+                    <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white/10">
+                      <Volume2 className="h-5 w-5" />
+                    </div>
+                  </div>
+                  <div className={`flex h-[58px] w-[58px] items-center justify-center rounded-full ${s.mode === 'ended' ? 'bg-white/15' : 'bg-rose-500'}`}>
+                    <PhoneOff className="h-6 w-6" />
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {s && s.mode === 'sms' && (
+            <div className="relative flex h-full flex-col items-center pt-10">
+              <div className="text-[13px] font-medium text-white/70">{date}</div>
+              <div className="text-[64px] font-semibold leading-none tracking-tight">{s.time}</div>
+              <div className="mt-10 w-[92%] animate-[kn-drop_0.45s_ease-out] rounded-2xl bg-white/15 p-3 backdrop-blur-xl">
+                <div className="flex items-center gap-2 text-[11px] text-white/60">
+                  <span className="flex h-4 w-4 items-center justify-center rounded bg-emerald-500">
+                    <MessageCircle className="h-3 w-3 text-white" />
+                  </span>
+                  <span className="flex-1" />
+                  <span>{s.time}</span>
+                </div>
+                <div className="mt-2 flex gap-2.5">
+                  <Avatar who={s.who} portrait={portrait} size={34} />
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[13px] font-semibold">{NAMES[s.who]}</div>
+                    <div className="mt-0.5 text-[13px] leading-snug text-white/90">{s.text}</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+          {/* home indicator */}
+          <div className="absolute bottom-2 left-1/2 h-[4px] w-[90px] -translate-x-1/2 rounded-full bg-white/70" />
+        </div>
+      </div>
+    </div>
+  );
+}

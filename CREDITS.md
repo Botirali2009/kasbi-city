@@ -14,3 +14,17 @@ Barcha modellar Sketchfab'dan olingan, glTF-Transform bilan siqilgan va soddalas
 | sedan_classic13.glb | Chevrolet Malibu 2013 — https://sketchfab.com/3d-models/chevrolet-malibu-2013-54f54a00c222499085c314b6ce22ca4a | Q.SARDOR (https://sketchfab.com/qsardor57913) | Sketchfab Standard — ochiq saytda tarqatish uchun muallif ruxsati kerak |
 
 CC-BY modellar uchun muallif nomi o'yin ichida ham ko'rsatilishi kerak.
+
+## Oxirgi qo'ng'iroq: people and sounds (story mode)
+
+All of these are CC0 1.0 (public domain); credit is optional, given here with thanks.
+
+- People (night guard, classmate): "Ultimate Modular Men" by Quaternius (quaternius.com), CC0. Files: `public/models/story/Worker.glb`, `Casual_Hoodie.glb` (animations trimmed, meshopt-compressed; guard recoloured with a cap and torch added in code).
+- Footsteps, door creak, door open/close: Kenney "Impact Sounds" and "RPG Audio" (kenney.nl), CC0.
+- Electric hum of the corridor: NazdyNate, "Electromagnetic Sounds" micro pack, CC0.
+- Building air vent: "Fans and Drones" pack by Ben (bb), CC0.
+- Morning room tone: cMilan via Freesound (sound 426767), CC0.
+- Uneasy ambience on later loops: garsipal (Red Eclipse ambience), CC0.
+- School bell: built from "Bienenkorbglocke 1133 Hz" (Wikimedia Commons, CC0), struck repeatedly like an electric bell.
+- Phone ring, vibration, alarm, intercom click, static and switch sounds: Wyzowl "sfx-kit" and Soundza "SoundKit", CC0.
+- Collected through the "free-sfx-library" (Robj1925), which lists each source and licence.

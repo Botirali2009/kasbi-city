@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { Clock, Lock, LogOut, Pause, Play, Repeat, RotateCcw, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
+import { AlarmClock, Clock, Lock, LogOut, Pause, Play, Repeat, RotateCcw, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
 import { IS_TOUCH, NavbatchiGame, type FinishStats, type GamePhase } from './navbatchi/NavbatchiGame';
+import { renderPortrait } from './navbatchi/people';
+import type { Line, PhoneState } from './navbatchi/story';
+import PhoneOverlay from './PhoneOverlay';
+import Subtitle from './Subtitle';
 
 type Screen = 'hub' | 'game';
 
@@ -35,6 +39,19 @@ function NavbatchiScreen({ onExit }: { onExit: () => void }) {
   const [fx, setFx] = useState(!IS_TOUCH);
   const [joy, setJoy] = useState<{ ox: number; oy: number; dx: number; dy: number } | null>(null);
   const [started, setStarted] = useState(false);
+  const [line, setLine] = useState<Line | null>(null);
+  const [phone, setPhone] = useState<PhoneState>(null);
+  const [lastPhone, setLastPhone] = useState<PhoneState>(null);
+  const [epi, setEpi] = useState(0);
+  const [portrait, setPortrait] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    void renderPortrait().then((u) => alive && setPortrait(u));
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!host.current) return;
@@ -43,6 +60,12 @@ function NavbatchiScreen({ onExit }: { onExit: () => void }) {
       onFinish: setStats,
       onFade: (o, c) => setFade({ o, c }),
       onJoystick: setJoy,
+      onLine: setLine,
+      onPhone: (p) => {
+        setPhone(p);
+        if (p) setLastPhone(p);
+      },
+      onEpilogue: setEpi,
     });
     game.current = g;
     if (window.location.hash.includes('debug')) (window as unknown as { __kn: NavbatchiGame }).__kn = g;
@@ -86,12 +109,19 @@ function NavbatchiScreen({ onExit }: { onExit: () => void }) {
         </div>
       )}
 
+      {(phase === 'playing' || phase === 'finale') && (
+        <>
+          <PhoneOverlay state={phone} portrait={portrait} onAnswer={() => game.current?.answerPhone()} />
+          <Subtitle line={line} onSkip={() => game.current?.skipLine()} />
+        </>
+      )}
+
       {(phase === 'loading' || phase === 'ready') && !started && (
         <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/80 px-6 text-center">
           <div className="text-xs uppercase tracking-[0.4em] text-white/50">Oxirgi qo'ng'iroq · 1</div>
           <h1 className="mt-3 text-4xl font-semibold tracking-tight md:text-5xl">Kechki navbatchi</h1>
           <p className="mt-5 max-w-md text-base leading-relaxed text-white/70">
-            Darslar tugadi, bugun navbatchi sensan. Ikkinchi qavat koridori tugamayapti.
+            24-may, kech. Ertaga oxirgi qo'ng'iroq. Zalni bezab bo'lgach, maktabda faqat siz va qorovul qoldingiz.
           </p>
           <div className="mt-8">
             {phase === 'loading' ? (
@@ -142,7 +172,31 @@ function NavbatchiScreen({ onExit }: { onExit: () => void }) {
         </div>
       )}
 
-      {phase === 'finished' && stats && (
+      {phase === 'finished' && epi >= 1 && epi < 4 && (
+        <div
+          className="absolute inset-0 overflow-hidden"
+          style={{ background: 'linear-gradient(180deg,#f7efe0 0%,#efe2cb 55%,#e2d0b2 100%)' }}
+        >
+          {/* morning sun through the curtains */}
+          <div
+            className="absolute -top-20 right-[-10%] h-[140%] w-[70%] rotate-[18deg] opacity-60"
+            style={{ background: 'repeating-linear-gradient(90deg, rgba(255,236,190,0.55) 0 60px, rgba(255,236,190,0) 60px 140px)', filter: 'blur(18px)' }}
+          />
+          <div
+            className={`absolute inset-x-0 top-[14%] flex flex-col items-center text-neutral-800 transition-all duration-700 ${
+              epi === 1 ? 'opacity-100' : 'opacity-0 -translate-y-6'
+            }`}
+          >
+            <AlarmClock className={`h-12 w-12 ${epi === 1 ? 'animate-bounce' : ''}`} />
+            <div className="mt-4 text-6xl font-semibold tracking-tight md:text-7xl">07:30</div>
+            <div className="mt-2 text-sm uppercase tracking-[0.4em] text-neutral-500">25-may</div>
+          </div>
+          <PhoneOverlay state={epi >= 2 ? phone ?? lastPhone : null} portrait={portrait} centered date="25-may" />
+          <Subtitle line={line} light />
+        </div>
+      )}
+
+      {phase === 'finished' && stats && epi >= 4 && (
         <div className="absolute inset-0 flex flex-col items-center justify-center px-6 text-center text-neutral-900">
           <div className="text-xs uppercase tracking-[0.4em] text-neutral-500">25-may · 07:30</div>
           <h2 className="mt-3 text-4xl font-semibold tracking-tight">Qo'ng'iroq chalindi</h2>
@@ -161,6 +215,8 @@ function NavbatchiScreen({ onExit }: { onExit: () => void }) {
             <button
               onClick={() => {
                 setStats(null);
+                setEpi(0);
+                setLastPhone(null);
                 game.current?.restart();
               }}
               className="flex h-14 w-14 items-center justify-center rounded-full bg-neutral-900 text-white"

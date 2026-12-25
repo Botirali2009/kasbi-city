@@ -1,6 +1,27 @@
-/** Small Web Audio synth for the night corridor. No files, no network. */
+/** Recorded CC0 sounds (public/audio/story, see CREDITS.md). Synth versions stay as a fallback until they load. */
+const SAMPLES = [
+  'step0', 'step1', 'step2', 'step3', 'step4', 'creak', 'door_open', 'door_close', 'bell', 'phone_ring', 'phone_vibrate',
+  'phone_sms', 'intercom_static', 'intercom_click', 'static_long', 'switch_off', 'breaker', 'alarm', 'gurgle', 'hum', 'vent',
+  'room_morning', 'eerie',
+] as const;
+export type SampleName = (typeof SAMPLES)[number];
+
+interface PlayOpts {
+  vol?: number;
+  rate?: number;
+  pan?: number;
+  delay?: number;
+  lowpass?: number;
+  duration?: number;
+  loop?: boolean;
+}
+
+/** Web Audio for the night corridor: recorded samples with small synth fallbacks. */
 export class NavbatchiAudio {
   private ctx: AudioContext | null = null;
+  private buffers = new Map<string, AudioBuffer>();
+  private loopNodes = new Map<string, { src: AudioBufferSourceNode; gain: GainNode }>();
+  private humLevel = 1;
   private master: GainNode | null = null;
   private noise: AudioBuffer | null = null;
   private humGain: GainNode | null = null;
@@ -19,6 +40,7 @@ export class NavbatchiAudio {
       const d = this.noise.getChannelData(0);
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
       this.startHum();
+      void this.loadSamples();
     }
     if (this.ctx.state === 'suspended') void this.ctx.resume();
   }
@@ -63,9 +85,184 @@ export class NavbatchiAudio {
     lp.connect(this.humGain).connect(this.master!);
   }
 
+  private async loadSamples(): Promise<void> {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const base = (import.meta.env.BASE_URL || '/') + 'audio/story/';
+    await Promise.all(
+      SAMPLES.map(async (n) => {
+        try {
+          const r = await fetch(base + n + '.mp3');
+          if (!r.ok) return;
+          const buf = await ctx.decodeAudioData(await r.arrayBuffer());
+          this.buffers.set(n, buf);
+        } catch {
+          /* keep the synth fallback */
+        }
+      }),
+    );
+    if (!this.ctx) return;
+    // recorded room: electrical hum of the tubes and the building's air vent replace most of the synth drone
+    this.startLoop('hum', 0.5);
+    this.startLoop('vent', 0.3);
+    this.setHum(this.humLevel);
+  }
+
+  has(n: SampleName): boolean {
+    return this.buffers.has(n);
+  }
+
+  /** Play a recorded sample. Returns false when it is not loaded (caller may use a synth fallback). */
+  play(n: SampleName, o: PlayOpts = {}): AudioBufferSourceNode | null {
+    const ctx = this.ctx;
+    const buf = this.buffers.get(n);
+    if (!ctx || !buf || !this.master) return null;
+    const t = ctx.currentTime + (o.delay ?? 0);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = o.rate ?? 1;
+    src.loop = !!o.loop;
+    let node: AudioNode = src;
+    if (o.lowpass) {
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = o.lowpass;
+      node.connect(lp);
+      node = lp;
+    }
+    const g = ctx.createGain();
+    g.gain.value = o.vol ?? 1;
+    node.connect(g);
+    let out: AudioNode = g;
+    if (o.pan) {
+      const p = ctx.createStereoPanner();
+      p.pan.value = o.pan;
+      g.connect(p);
+      out = p;
+    }
+    out.connect(this.master);
+    if (o.duration !== undefined) {
+      g.gain.setValueAtTime(o.vol ?? 1, t + o.duration);
+      g.gain.linearRampToValueAtTime(0, t + o.duration + 0.25);
+      src.start(t);
+      src.stop(t + o.duration + 0.3);
+    } else src.start(t);
+    return src;
+  }
+
+  startLoop(n: SampleName, vol: number): void {
+    if (this.loopNodes.has(n) || !this.ctx || !this.master) return;
+    const buf = this.buffers.get(n);
+    if (!buf) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.loop = true;
+    const g = this.ctx.createGain();
+    g.gain.value = 0;
+    g.gain.setTargetAtTime(vol, this.ctx.currentTime, 0.4);
+    src.connect(g).connect(this.master);
+    src.start(this.ctx.currentTime, Math.random() * buf.duration);
+    this.loopNodes.set(n, { src, gain: g });
+  }
+
+  setLoop(n: SampleName, vol: number, tc = 0.3): void {
+    const l = this.loopNodes.get(n);
+    if (!l || !this.ctx) {
+      if (vol > 0) this.startLoop(n, vol);
+      return;
+    }
+    l.gain.gain.setTargetAtTime(vol, this.ctx.currentTime, tc);
+  }
+
+  stopLoop(n: SampleName, fade = 0.3): void {
+    const l = this.loopNodes.get(n);
+    if (!l || !this.ctx) return;
+    l.gain.gain.setTargetAtTime(0, this.ctx.currentTime, fade / 3);
+    l.src.stop(this.ctx.currentTime + fade + 0.1);
+    this.loopNodes.delete(n);
+  }
+
   /** 0 = lights on, buzz level multiplier. */
   setHum(level: number): void {
-    if (this.humGain && this.ctx) this.humGain.gain.setTargetAtTime(0.018 * level, this.ctx.currentTime, 0.08);
+    this.humLevel = level;
+    const rec = this.buffers.has('hum');
+    if (this.humGain && this.ctx) this.humGain.gain.setTargetAtTime(0.018 * level * (rec ? 0.25 : 1), this.ctx.currentTime, 0.08);
+    const h = this.loopNodes.get('hum');
+    if (h && this.ctx) h.gain.gain.setTargetAtTime(0.5 * level, this.ctx.currentTime, 0.08);
+    const v = this.loopNodes.get('vent');
+    if (v && this.ctx) v.gain.gain.setTargetAtTime(level > 0 ? 0.3 : 0, this.ctx.currentTime, 0.3);
+  }
+
+  // ---- story sounds
+  phoneVibrate(): void {
+    this.play('phone_vibrate', { vol: 0.9 });
+  }
+
+  private ring: AudioBufferSourceNode | null = null;
+  phoneRing(on: boolean): void {
+    if (on && !this.ring) this.ring = this.play('phone_ring', { vol: 0.55, loop: true });
+    if (!on && this.ring) {
+      try {
+        this.ring.stop();
+      } catch {
+        /* already stopped */
+      }
+      this.ring = null;
+    }
+  }
+
+  sms(): void {
+    this.play('phone_sms', { vol: 0.7 });
+    this.play('phone_vibrate', { vol: 0.8, delay: 0.05 });
+  }
+
+  /** Intercom speaker in the ceiling: click, then a bed of static while someone talks. */
+  intercom(on: boolean): void {
+    if (on) {
+      this.play('intercom_click', { vol: 0.6, lowpass: 3500 });
+      this.setLoop('intercom_static', 0.22, 0.05);
+    } else {
+      this.stopLoop('intercom_static', 0.15);
+      this.play('intercom_click', { vol: 0.45, lowpass: 3000, rate: 0.9 });
+    }
+  }
+
+  staticBurst(vol = 0.5): void {
+    this.play('static_long', { vol, duration: 1.2 });
+  }
+
+  phoneStatic(): void {
+    this.play('static_long', { vol: 0.35, duration: 2.2, lowpass: 2600 });
+  }
+
+  switchOff(): void {
+    this.play('switch_off', { vol: 0.8, rate: 0.9 + Math.random() * 0.2 });
+  }
+
+  alarm(): AudioBufferSourceNode | null {
+    return this.play('alarm', { vol: 0.6, loop: true });
+  }
+
+  morning(on: boolean): void {
+    if (on) {
+      this.stopLoop('hum');
+      this.stopLoop('vent');
+      this.setLoop('room_morning', 0.6);
+      if (this.humGain && this.ctx) this.humGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.2);
+    } else {
+      this.stopLoop('room_morning');
+      this.startLoop('hum', 0.5);
+      this.startLoop('vent', 0.3);
+      this.setHum(1);
+    }
+  }
+
+  eerie(level: number): void {
+    this.setLoop('eerie', level * 0.5, 1.5);
+  }
+
+  door(open: boolean): void {
+    this.play(open ? 'door_open' : 'door_close', { vol: 0.7, lowpass: 5000 });
   }
 
   private burst(dur: number, freq: number, q: number, vol: number, pan = 0, delay = 0): void {
@@ -88,8 +285,17 @@ export class NavbatchiAudio {
     src.start(t, Math.random() * 0.8, dur + 0.05);
   }
 
-  step(running: boolean): void {
-    const v = running ? 0.5 : 0.36;
+  step(running: boolean, vol = 1): void {
+    const n = `step${Math.floor(Math.random() * 5)}` as SampleName;
+    if (this.buffers.has(n)) {
+      const v = (running ? 0.95 : 0.7) * vol;
+      const r = 0.92 + Math.random() * 0.16;
+      this.play(n, { vol: v, rate: r });
+      // corridor slap-back
+      this.play(n, { vol: v * 0.18, rate: r * 0.97, delay: 0.09, lowpass: 2400 });
+      return;
+    }
+    const v = (running ? 0.5 : 0.36) * vol;
     this.burst(0.09, 1500 + Math.random() * 500, 1.2, v);
     this.burst(0.16, 220 + Math.random() * 60, 1.4, v * 0.6);
     // corridor slap-back
@@ -98,11 +304,20 @@ export class NavbatchiAudio {
 
   /** Someone walking behind you: quieter, darker, from the back. */
   echoStep(pan: number): void {
+    const n = `step${Math.floor(Math.random() * 5)}` as SampleName;
+    if (this.buffers.has(n)) {
+      this.play(n, { vol: 0.32, pan, rate: 0.85 + Math.random() * 0.08, lowpass: 1500 });
+      return;
+    }
     this.burst(0.11, 900 + Math.random() * 200, 1.6, 0.22, pan);
     this.burst(0.2, 180, 1.4, 0.16, pan);
   }
 
   gurgle(): void {
+    if (this.buffers.has('gurgle')) {
+      for (let i = 0; i < 3; i++) this.play('gurgle', { vol: 0.5, rate: 0.55 + Math.random() * 0.3, delay: i * 0.16 + Math.random() * 0.05, lowpass: 1800 });
+      return;
+    }
     const ctx = this.ctx;
     if (!ctx || !this.master) return;
     const t = ctx.currentTime;
@@ -123,6 +338,7 @@ export class NavbatchiAudio {
   }
 
   creak(): void {
+    if (this.play('creak', { vol: 0.75, rate: 0.8, lowpass: 4000 })) return;
     const ctx = this.ctx;
     if (!ctx || !this.master) return;
     const t = ctx.currentTime;
@@ -146,6 +362,7 @@ export class NavbatchiAudio {
 
   /** Electric school bell. */
   bell(seconds = 2.6, vol = 0.12): void {
+    if (this.play('bell', { vol: Math.min(1, vol / 0.14), duration: Math.min(seconds, 3.4), lowpass: vol < 0.1 ? 2500 : undefined })) return;
     const ctx = this.ctx;
     if (!ctx || !this.master) return;
     const t = ctx.currentTime;
@@ -174,6 +391,7 @@ export class NavbatchiAudio {
 
   /** Low thump used for the finale and for lights going out. */
   thump(vol = 0.4): void {
+    if (this.play('breaker', { vol: Math.min(1, vol * 3), rate: 0.85 })) return;
     const ctx = this.ctx;
     if (!ctx || !this.master) return;
     const t = ctx.currentTime;
@@ -190,6 +408,7 @@ export class NavbatchiAudio {
   }
 
   dispose(): void {
+    this.loopNodes.clear();
     void this.ctx?.close();
     this.ctx = null;
   }

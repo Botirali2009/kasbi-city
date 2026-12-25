@@ -16,6 +16,8 @@ import {
   type LoopState,
 } from './anomalies';
 import { NavbatchiAudio } from './audio';
+import { createGuard, type Person } from './people';
+import { BY_COUNT, CALL, INTRO, lineDur, ON_MISTAKE, UNKNOWN_SMS, MORNING_SMS, MORNING_THOUGHT, type Line, type PhoneState } from './story';
 
 /*
  * Loop topology ("Exit 8" style), all in module-local coordinates of the live module M0:
@@ -44,6 +46,17 @@ export interface GameCallbacks {
   onFade: (opacity: number, color: 'black' | 'white') => void;
   /** Touch joystick for the on-screen visual (null when not touching). */
   onJoystick?: (j: { ox: number; oy: number; dx: number; dy: number } | null) => void;
+  /** Subtitle line (null hides it). */
+  onLine?: (l: Line | null) => void;
+  /** On-screen phone: ringing, call or a text message. */
+  onPhone?: (p: PhoneState) => void;
+  /** Morning epilogue steps after the finale: 1 time card, 2 text message, 3 thought, 4 results. */
+  onEpilogue?: (step: number) => void;
+}
+
+interface Timed {
+  at: number;
+  fn: () => void;
 }
 
 export const IS_TOUCH = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
@@ -107,6 +120,27 @@ export class NavbatchiGame {
   private creakDone = false;
   private finaleT = 0;
 
+  // story
+  private guard: Person | null = null;
+  private guardTorch: THREE.SpotLight | null = null;
+  private guardState: 'hidden' | 'talk' | 'walk' | 'fade' = 'hidden';
+  private guardPath: THREE.Vector2[] = [];
+  private guardFade = 1;
+  private inputLocked = false;
+  private introDone = false;
+  private lines: Line[] = [];
+  private lineT = 0;
+  private lineOnDone: (() => void) | null = null;
+  private curLine: Line | null = null;
+  private timers: Timed[] = [];
+  private playedCounts = new Set<number>();
+  private mistakeLine = 0;
+  private callStart = 0;
+  private callActive = false;
+  private epiT = -1;
+  private epiStep = 0;
+  private alarm: AudioBufferSourceNode | null = null;
+
   private walkRects: Rect[] = [
     { minX: -W, maxX: LC + W, minZ: -W / 2, maxZ: W / 2 },
     { minX: -W, maxX: 0, minZ: -HP / 2 - 2, maxZ: W / 2 },
@@ -168,6 +202,16 @@ export class NavbatchiGame {
     addLight(-W / 2, -HP / 2, 2); // start passage
     addLight(LC + W / 2, HP / 2, 2); // end passage
 
+    void createGuard()
+      .then(({ person, torch }) => {
+        if (this.disposed) return;
+        this.guard = person;
+        this.guardTorch = torch;
+        person.root.visible = false;
+        this.scene.add(person.root);
+      })
+      .catch(() => undefined);
+
     this.updateSigns();
     this.resize();
     this.bind();
@@ -186,6 +230,17 @@ export class NavbatchiGame {
     if (this.startTime === 0) this.startTime = performance.now();
     this.requestLock();
     this.setPhase('playing');
+    if (!this.introDone) this.beginIntro();
+  }
+
+  /** Skip the subtitle on screen (tap, Space or Enter). */
+  skipLine(): void {
+    if (this.curLine) this.lineT = lineDur(this.curLine);
+  }
+
+  /** Answer the ringing phone early (tap on the green button or E). */
+  answerPhone(): void {
+    if (this.phoneRinging) this.answer();
   }
 
   resume(): void {
@@ -199,6 +254,7 @@ export class NavbatchiGame {
   }
 
   restart(): void {
+    this.resetStory();
     this.count = 0;
     this.loops = 0;
     this.mistakes = 0;
@@ -212,8 +268,10 @@ export class NavbatchiGame {
     this.visitedCorridor = false;
     this.setAnomaly(null);
     this.cb.onFade(0, 'black');
+    this.audio.morning(false);
     this.audio.setHum(1);
     this.resume();
+    this.beginIntro();
   }
 
   setMuted(m: boolean): void {
@@ -310,6 +368,8 @@ export class NavbatchiGame {
   private onKeyDown = (e: KeyboardEvent) => {
     this.keys.add(e.code);
     if (e.code === 'Escape' && this.phase === 'playing') this.setPhase('paused');
+    if ((e.code === 'Space' || e.code === 'Enter') && this.phase === 'playing') this.skipLine();
+    if (e.code === 'KeyE' && this.phase === 'playing') this.answerPhone();
   };
   private onKeyUp = (e: KeyboardEvent) => this.keys.delete(e.code);
   private onMouseMove = (e: MouseEvent) => {
@@ -410,6 +470,9 @@ export class NavbatchiGame {
 
     if (this.phase === 'playing') this.updatePlayer(dt);
     if (this.phase === 'finale') this.updateFinale(dt);
+    if (this.phase === 'playing' || this.phase === 'finale') this.updateStory(dt);
+    if (this.phase === 'finished') this.updateEpilogue(dt);
+    if (this.guard?.root.visible) this.updateGuard(dt);
     this.updateWorld(dt);
     this.applyCamera();
 
@@ -453,7 +516,12 @@ export class NavbatchiGame {
       side += THREE.MathUtils.clamp(dx, -1, 1);
       fwd -= THREE.MathUtils.clamp(dy, -1, 1);
     }
+    if (this.inputLocked) {
+      fwd = 0;
+      side = 0;
+    }
     const touchFull =
+      !this.inputLocked &&
       this.touchMove.id >= 0 &&
       Math.hypot(this.touchMove.x - this.touchMove.sx, this.touchMove.y - this.touchMove.sy) > JOY_R * 0.95;
     const running = k.has('ShiftLeft') || k.has('ShiftRight') || touchFull;
@@ -536,6 +604,7 @@ export class NavbatchiGame {
       this.count = 0;
       this.mistakes++;
     }
+    this.storyOnLoop(correct);
     if (this.count >= TARGET) {
       this.setAnomaly(null);
       this.updateSigns();
@@ -596,18 +665,255 @@ export class NavbatchiGame {
     this.m0.lightPanels.forEach((p, i) => {
       if (i < off) p.emissiveIntensity = 0.02;
     });
-    if (off > 0 && Math.abs(t - off * 0.45) < dt) this.audio.thump(0.25);
+    if (off > 0 && off <= this.lights.length && Math.abs(t - off * 0.45) < dt) this.audio.switchOff();
+    if (Math.abs(t - 3.0) < dt) this.audio.thump(0.3);
     if (t > 3.2) this.cb.onFade(Math.min(1, (t - 3.2) / 1.6), 'white');
     if (t > 5.2 && this.phase === 'finale') {
       this.audio.setHum(0);
       if (document.pointerLockElement) document.exitPointerLock?.();
       this.setPhase('finished');
+      this.epiT = 0;
+      this.epiStep = 0;
       this.cb.onFinish({
         seconds: Math.round((performance.now() - this.startTime) / 1000),
         loops: this.loops,
         mistakes: this.mistakes,
       });
     }
+  }
+
+  // ---------------------------------------------------------------- story
+  private get phoneRinging(): boolean {
+    return this.ringT >= 0;
+  }
+  private ringT = -1;
+
+  private after(sec: number, fn: () => void) {
+    this.timers.push({ at: this.time + sec, fn });
+  }
+
+  private say(lines: Line[], onDone?: () => void) {
+    this.lines = lines.slice();
+    this.lineOnDone = onDone ?? null;
+    this.nextLine();
+  }
+
+  private nextLine() {
+    if (this.curLine?.via === 'intercom' && this.lines[0]?.via !== 'intercom') this.audio.intercom(false);
+    const l = this.lines.shift() ?? null;
+    const prev = this.curLine;
+    this.curLine = l;
+    this.lineT = 0;
+    if (this.guard) this.guard.talking = l?.who === 'guard' && l.via === 'voice';
+    if (l?.via === 'intercom' && prev?.via !== 'intercom') this.audio.intercom(true);
+    if (l?.via === 'phone' && l.text.startsWith('...')) this.audio.phoneStatic();
+    this.cb.onLine?.(l);
+    if (!l) {
+      const d = this.lineOnDone;
+      this.lineOnDone = null;
+      d?.();
+    }
+  }
+
+  private clock(offset = 0): string {
+    const t = Math.floor(this.gameClock + offset);
+    const h = Math.floor(t / 3600) % 24;
+    const m = Math.floor(t / 60) % 60;
+    return `${h}:${String(m).padStart(2, '0')}`;
+  }
+
+  private beginIntro() {
+    this.introDone = true;
+    this.gameClock = 22 * 3600 + 4 * 60;
+    const g = this.guard;
+    this.inputLocked = true;
+    if (g) {
+      g.root.visible = true;
+      g.root.position.set(-W / 2 + 0.2, 0, -HP / 2 + 2.9);
+      g.root.rotation.y = Math.PI;
+      g.setOpacity(1);
+      this.guardFade = 1;
+      if (this.guardTorch) this.guardTorch.intensity = 6;
+      g.play('Idle', 0.01);
+      this.guardState = 'talk';
+    }
+    this.after(1.0, () =>
+      this.say(INTRO, () => {
+        this.inputLocked = false;
+        this.guardLeaves();
+        this.after(4.5, () => this.ring());
+      }),
+    );
+  }
+
+  private guardLeaves() {
+    const g = this.guard;
+    if (!g) return;
+    g.lookAt(null);
+    g.play('Walk', 0.4);
+    this.guardState = 'walk';
+    // up the passage, then right along the corridor, where he fades into the far lights
+    this.guardPath = [new THREE.Vector2(-W / 2 + 0.2, -0.2), new THREE.Vector2(2.2, -0.35), new THREE.Vector2(9, -0.35)];
+  }
+
+  private updateGuard(dt: number) {
+    const g = this.guard!;
+    const cam = this.camera.position;
+    if (this.guardState === 'talk') {
+      g.lookAt(new THREE.Vector3(cam.x, cam.y, cam.z));
+      // keep facing the player with the body too, slowly
+      const want = Math.atan2(cam.x - g.root.position.x, cam.z - g.root.position.z);
+      let d = want - g.root.rotation.y;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      g.root.rotation.y += d * (1 - Math.exp(-2 * dt));
+    }
+    if (this.guardState === 'walk' || this.guardState === 'fade') {
+      const tgt = this.guardPath[0];
+      if (tgt) {
+        const p = g.root.position;
+        const dx = tgt.x - p.x;
+        const dz = tgt.y - p.z;
+        const dist = Math.hypot(dx, dz);
+        const sp = 1.25;
+        if (dist < 0.15) this.guardPath.shift();
+        else {
+          p.x += (dx / dist) * sp * dt;
+          p.z += (dz / dist) * sp * dt;
+          const want = Math.atan2(dx, dz);
+          let d = want - g.root.rotation.y;
+          d = Math.atan2(Math.sin(d), Math.cos(d));
+          g.root.rotation.y += d * (1 - Math.exp(-6 * dt));
+        }
+        if (p.x > 4.5 && this.guardState === 'walk') this.guardState = 'fade';
+      }
+      if (this.guardState === 'fade') {
+        this.guardFade = Math.max(0, this.guardFade - dt / 1.8);
+        g.setOpacity(this.guardFade);
+        if (this.guardTorch) this.guardTorch.intensity = 6 * this.guardFade;
+        if (this.guardFade <= 0) {
+          g.root.visible = false;
+          this.guardState = 'hidden';
+        }
+      }
+    }
+    g.update(dt);
+  }
+
+  private ring() {
+    this.ringT = 0;
+    this.audio.phoneRing(true);
+    this.audio.phoneVibrate();
+    this.cb.onPhone?.({ mode: 'ringing', who: 'friend', time: this.clock() });
+  }
+
+  private answer() {
+    this.ringT = -1;
+    this.audio.phoneRing(false);
+    this.callActive = true;
+    this.callStart = this.time;
+    this.cb.onPhone?.({ mode: 'call', who: 'friend', seconds: 0, time: this.clock() });
+    this.say(CALL, () => {
+      this.callActive = false;
+      this.cb.onPhone?.({ mode: 'ended', who: 'friend', seconds: Math.round(this.time - this.callStart), time: this.clock() });
+      this.after(1.6, () => this.cb.onPhone?.(null));
+    });
+  }
+
+  private storyOnLoop(correct: boolean) {
+    this.audio.eerie(this.count >= 5 ? 0.7 : this.count >= 3 ? 0.35 : 0);
+    if (this.curLine || this.callActive || this.phoneRinging) return;
+    if (correct) {
+      const ev = BY_COUNT[this.count];
+      if (!ev || this.playedCounts.has(this.count)) return;
+      this.playedCounts.add(this.count);
+      if (ev === 'sms') {
+        this.after(1.5, () => {
+          this.audio.sms();
+          this.cb.onPhone?.({ mode: 'sms', who: 'unknown', text: UNKNOWN_SMS, time: this.clock() });
+          this.after(5.5, () => this.cb.onPhone?.(null));
+        });
+      } else this.after(1.4, () => this.say(ev));
+    } else if (this.mistakes > 0) {
+      const l = ON_MISTAKE[this.mistakeLine++ % ON_MISTAKE.length];
+      this.after(1.0, () => this.say([l]));
+    }
+  }
+
+  private updateStory(dt: number) {
+    // timers
+    if (this.timers.length) {
+      const due = this.timers.filter((t) => t.at <= this.time);
+      this.timers = this.timers.filter((t) => t.at > this.time);
+      due.forEach((t) => t.fn());
+    }
+    if (this.curLine) {
+      this.lineT += dt;
+      if (this.lineT >= lineDur(this.curLine)) this.nextLine();
+    }
+    if (this.ringT >= 0) {
+      this.ringT += dt;
+      if (this.ringT > 4.2) this.answer();
+    }
+    if (this.callActive) {
+      const sec = Math.floor(this.time - this.callStart);
+      if (Math.floor(this.time - this.callStart - dt) !== sec)
+        this.cb.onPhone?.({ mode: 'call', who: 'friend', seconds: sec, time: this.clock(), glitch: this.curLine?.text.startsWith('...') });
+    }
+  }
+
+  private updateEpilogue(dt: number) {
+    if (this.epiT < 0) return;
+    this.epiT += dt;
+    const t = this.epiT;
+    const step = t > 13 ? 4 : t > 9 ? 3 : t > 4.5 ? 2 : t > 0.6 ? 1 : 0;
+    if (step === this.epiStep) return;
+    this.epiStep = step;
+    if (step === 1) {
+      this.audio.morning(true);
+      this.alarm = this.audio.alarm();
+    }
+    if (step === 2) {
+      try {
+        this.alarm?.stop();
+      } catch {
+        /* ignore */
+      }
+      this.alarm = null;
+      this.audio.sms();
+      this.cb.onPhone?.({ mode: 'sms', who: 'friend', text: MORNING_SMS, time: '07:30' });
+    }
+    if (step === 3) this.cb.onLine?.(MORNING_THOUGHT);
+    if (step === 4) {
+      this.cb.onLine?.(null);
+      this.cb.onPhone?.(null);
+      this.epiT = -1;
+    }
+    this.cb.onEpilogue?.(step);
+  }
+
+  private resetStory() {
+    this.timers = [];
+    this.lines = [];
+    this.curLine = null;
+    this.lineOnDone = null;
+    this.playedCounts.clear();
+    this.mistakeLine = 0;
+    this.ringT = -1;
+    this.callActive = false;
+    this.audio.phoneRing(false);
+    this.audio.intercom(false);
+    this.audio.eerie(0);
+    try {
+      this.alarm?.stop();
+    } catch {
+      /* ignore */
+    }
+    this.alarm = null;
+    this.epiT = -1;
+    this.epiStep = 0;
+    this.cb.onLine?.(null);
+    this.cb.onPhone?.(null);
+    this.cb.onEpilogue?.(0);
   }
 
   private updateWorld(dt: number) {

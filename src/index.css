@@ -19,3 +19,17 @@
   font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   font-variant-numeric: tabular-nums;
 }
+
+/* story mode: phone and subtitles */
+@keyframes kn-wave {
+  from { height: 6px; }
+  to { height: 30px; }
+}
+@keyframes kn-drop {
+  from { opacity: 0; transform: translateY(-14px) scale(0.97); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes kn-fade {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
