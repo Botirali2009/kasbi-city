@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { BatteryMedium, ChevronLeft, Delete, Lock, MessageCircle, Mic, Phone, PhoneOff, Send, Signal, User, Volume2, Wifi, X } from 'lucide-react';
 import { NAMES, type PhoneState, type Speaker } from './navbatchi/story';
 
@@ -54,7 +55,14 @@ export default function PhoneOverlay({
   screenRect?: { x: number; y: number; w: number; h: number } | null;
 }) {
   const show = state !== null;
-  const s = state;
+  // when the phone in the hand goes down, the screen fades out where it was, not in the middle of the view
+  const lastRect = useRef(screenRect ?? null);
+  const lastState = useRef(state);
+  if (screenRect) lastRect.current = screenRect;
+  if (state) lastState.current = state;
+  if (!screenRect && !show && lastRect.current) screenRect = lastRect.current;
+  if (show && !screenRect) lastRect.current = null;
+  const s = state ?? (screenRect ? lastState.current : null);
   const inHand = !!screenRect;
   return (
     <div

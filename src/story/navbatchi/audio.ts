@@ -177,7 +177,22 @@ export class NavbatchiAudio {
     g.connect(this.master);
     src.start();
     this.voiceSrc = src;
+    this.voiceEnd = ctx.currentTime + buf.duration;
     return true;
+  }
+  private voiceEnd = 0;
+
+  /** True while a recorded line is still being spoken (stays still while the game is paused). */
+  get voicePlaying(): boolean {
+    return !!this.voiceSrc && !!this.ctx && this.ctx.currentTime < this.voiceEnd;
+  }
+
+  /** Hold every sound while the game is paused, and carry on from the same place. */
+  pause(on: boolean): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    if (on && ctx.state === 'running') void ctx.suspend();
+    if (!on && ctx.state === 'suspended') void ctx.resume();
   }
 
   stopVoice(): void {
@@ -187,6 +202,7 @@ export class NavbatchiAudio {
       /* already ended */
     }
     this.voiceSrc = null;
+    this.voiceEnd = 0;
   }
 
   has(n: SampleName): boolean {

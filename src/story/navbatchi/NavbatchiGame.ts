@@ -306,6 +306,8 @@ export class NavbatchiGame {
   private hTeacherSaid = false;
   private hTeacherT = -1;
   private hMomT = -1;
+  private hMomSaid = false;
+  private hMomBye = -1;
   private finalGlow!: THREE.Group;
   private finalLight!: THREE.PointLight;
   private finalInside!: THREE.Mesh;
@@ -624,6 +626,8 @@ export class NavbatchiGame {
       this.cb.onJoystick?.(null);
     }
     this.phase = p;
+    // the pause menu stops the whole world: clocks, people, scripted scenes and every sound
+    this.audio.pause(p === 'paused');
     this.cb.onPhase(p);
   }
 
@@ -691,9 +695,28 @@ export class NavbatchiGame {
     this.pitch = THREE.MathUtils.clamp(this.pitch - e.movementY * 0.0022, -1.3, 1.3);
   };
   private onLockChange = () => {
-    if (document.pointerLockElement !== this.renderer.domElement && this.phase === 'playing') {
-      this.setPhase('paused');
-    }
+    const locked = document.pointerLockElement === this.renderer.domElement;
+    if (locked) this.cursorFree = false;
+    else if (this.phase === 'playing' && !this.cursorFree) this.setPhase('paused');
+  };
+  /** On a computer the mouse is captured for looking around: let it go while there is something to click
+   *  (answers in a talk, the reply under a text), without pausing the game. */
+  private cursorFree = false;
+  private freeCursor() {
+    if (document.pointerLockElement !== this.renderer.domElement) return;
+    this.cursorFree = true;
+    document.exitPointerLock?.();
+  }
+  /** Take the mouse back once the answer is picked (a click or a key press lets the browser do it). */
+  private takeCursor() {
+    if (!this.cursorFree) return;
+    this.requestLock();
+  }
+  /** A click on the scene while the mouse is free takes it back for looking around. */
+  private onCanvasDown = () => {
+    if (this.phase !== 'playing' || document.pointerLockElement === this.renderer.domElement) return;
+    if (this.hChoiceFn || this.hSmsWait) return;
+    this.requestLock();
   };
   private onTouchStart = (e: TouchEvent) => {
     if (this.phase !== 'playing') return;
@@ -746,6 +769,7 @@ export class NavbatchiGame {
     window.addEventListener('resize', this.onResize);
     window.addEventListener('blur', this.onBlur);
     document.addEventListener('pointerlockchange', this.onLockChange);
+    this.renderer.domElement.addEventListener('mousedown', this.onCanvasDown);
     const el = this.renderer.domElement;
     el.addEventListener('touchstart', this.onTouchStart, { passive: true });
     el.addEventListener('touchmove', this.onTouchMove, { passive: true });
@@ -760,6 +784,7 @@ export class NavbatchiGame {
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('blur', this.onBlur);
     document.removeEventListener('pointerlockchange', this.onLockChange);
+    this.renderer.domElement.removeEventListener('mousedown', this.onCanvasDown);
     if (document.pointerLockElement === this.renderer.domElement) document.exitPointerLock?.();
   }
 
@@ -776,8 +801,9 @@ export class NavbatchiGame {
   private loop = (now: number) => {
     if (this.disposed) return;
     this.raf = requestAnimationFrame(this.loop);
-    const dt = Math.min(0.05, (now - this.last) / 1000) * this.timeScale;
+    const real = Math.min(0.05, (now - this.last) / 1000) * this.timeScale;
     this.last = now;
+    const dt = this.phase === 'paused' ? 0 : real;
     this.time += dt;
     this.gameClock += dt;
 
@@ -846,7 +872,8 @@ export class NavbatchiGame {
     const r = RADIUS;
     const hw = W / 2;
     const dx = DOOR_X[1];
-    const inDoor = x > dx - 0.5 + r && x < dx + 0.5 - r && z < hw + 0.4;
+    // the doorway is narrow: let the body squeeze through it (smaller radius between the jambs)
+    const inDoor = x > dx - 0.5 + 0.1 && x < dx + 0.5 - 0.1 && z < hw + 0.4;
     const inRoom = x > dx - 3.2 + 0.25 + r && x < dx + 3.2 - 0.25 - r && z > hw + 0.15 && z < hw + 6.6 - 0.2 - r;
     if (!inDoor && !inRoom) return false;
     for (const o of this.finalObstacles) if (x > o.minX - r && x < o.maxX + r && z > o.minZ - r && z < o.maxZ + r) return false;
@@ -894,6 +921,12 @@ export class NavbatchiGame {
     this.vx += (tx - this.vx) * a;
     this.vz += (tz - this.vz) * a;
 
+    // walking at the open door of 202: slide towards the middle of the doorway instead of stopping at the jamb
+    if (this.chapter === 2 && this.area === 'corridor' && this.hDoorOpen) {
+      const dxr = DOOR_X[1] - this.px;
+      const nearDoor = Math.abs(dxr) < 1.1 && this.pz > W / 2 - 0.9 && this.pz < W / 2 + 0.5;
+      if (nearDoor && this.vz > 0.05) this.vx += (dxr * 4 - this.vx) * Math.min(1, dt * 6) * Math.min(1, this.vz / 0.6);
+    }
     const nx = this.px + this.vx * dt;
     const nz = this.pz + this.vz * dt;
     if (this.inside(nx, nz)) {
@@ -1108,18 +1141,19 @@ export class NavbatchiGame {
     if (this.curLine?.via === 'intercom' && this.lines[0]?.via !== 'intercom') this.audio.intercom(false);
     this.audio.stopVoice();
     let l = this.lines.shift() ?? null;
+    this.curVoiced = false;
     // a recorded line stays on screen as long as it is spoken
     if (l && isVoiced(l)) {
       const id = voiceId(l);
       if (this.audio.speak(id, l.via === 'thought' ? 'voice' : l.via)) {
         const len = this.audio.voiceLength(id) ?? 0;
         l = { ...l, dur: Math.max(lineDur(l), len + 0.35) };
+        this.curVoiced = true;
       }
     }
     const prev = this.curLine;
     this.curLine = l;
     this.lineT = 0;
-    if (this.guard) this.guard.talking = l?.who === 'guard' && l.via === 'voice';
     if (l?.act === 'give' && this.guard) {
       this.giveItem = this.chapter === 2 ? 'dphone' : 'key';
       this.guard.play('Give', 0.3, true);
@@ -1137,6 +1171,14 @@ export class NavbatchiGame {
       d?.();
     }
   }
+
+  /** Is this person speaking right now? With a recording, only while it plays; without, while the line is shown. */
+  private speaking(who: string, via: Line['via'] = 'voice'): boolean {
+    const l = this.curLine;
+    if (!l || l.who !== who || l.via !== via) return false;
+    return this.curVoiced ? this.audio.voicePlaying : true;
+  }
+  private curVoiced = false;
 
   private clock(offset = 0): string {
     const t = Math.floor(this.gameClock + offset);
@@ -1708,6 +1750,7 @@ export class NavbatchiGame {
     this.hChoiceFn = fn;
     this.hChoiceN = opts.length;
     this.cb.onChoices?.(opts);
+    this.freeCursor();
   }
 
   /** Pick one of the choices on screen. */
@@ -1718,6 +1761,7 @@ export class NavbatchiGame {
     this.hChoiceN = 0;
     this.cb.onChoices?.(null);
     this.audio.play('intercom_click', { vol: 0.12, rate: 1.8 });
+    this.takeCursor();
     fn(i);
   }
 
@@ -1862,6 +1906,7 @@ export class NavbatchiGame {
     this.hBusy = true;
     this.inputLocked = true;
     this.setPrompt(null);
+    this.freeCursor();
     this.audio.play('intercom_click', { vol: 0.2, rate: 1.4 });
     if (this.hNotebook.includes('dphone')) {
       this.hDPhone = 'chat';
@@ -1883,6 +1928,7 @@ export class NavbatchiGame {
     this.cb.onPhone?.(null);
     this.hBusy = false;
     this.inputLocked = false;
+    this.takeCursor();
   }
 
   private hLockView() {
@@ -1942,13 +1988,20 @@ export class NavbatchiGame {
     const replies = this.hThreadReplies();
     this.cb.onPhone?.({ mode: 'thread', who: 'unknown', time: '07:01', msgs: this.hThread.slice(), replies });
     this.hSmsWait = replies.length > 0;
+    if (this.hSmsWait) {
+      this.freeCursor();
+      // nobody answers: after a while the phone goes back in the pocket and the morning carries on
+      this.hSmsIdle = 0;
+    }
   }
+  private hSmsIdle = 0;
 
   /** Answer the unknown number with one of the chips under her text. */
   smsReply(i: number): void {
     const replies = this.hThreadReplies();
     if (!this.hSmsWait || i < 0 || i >= replies.length) return;
     const pick = replies[i];
+    this.takeCursor();
     this.hThread.push({ me: true, text: pick });
     this.cb.onPhone?.({ mode: 'thread', who: 'unknown', time: '07:01', msgs: this.hThread.slice() });
     this.audio.play('intercom_click', { vol: 0.15, rate: 2 });
@@ -1979,6 +2032,7 @@ export class NavbatchiGame {
   dismissSms(): void {
     if (!this.hSmsWait || this.hThread.length > 1) return;
     this.hSmsWait = false;
+    this.takeCursor();
   }
 
   // ---- Tursunoy opa in the museum, until the rehearsal at 09:15
@@ -2047,7 +2101,7 @@ export class NavbatchiGame {
     const cam = this.camera.position;
     const close = Math.hypot(cam.x - t.root.position.x, cam.z - t.root.position.z) < 4.5;
     t.lookAt(close ? new THREE.Vector3(cam.x, cam.y, cam.z) : null);
-    t.talking = this.curLine?.who === 'tursunoy';
+    t.talking = this.speaking('tursunoy');
     t.play(t.talking ? 'Talk' : 'Idle', 0.4);
     t.update(dt);
   }
@@ -2238,7 +2292,7 @@ export class NavbatchiGame {
       if (t.root.visible) {
         const close = Math.hypot(cam.x - t.root.position.x, cam.z - t.root.position.z) < 5.5;
         t.lookAt(close ? new THREE.Vector3(cam.x, cam.y, cam.z) : null);
-        t.talking = this.curLine?.who === 'teacher' && this.curLine.via === 'voice';
+        t.talking = this.speaking('teacher');
         if (this.hTeacherT < 0) t.play(t.talking ? 'Talk' : 'Idle', 0.4);
         // after her lines she goes down to the hall: walks to the door and is gone
         if (this.hTeacherT >= 0) {
@@ -2267,12 +2321,19 @@ export class NavbatchiGame {
       m.root.visible = this.chapter === 2 && this.area === 'home' && this.hMomT >= 0;
       if (m.root.visible) {
         this.hMomT += dt;
-        m.talking = this.curLine?.who === 'mom';
+        m.talking = this.speaking('mom');
         m.play(m.talking ? 'Talk' : 'Idle', 0.4);
         m.lookAt(new THREE.Vector3(cam.x, cam.y, cam.z));
-        // she calls you, then goes back to the kitchen
-        if (this.hMomT > 3.6) m.setOpacity(Math.max(0, 1 - (this.hMomT - 3.6) / 0.8));
-        if (this.hMomT > 4.4) this.hMomT = -1;
+        // she steps into the doorway first, then speaks (voice, words and lips together), then goes back to the kitchen
+        if (this.hMomBye < 0) m.setOpacity(Math.min(1, this.hMomT / 0.35));
+        if (!this.hMomSaid && this.hMomT > 0.6) {
+          this.hMomSaid = true;
+          this.say([H_MOM, H_MOM_2], () => (this.hMomBye = this.hMomT + 0.5));
+        }
+        if (this.hMomBye >= 0 && this.hMomT > this.hMomBye) {
+          m.setOpacity(Math.max(0, 1 - (this.hMomT - this.hMomBye) / 0.8));
+          if (this.hMomT > this.hMomBye + 0.8) this.hMomT = -1;
+        }
       }
       m.update(dt);
     }
@@ -2293,10 +2354,10 @@ export class NavbatchiGame {
       const prev = this.hWakeT;
       // her morning text waits on the screen until you answer it or put it away
       if (!this.hSmsWait) this.hWakeT += dt;
+      else if (this.hThread.length === 1 && (this.hSmsIdle += dt) > 20) this.dismissSms();
       const t = this.hWakeT;
       this.updateWakeUp(t);
       if (at(t, prev, 0.5)) this.alarm = this.audio.alarm();
-      if (at(t, prev, 2.4)) this.say([H_MOM]);
       if (at(t, prev, 4.8)) {
         try {
           this.alarm?.stop();
@@ -2325,7 +2386,8 @@ export class NavbatchiGame {
         this.wakeFade = 'white';
         // mum looks in at the door on her way back to the kitchen
         this.hMomT = 0;
-        this.say([H_MOM_2]);
+        this.hMomSaid = false;
+        this.hMomBye = -1;
       }
     }
     // ---- out of the door: fade, then the school entrance at 07:50
@@ -2681,6 +2743,7 @@ export class NavbatchiGame {
     const g = this.guard!;
     const cam = this.camera.position;
     // he gestures while he speaks
+    g.talking = this.speaking('guard');
     if (this.time > this.guardGiveUntil) g.play(g.talking ? 'Talk' : 'Idle', 0.5);
     if (this.guardState === 'talk') {
       g.lookAt(new THREE.Vector3(cam.x, cam.y, cam.z));
