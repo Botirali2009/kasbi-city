@@ -79,9 +79,58 @@ interface CarVisual {
   headMats: THREE.MeshStandardMaterial[];
   tailMats: THREE.MeshStandardMaterial[];
   doorPanel: THREE.Mesh;
+  /** Wheel pivots baked into the car GLB (kc_wheel_* nodes): steer around Y, spin around the axle. */
+  glbWheels: GlbWheel[];
+  /** World metres per GLB unit, to turn road speed into wheel turns. */
+  glbScale: number;
   targetLength: number;
   targetWidth: number;
   colorHex: number;
+}
+
+interface GlbWheel {
+  steer: THREE.Object3D;
+  spin: THREE.Object3D;
+  front: boolean;
+  radius: number;
+  axis: THREE.Vector3;
+}
+
+/** Collect the wheel pivots that the asset pipeline split out of each car model. */
+/** Display name of each model in the game (own names, no real brands). */
+const CAR_DISPLAY_NAME: Record<CarModelId, string> = {
+  onix: 'Sardor sedan',
+  cobalt: 'Qorabek sedan',
+  spark: 'Oltin xetchbek',
+  damas: 'Uchqun miniven',
+  malibu13: 'Lochin sedan',
+  malibu19: 'Toshkent sedan',
+};
+
+function collectGlbWheels(model: THREE.Object3D): GlbWheel[] {
+  const out: GlbWheel[] = [];
+  model.traverse((obj) => {
+    const ud = obj.userData as { kcWheel?: boolean; front?: boolean; radius?: number; axis?: number[] };
+    if (!ud.kcWheel || !obj.children[0]) return;
+    out.push({
+      steer: obj,
+      spin: obj.children[0],
+      front: Boolean(ud.front),
+      radius: Math.max(0.0001, ud.radius ?? 1),
+      axis: new THREE.Vector3(...((ud.axis as [number, number, number]) ?? [1, 0, 0])).normalize(),
+    });
+  });
+  return out;
+}
+
+/** Roll the wheels by the distance travelled and turn the front pair with the steering input. */
+function animateGlbWheels(cv: CarVisual, speed: number, steer: number, dt: number): void {
+  if (cv.glbWheels.length === 0) return;
+  for (const w of cv.glbWheels) {
+    const r = w.radius * cv.glbScale;
+    w.spin.rotateOnAxis(w.axis, (speed * dt) / Math.max(0.05, r));
+    if (w.front) w.steer.rotation.y += (steer * 0.5 - w.steer.rotation.y) * Math.min(1, dt * 10);
+  }
 }
 
 interface TrafficCarState {
@@ -410,6 +459,8 @@ function createBrandFreeCar(
     fallbackGroup,
     glbSlot,
     glbMeshes: [],
+    glbWheels: [],
+    glbScale: 1,
     wheels,
     headMats: [headMat],
     tailMats: [tailMat],
@@ -658,6 +709,8 @@ export function buildTransportSystem(
 
           clone.scale.setScalar(scale);
           clone.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+          cv.glbWheels = collectGlbWheels(clone);
+          cv.glbScale = scale;
           cv.glbSlot.rotation.y = spec.forwardZRotY;
           cv.glbSlot.add(clone);
           cv.fallbackGroup.visible = false;
@@ -689,9 +742,9 @@ export function buildTransportSystem(
         z: playerCarZ,
         yaw: playerCarYaw,
         visual: playerCar,
-        name: 'Sardor sedan',
-        halfL: 2.22,
-        halfW: 0.92,
+        name: CAR_DISPLAY_NAME[playerModelId],
+        halfL: CAR_CATALOG[playerModelId].defaultLength * 0.5,
+        halfW: CAR_CATALOG[playerModelId].defaultWidth * 0.52,
       };
     }
     const tc = trafficCars[idx];
@@ -700,7 +753,7 @@ export function buildTransportSystem(
       z: tc.z,
       yaw: tc.yaw,
       visual: tc.visual,
-      name: `${tc.name} sedan`,
+      name: CAR_DISPLAY_NAME[trafficSpecs[idx].modelId],
       halfL: tc.visual.targetLength * 0.5,
       halfW: tc.visual.targetWidth * 0.52,
     };
@@ -800,8 +853,7 @@ export function buildTransportSystem(
   );
 
   // Register Sardor player car
-  registry.register(
-    {
+  const playerCarItem = {
       id: 'vehicle_car',
       kind: 'npcTask',
       position: playerCar.root.position,
@@ -809,13 +861,12 @@ export function buildTransportSystem(
       minDot: 0.15,
       icon: 'clipboard-check',
       action: 'Mashinaga o‘tirish',
-      label: 'Sardor sedan',
+      label: CAR_DISPLAY_NAME[playerModelId],
       getPosition: () => playerCar.root.position,
-      canUse: (ctx) => !ctx.isFly && !ctx.isBusy && activeVehicle === null && hijack === null,
+      canUse: (ctx: { isFly: boolean; isBusy: boolean }) => !ctx.isFly && !ctx.isBusy && activeVehicle === null && hijack === null,
       use: () => startHijackAnimation(-1),
-    },
-    ['global'],
-  );
+  };
+  registry.register(playerCarItem as Parameters<typeof registry.register>[0], ['global']);
 
   // Register EVERY traffic car so player can stop & hijack ANY car on the road with E!
   trafficCars.forEach((tc, idx) => {
@@ -828,7 +879,7 @@ export function buildTransportSystem(
         minDot: 0.12,
         icon: 'clipboard-check',
         action: tc.aiActive ? 'To‘xtatib minish (E)' : 'Mashinaga o‘tirish',
-        label: `${tc.name} sedan`,
+        label: CAR_DISPLAY_NAME[trafficSpecs[idx].modelId],
         getPosition: () => tc.visual.root.position,
         canUse: (ctx) => !ctx.isFly && !ctx.isBusy && activeVehicle === null && hijack === null,
         use: () => startHijackAnimation(idx),
@@ -925,6 +976,7 @@ export function buildTransportSystem(
       return;
     }
     playerModelId = modelId;
+    playerCarItem.label = CAR_DISPLAY_NAME[modelId];
     const spec = CAR_CATALOG[modelId];
     playerCar.targetLength = spec.defaultLength;
     playerCar.targetWidth = spec.defaultWidth;
@@ -974,6 +1026,8 @@ export function buildTransportSystem(
         }
         base.scale.setScalar(scale);
         base.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+        playerCar.glbWheels = collectGlbWheels(base);
+        playerCar.glbScale = scale;
         playerCar.glbSlot.rotation.y = spec.forwardZRotY;
         playerCar.glbSlot.add(base);
         playerCar.fallbackGroup.visible = false;
@@ -1195,6 +1249,7 @@ export function buildTransportSystem(
 
       tc.visual.root.position.set(tc.x, 0.072, tc.z);
       tc.visual.root.rotation.y = tc.yaw;
+      animateGlbWheels(tc.visual, tc.speed, 0, clampedDt);
       if (tc.visual.fallbackGroup.visible) {
         tc.visual.wheels.forEach((w) => {
           w.rotation.x += (tc.speed / 0.31) * clampedDt;
@@ -1228,7 +1283,8 @@ export function buildTransportSystem(
       const doorRightZ = -Math.sin(info.yaw);
 
       // Door swings open cleanly then closes as player settles inside
-      info.visual.doorPanel.visible = true;
+      // The GLB cars have no separate door to open, and the stand-in slab looked like a loose box, so it stays hidden.
+      info.visual.doorPanel.visible = false;
       const doorOpen = t < 0.25 ? t / 0.25 : t > 0.78 ? (1 - t) / 0.22 : 1;
       info.visual.doorPanel.rotation.y = -doorOpen * 1.15;
 
@@ -1381,6 +1437,7 @@ export function buildTransportSystem(
       }
 
       setCarPos(drivenCarIndex, nx, nz, nextYaw);
+      animateGlbWheels(info.visual, carSpeed, input.steer, clampedDt);
       if (info.visual.fallbackGroup.visible) {
         info.visual.wheels.forEach((w) => {
           w.rotation.x += (carSpeed / 0.31) * clampedDt;

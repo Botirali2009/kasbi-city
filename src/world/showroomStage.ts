@@ -181,8 +181,28 @@ export function buildShowroomStage(): ShowroomHandle {
   texs.push(concreteTex, marbleTex);
 
   // Studio backdrop dome
-  const domeGeo = new THREE.SphereGeometry(30, 24, 16);
-  const domeMat = new THREE.MeshBasicMaterial({ color: 0x0c111b, side: THREE.BackSide });
+  const domeGeo = new THREE.SphereGeometry(30, 48, 24);
+  // Vertical studio gradient: a soft bright band at the horizon fading into a dark ceiling, so the
+  // garage reads as a lit room instead of an empty black void.
+  const domeTex = (() => {
+    const c = document.createElement('canvas');
+    c.width = 4;
+    c.height = 256;
+    const ctx = c.getContext('2d')!;
+    const g = ctx.createLinearGradient(0, 0, 0, 256);
+    g.addColorStop(0.0, '#2b2f36');
+    g.addColorStop(0.32, '#5d636c');
+    g.addColorStop(0.47, '#ffffff');
+    g.addColorStop(0.52, '#d9dde2');
+    g.addColorStop(1.0, '#4a4f57');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 4, 256);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  })();
+  texs.push(domeTex);
+  const domeMat = new THREE.MeshBasicMaterial({ color: 0x46546a, map: domeTex, side: THREE.BackSide, fog: false });
   const dome = new THREE.Mesh(domeGeo, domeMat);
   group.add(dome);
   geos.push(domeGeo);
@@ -323,7 +343,7 @@ export function buildShowroomStage(): ShowroomHandle {
       fillLight.groundColor.setHex(0x64748b);
       fillLight.intensity = 1.05;
     } else if (atmosphere === 'rain') {
-      domeMat.color.setHex(0x0b1523);
+      domeMat.color.setHex(0x23344a);
       rainLines.visible = true;
       padMat.color.setHex(0x161d29);
       padMat.roughness = 0.14;
@@ -333,7 +353,7 @@ export function buildShowroomStage(): ShowroomHandle {
       fillLight.groundColor.setHex(0x0f172a);
       fillLight.intensity = 0.62;
     } else {
-      domeMat.color.setHex(0x0c111b);
+      domeMat.color.setHex(0x46546a);
       rainLines.visible = false;
       padMat.color.setHex(0x1d2432);
       padMat.roughness = 0.34;

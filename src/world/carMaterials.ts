@@ -350,16 +350,19 @@ export function overhaulCarMaterials(
     }
 
     if (modelId === 'damas') {
-      if (n === 'material_3' || n === 'material_13') obj.material = paintMat;
+      if (n === 'material_3') obj.material = paintMat;
+      else if (n === 'material_13') obj.material = chromeMat;
       else if (n === 'material_5') obj.material = glassMat;
       else if (n === 'material_2' || n === 'material_12') {
         obj.material = tailMat;
         if (!tailMats.includes(tailMat)) tailMats.push(tailMat);
-      } else if (n === 'material_8' || n === 'material_11') {
+      } else if (n === 'material_11') {
         obj.material = headMat;
         if (!headMats.includes(headMat)) headMats.push(headMat);
       } else if (n === 'material_9') obj.material = amberMat;
-      else if (n === 'material_4' || n === 'material_7' || n === 'material_14') obj.material = trimMat;
+      // material_8 is the grille panel between the headlights, only half of it was modelled light grey;
+      // dark trim keeps the front symmetric like a real Damas.
+      else if (n === 'material_4' || n === 'material_7' || n === 'material_8' || n === 'material_14') obj.material = trimMat;
       else if (n === 'material_15') obj.material = tireMat;
       else if (n === 'material_6' || n === 'material_10') obj.material = interiorMat;
       return;

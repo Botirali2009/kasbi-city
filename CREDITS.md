@@ -15,6 +15,8 @@ Barcha modellar Sketchfab'dan olingan, glTF-Transform bilan siqilgan va soddalas
 
 CC-BY modellar uchun muallif nomi o'yin ichida ham ko'rsatilishi kerak.
 
+O'zgartirishlar (26-dekabr): har bir model asl fayldan qayta siqildi (kuzov bo'yog'i deyarli soddalashtirilmagan, g'ildirak, salon va mayda detallar soddalashtirilgan), old va orqadagi ishlab chiqaruvchi belgilari olib tashlangan, to'rtta g'ildirak aylanishi va burilishi uchun alohida tugunlarga ajratilgan (`kc_wheel_*`). Skript: `docs/tools/car-pipeline.mjs`.
+
 ## Oxirgi qo'ng'iroq: people and sounds (story mode)
 
 All of these are CC0 1.0 (public domain); credit is optional, given here with thanks.
