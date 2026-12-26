@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { BookOpen, Check, ChevronRight, Clock, FastForward, Lock, LogOut, Pause, Play, Repeat, RotateCcw, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
-import { IS_TOUCH, NavbatchiGame, type FinishStats, type GamePhase } from './navbatchi/NavbatchiGame';
+import { BookOpen, Check, ChevronRight, Clock, Eye, FastForward, Lock, LogOut, MessageCircle, Pause, Play, Repeat, RotateCcw, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
+import { IS_TOUCH, NavbatchiGame, type FinishStats, type GamePhase, type PromptKind } from './navbatchi/NavbatchiGame';
 import { renderPortrait } from './navbatchi/people';
 import type { Line, PhoneState } from './navbatchi/story';
 import PhoneOverlay from './PhoneOverlay';
@@ -53,6 +53,56 @@ function KeyBadge() {
   );
 }
 
+/** Her phone from the guard's box, in a blue case with a "D.K." sticker: tap to look at it. */
+function HerPhoneBadge({ onOpen, top }: { onOpen: () => void; top: number }) {
+  return (
+    <button
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={onOpen}
+      className="absolute left-4 z-20 animate-[kn-drop_0.5s_ease-out] rounded-2xl border border-white/20 bg-black/40 p-1.5 backdrop-blur-md active:bg-white/20"
+      style={{ top }}
+    >
+      <svg viewBox="0 0 40 56" width="30" height="42" aria-hidden>
+        <defs>
+          <linearGradient id="hp-case" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stopColor="#8db6f0" />
+            <stop offset="1" stopColor="#3f72c4" />
+          </linearGradient>
+        </defs>
+        <rect x="3" y="2" width="34" height="52" rx="7" fill="url(#hp-case)" />
+        <rect x="6" y="5" width="12" height="12" rx="3.5" fill="#2b4f8f" />
+        <circle cx="10" cy="9" r="2" fill="#0d1220" />
+        <circle cx="10" cy="14" r="2" fill="#0d1220" />
+        <circle cx="15" cy="11.5" r="2" fill="#0d1220" />
+        <rect x="11" y="33" width="18" height="10" rx="2" fill="#f6f1e2" />
+        <text x="20" y="40.6" textAnchor="middle" fontSize="6.5" fontWeight="700" fill="#1f3c6e" fontFamily="system-ui">D.K.</text>
+      </svg>
+    </button>
+  );
+}
+
+/** What you can say: a short list of lines to pick from (tap, or keys 1..n). */
+function Choices({ opts, onPick }: { opts: string[]; onPick: (i: number) => void }) {
+  return (
+    <div className="absolute inset-x-0 bottom-[14%] z-40 flex justify-center px-4 md:bottom-16">
+      <div className="flex w-full max-w-md flex-col gap-2">
+        {opts.map((o, i) => (
+          <button
+            key={o}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={() => onPick(i)}
+            className="flex animate-[kn-fade_0.3s_ease-out_both] items-center gap-3 rounded-2xl border border-white/20 bg-black/60 px-4 py-3 text-left text-[16px] leading-snug text-white backdrop-blur-md active:bg-white/20 md:hover:bg-white/10"
+            style={{ animationDelay: `${i * 60}ms` }}
+          >
+            {!IS_TOUCH && <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-white/15 text-[13px] font-semibold">{i + 1}</span>}
+            <span className="flex-1">{o}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** Pictures of her traces you've found: five slots, filled in the order found. */
 function ClueGallery({ found, thumbs, top, slots = 5 }: { found: string[]; thumbs: Record<string, string>; top: boolean; slots?: number }) {
   return (
@@ -90,7 +140,9 @@ function NavbatchiScreen({ onExit }: { onExit: () => void }) {
   const [hasKey, setHasKey] = useState(false);
   const [next, setNext] = useState(false);
   const [hClock, setHClock] = useState<string | null>(null);
-  const [prompt, setPrompt] = useState(false);
+  const [prompt, setPrompt] = useState<PromptKind | null>(null);
+  const [choices, setChoices] = useState<string[] | null>(null);
+  const [herPhone, setHerPhone] = useState(false);
   const [title2, setTitle2] = useState(false);
   const [hand, setHand] = useState(false);
   const [phoneRect, setPhoneRect] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
@@ -123,6 +175,8 @@ function NavbatchiScreen({ onExit }: { onExit: () => void }) {
       onPhoneRect: setPhoneRect,
       onHand: () => setHand(true),
       onPrompt: setPrompt,
+      onChoices: setChoices,
+      onItem: setHerPhone,
     });
     game.current = g;
     if (window.location.hash.includes('debug')) (window as unknown as { __kn: NavbatchiGame }).__kn = g;
@@ -175,8 +229,15 @@ function NavbatchiScreen({ onExit }: { onExit: () => void }) {
             centered={!!hClock}
             date={hClock ? '25-may' : undefined}
             screenRect={hand ? phoneRect : null}
+            onReply={(i) => game.current?.smsReply(i)}
+            onDigit={(d) => game.current?.phoneDigit(d)}
+            onBack={() => game.current?.phoneBack()}
+            onClose={hClock ? () => game.current?.phoneClose() : undefined}
+            keysHint={!IS_TOUCH}
           />
           <Subtitle line={line} onSkip={() => game.current?.skipLine()} />
+          {choices && phase === 'playing' && <Choices opts={choices} onPick={(i) => game.current?.choose(i)} />}
+          {herPhone && hClock && <HerPhoneBadge onOpen={() => game.current?.openHerPhone()} top={clues.found.length ? 64 : 16} />}
           {hasKey && <KeyBadge />}
           {clues.found.length > 0 && <ClueGallery found={clues.found} thumbs={clues.thumbs} top={hasKey} slots={hClock ? 0 : 5} />}
           {hClock && (
@@ -205,7 +266,7 @@ function NavbatchiScreen({ onExit }: { onExit: () => void }) {
               onClick={() => game.current?.interact()}
               className="absolute left-1/2 top-[58%] z-30 flex h-16 w-16 -translate-x-1/2 items-center justify-center rounded-full border border-white/40 bg-black/45 text-white backdrop-blur animate-[kn-fade_0.25s_ease-out]"
             >
-              <BookOpen className="h-7 w-7" />
+              {prompt === 'talk' ? <MessageCircle className="h-7 w-7" /> : prompt === 'look' ? <Eye className="h-7 w-7" /> : <BookOpen className="h-7 w-7" />}
             </button>
           )}
         </>

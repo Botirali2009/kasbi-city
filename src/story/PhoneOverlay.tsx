@@ -1,4 +1,4 @@
-import { BatteryMedium, MessageCircle, Mic, Phone, PhoneOff, Signal, User, Volume2, Wifi } from 'lucide-react';
+import { BatteryMedium, ChevronLeft, Delete, Lock, MessageCircle, Mic, Phone, PhoneOff, Send, Signal, User, Volume2, Wifi, X } from 'lucide-react';
 import { NAMES, type PhoneState, type Speaker } from './navbatchi/story';
 
 function Avatar({ who, portrait, size }: { who: Speaker; portrait: string | null; size: number }) {
@@ -31,8 +31,21 @@ export default function PhoneOverlay({
   centered,
   date = '24-may',
   screenRect,
+  onReply,
+  onDigit,
+  onBack,
+  onClose,
+  keysHint,
 }: {
   state: PhoneState;
+  /** A chip under a text was tapped. */
+  onReply?: (i: number) => void;
+  /** Her lock screen: a digit, delete, put the phone away. */
+  onDigit?: (d: string) => void;
+  onBack?: () => void;
+  onClose?: () => void;
+  /** Show the number keys (1, 2) on reply chips: for a keyboard. */
+  keysHint?: boolean;
   portrait: string | null;
   onAnswer?: () => void;
   centered?: boolean;
@@ -82,7 +95,11 @@ export default function PhoneOverlay({
             background:
               s?.mode === 'sms'
                 ? 'radial-gradient(120% 70% at 20% 0%, #3b4a7a 0%, #161b33 45%, #07080f 100%)'
-                : 'linear-gradient(180deg,#1d2433 0%,#0c0f17 60%,#07080c 100%)',
+                : s?.mode === 'lock'
+                  ? 'radial-gradient(110% 60% at 70% 10%, #6aa0e8 0%, #2f5ea8 38%, #13254a 75%, #0a1226 100%)'
+                  : s?.mode === 'thread'
+                    ? '#0b0d12'
+                    : 'linear-gradient(180deg,#1d2433 0%,#0c0f17 60%,#07080c 100%)',
           }}
         >
           {/* stars on the night wallpaper */}
@@ -218,6 +235,104 @@ export default function PhoneOverlay({
             </div>
           )}
 
+          {s && s.mode === 'thread' && (
+            <div className="relative flex h-full flex-col">
+              <div className="mt-2 flex items-center gap-2 border-b border-white/10 px-3 pb-2">
+                {onClose ? (
+                  <button onClick={onClose} className="pointer-events-auto -ml-1 flex h-7 w-7 items-center justify-center rounded-full text-sky-400">
+                    <ChevronLeft className="h-5 w-5" />
+                  </button>
+                ) : (
+                  <ChevronLeft className="h-5 w-5 text-sky-400/60" />
+                )}
+                <Avatar who={s.who} portrait={portrait} size={30} />
+                <div className="min-w-0 flex-1 truncate text-[14px] font-semibold">{NAMES[s.who]}</div>
+              </div>
+              <div className="flex flex-1 flex-col justify-end gap-1.5 overflow-hidden px-3 pb-3">
+                {s.msgs.map((m, i) => (
+                  <div key={i} className={`flex flex-col ${m.me ? 'items-end' : 'items-start'} animate-[kn-fade_0.35s_ease-out_both]`}>
+                    {m.time && <div className="mb-1 w-full text-center text-[10px] text-white/40">{m.time}</div>}
+                    <div
+                      className={`max-w-[82%] rounded-[16px] px-3 py-[7px] text-[13px] leading-snug ${
+                        m.me ? 'rounded-br-[5px] bg-[#2f7cf6] text-white' : 'rounded-bl-[5px] bg-white/[0.13] text-white/95'
+                      }`}
+                    >
+                      {m.text}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              {s.replies && s.replies.length > 0 ? (
+                <div className="flex flex-col gap-1.5 px-3 pb-8">
+                  {s.replies.map((r, i) => (
+                    <button
+                      key={r}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={() => onReply?.(i)}
+                      className="pointer-events-auto flex items-center gap-2 rounded-full border border-sky-400/40 bg-sky-500/15 px-3 py-[7px] text-left text-[12.5px] text-sky-100 active:bg-sky-500/40"
+                    >
+                      {keysHint && <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded bg-white/15 text-[10px] font-semibold">{i + 1}</span>}
+                      <span className="flex-1">{r}</span>
+                      <Send className="h-3.5 w-3.5 shrink-0 opacity-70" />
+                    </button>
+                  ))}
+                  {onClose && (
+                    <button
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={onClose}
+                      className="pointer-events-auto mx-auto mt-0.5 flex h-7 w-7 items-center justify-center rounded-full bg-white/10 text-white/60"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="mx-3 mb-8 flex items-center gap-2 rounded-full border border-white/10 px-3 py-[7px] text-white/25">
+                  <span className="flex-1" />
+                  <Send className="h-3.5 w-3.5" />
+                </div>
+              )}
+            </div>
+          )}
+
+          {s && s.mode === 'lock' && (
+            <div className="relative flex h-full flex-col items-center pt-7">
+              <Lock className="h-4 w-4 text-white/80" />
+              <div className="mt-1 text-[44px] font-semibold leading-none tracking-tight">{s.time}</div>
+              <div key={s.wrong} className={`mt-5 flex gap-3.5 ${s.wrong > 0 && !s.entered ? 'animate-[kn-shake_0.4s_ease-in-out]' : ''}`}>
+                {[0, 1, 2, 3].map((i) => (
+                  <span key={i} className={`h-3 w-3 rounded-full border border-white/80 ${i < s.entered.length ? 'bg-white' : ''}`} />
+                ))}
+              </div>
+              <div className="mt-6 grid grid-cols-3 gap-x-4 gap-y-3">
+                {['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', '<'].map((k, i) =>
+                  k === '' ? (
+                    <span key={i} />
+                  ) : (
+                    <button
+                      key={i}
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={() => (k === '<' ? onBack?.() : onDigit?.(k))}
+                      className={`pointer-events-auto flex h-[50px] w-[50px] items-center justify-center rounded-full text-[22px] font-light ${
+                        k === '<' ? 'text-white/80' : 'bg-white/[0.16] backdrop-blur active:bg-white/40'
+                      }`}
+                    >
+                      {k === '<' ? <Delete className="h-5 w-5" /> : k}
+                    </button>
+                  ),
+                )}
+              </div>
+              {onClose && (
+                <button
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={onClose}
+                  className="pointer-events-auto absolute bottom-7 flex h-8 w-8 items-center justify-center rounded-full bg-black/25 text-white/75"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+          )}
           {s && s.mode === 'photo' && (
             <div className="relative flex h-full flex-col items-center justify-center bg-black px-2">
               <img src={s.image} alt="" className="w-full animate-[kn-fade_0.6s_ease-out] rounded-lg" />

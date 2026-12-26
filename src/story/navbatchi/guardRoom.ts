@@ -9,7 +9,10 @@ import {
   makeExitSignFace,
   makeIkat,
   makeKeyBoard,
+  makeMedalBoard,
   makeNightWindow,
+  makeOldPhoto,
+  makePlaque,
   makePaper,
   makeRegisterPage,
   makeRoomPlate,
@@ -46,6 +49,17 @@ export interface GuardRoomHandle {
   onStairs: (x: number, z: number) => boolean;
   /** Point at the foot of the stairs for the objective marker (world coords). */
   stairsMark: { x: number; z: number };
+  /** Chapter 2: the school museum behind door 110 (world coords). Closed and hidden in chapter 1. */
+  museum: {
+    group: THREE.Group;
+    walkRects: Rect[];
+    obstacles: Rect[];
+    /** The empty shelf where the old bell stood, and where you stand to look at it. */
+    shelf: THREE.Vector3;
+    /** Tursunoy opa among her boxes, facing the door. */
+    spot: { x: number; z: number; rotY: number };
+    setOpen: (open: boolean) => void;
+  };
 }
 
 interface Opening {
@@ -191,7 +205,7 @@ export function buildGuardRoom(mats: SharedMaterials, props: PropMaterials): Gua
 
   // ======================================================= corridor walls
   // north side: classrooms, lift, admin gallery, central stairs
-  wall('x', -1.6, -14, -6.42, 1, CH);
+  wall('x', -1.6, -14, -6.42, 1, CH, [{ a: -12.4, b: -11.1, y0: 0, y1: 2.1 }]);
   wall('x', -1.6, -4.4, -1.6, 1, CH);
   wall('x', -1.6, 6.5, 14, 1, CH);
   face(-6.42, -1.6, -4.4, -1.6, 1, 2.2, CH, true);
@@ -207,7 +221,6 @@ export function buildGuardRoom(mats: SharedMaterials, props: PropMaterials): Gua
   plate('113', 8.35, 1.57, Math.PI);
   classDoor('x', -1.6, 7.05, 8.35, 1);
   plate('111', 8.6, -1.57, 0);
-  classDoor('x', -1.6, -12.4, -11.1, 1);
   plate('110', -10.85, -1.57, 0);
   // lift: brushed steel doors, call buttons
   {
@@ -614,6 +627,250 @@ export function buildGuardRoom(mats: SharedMaterials, props: PropMaterials): Gua
   add(roomLight);
   lights.push(roomLight);
 
+  // ======================================================= school museum behind door 110 (chapter 2)
+  const mus = new THREE.Group();
+  const musDoor = { closed: new THREE.Group(), open: new THREE.Group() };
+  const MX0 = -14, MX1 = -6.6, MZ0 = -7.8, MZ1 = -1.72;
+  const MDA = -12.4, MDB = -11.1;
+  {
+    const into = <T extends THREE.Object3D>(m: T): T => {
+      g.remove(m);
+      mus.add(m);
+      return m;
+    };
+    const before = g.children.length;
+    // shell: inside faces, parquet, ceiling
+    const parquet = mats.wood.clone();
+    parquet.color.setHex(0x9a6a40);
+    wall('x', MZ0, MX0, MX1, 1, CH);
+    wall('z', MX0, MZ0, MZ1, 1, CH);
+    wall('z', MX1, MZ0, MZ1, -1, CH);
+    wall('x', MZ1, MX0, MX1, -1, CH, [{ a: MDA, b: MDB, y0: 0, y1: 2.1 }]);
+    floor(MX0, MX1, MZ0, MZ1, parquet, 0.004);
+    floor(MDA, MDB, MZ1, -1.6, parquet, 0.004);
+    ceiling(MX0, MX1, MZ0, MZ1, CH);
+    box(MDB - MDA, 0.02, 0.12, mats.frame, (MDA + MDB) / 2, 2.1, -1.66);
+    for (const g2 of g.children.slice(before)) into(g2);
+    // ---- the empty shelf in a niche on the north wall, under a small spotlight
+    const SX = -10.3;
+    const shelfTop = 1.18;
+    const nicheBack = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.3), new THREE.MeshStandardMaterial({ color: 0x7a1c22, roughness: 0.9 }));
+    nicheBack.position.set(SX, 1.6, MZ0 + 0.012);
+    mus.add(nicheBack);
+    const shelfBoard = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.05, 0.42), mats.darkWood);
+    shelfBoard.position.set(SX, shelfTop - 0.025, MZ0 + 0.21);
+    mus.add(shelfBoard);
+    for (const dx of [-0.52, 0.52]) {
+      const side = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.32, 0.44), mats.darkWood);
+      side.position.set(SX + dx, 1.62, MZ0 + 0.22);
+      mus.add(side);
+    }
+    const topB = new THREE.Mesh(new THREE.BoxGeometry(1.09, 0.06, 0.44), mats.darkWood);
+    topB.position.set(SX, 2.29, MZ0 + 0.22);
+    mus.add(topB);
+    // dust on the board, with a clean ring where the bell stood
+    {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 128;
+      const x = c.getContext('2d')!;
+      x.fillStyle = 'rgba(205,195,175,0.22)';
+      x.fillRect(0, 0, 256, 128);
+      for (let i = 0; i < 1600; i++) {
+        x.fillStyle = `rgba(225,215,195,${0.04 + Math.random() * 0.1})`;
+        x.fillRect(Math.random() * 256, Math.random() * 128, 1, 1);
+      }
+      x.globalCompositeOperation = 'destination-out';
+      x.beginPath();
+      x.ellipse(128, 64, 38, 30, 0, 0, Math.PI * 2);
+      x.fill();
+      const t = new THREE.CanvasTexture(c);
+      const dust = new THREE.Mesh(new THREE.PlaneGeometry(0.96, 0.4), new THREE.MeshStandardMaterial({ map: t, transparent: true, depthWrite: false, roughness: 1 }));
+      dust.rotation.x = -Math.PI / 2;
+      dust.position.set(SX, shelfTop + 0.002, MZ0 + 0.21);
+      mus.add(dust);
+    }
+    const plaque = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.34, 0.085),
+      new THREE.MeshStandardMaterial({ map: makePlaque(["BIRINCHI QO'NG'IROQ", '1961']), roughness: 0.3, metalness: 0.6 }),
+    );
+    plaque.position.set(SX, shelfTop - 0.04, MZ0 + 0.432);
+    mus.add(plaque);
+    const spotL = new THREE.SpotLight(0xffe2b0, 6, 3.2, 0.5, 0.6, 2);
+    spotL.position.set(SX, 2.25, MZ0 + 0.35);
+    spotL.target.position.set(SX, shelfTop, MZ0 + 0.21);
+    mus.add(spotL, spotL.target);
+    lights.push(spotL as unknown as THREE.PointLight);
+    // ---- two glass display cases on the west wall: medals and old books
+    const glassC = new THREE.MeshStandardMaterial({ color: 0xcfe2ea, roughness: 0.04, metalness: 0.1, transparent: true, opacity: 0.16, depthWrite: false });
+    const medals = new THREE.MeshStandardMaterial({ map: makeMedalBoard(), roughness: 0.8 });
+    const bookMats = [0x6b2b20, 0x2a4a6b, 0x4e5a2a, 0x7a5a2a].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8 }));
+    for (const cz of [-6.6, -4.3]) {
+      const cx = MX0 + 0.42;
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.9, 1.5), mats.darkWood);
+      base.position.set(cx, 0.45, cz);
+      const glassBox = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.0, 1.48), glassC);
+      glassBox.position.set(cx, 1.4, cz);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.05, 1.52), mats.darkWood);
+      cap.position.set(cx, 1.925, cz);
+      const board = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.65), medals);
+      board.position.set(MX0 + 0.14, 1.45, cz);
+      board.rotation.y = Math.PI / 2;
+      mus.add(base, glassBox, cap, board);
+      // old books lying open on the bottom of the case
+      for (let i = 0; i < 3; i++) {
+        const b = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.04, 0.3), bookMats[(i + (cz > -5 ? 2 : 0)) % 4]);
+        b.position.set(cx + 0.05, 0.925, cz - 0.45 + i * 0.45);
+        b.rotation.y = (i - 1) * 0.25;
+        mus.add(b);
+      }
+    }
+    // ---- black-and-white photos of graduates along the east wall
+    for (let i = 0; i < 4; i++) {
+      const fz = -7.0 + i * 1.3;
+      const fr = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.5, 0.64), mats.black);
+      fr.position.set(MX1 - 0.015, 1.65, fz);
+      const ph = new THREE.Mesh(new THREE.PlaneGeometry(0.58, 0.44), new THREE.MeshStandardMaterial({ map: makeOldPhoto(i + 1), roughness: 0.5 }));
+      ph.position.set(MX1 - 0.032, 1.65, fz);
+      ph.rotation.y = -Math.PI / 2;
+      mus.add(fr, ph);
+    }
+    // ---- an old two-seat school desk with a slanted lid
+    {
+      const d = new THREE.Group();
+      const top = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.04, 0.42), mats.darkWood);
+      top.position.set(0, 0.74, 0);
+      top.rotation.x = 0.16;
+      const bench = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.04, 0.26), mats.darkWood);
+      bench.position.set(0, 0.42, 0.42);
+      const iron = new THREE.MeshStandardMaterial({ color: 0x2a2a2a, roughness: 0.6, metalness: 0.5 });
+      for (const sx of [-0.5, 0.5]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.72, 0.7), iron);
+        leg.position.set(sx, 0.36, 0.2);
+        d.add(leg);
+      }
+      const ink = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.04, 12), new THREE.MeshStandardMaterial({ color: 0x1a2440, roughness: 0.2 }));
+      ink.position.set(0.38, 0.77, -0.12);
+      d.add(top, bench, ink);
+      d.position.set(-12.2, 0, -5.4);
+      d.rotation.y = 0.2;
+      mus.add(d);
+    }
+    // ---- a globe on its stand in the corner
+    {
+      const c = document.createElement('canvas');
+      c.width = 256;
+      c.height = 128;
+      const x = c.getContext('2d')!;
+      x.fillStyle = '#7fa8c0';
+      x.fillRect(0, 0, 256, 128);
+      x.fillStyle = '#c9b98a';
+      for (let i = 0; i < 9; i++) {
+        x.beginPath();
+        x.ellipse(20 + Math.random() * 216, 20 + Math.random() * 88, 10 + Math.random() * 28, 6 + Math.random() * 20, Math.random() * 3, 0, Math.PI * 2);
+        x.fill();
+      }
+      const t = new THREE.CanvasTexture(c);
+      t.colorSpace = THREE.SRGBColorSpace;
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(0.2, 32, 18), new THREE.MeshStandardMaterial({ map: t, roughness: 0.35 }));
+      ball.position.set(-7.25, 1.12, -7.2);
+      ball.rotation.z = 0.4;
+      const arc = new THREE.Mesh(new THREE.TorusGeometry(0.23, 0.008, 6, 32, Math.PI), props.chrome);
+      arc.position.copy(ball.position);
+      arc.rotation.set(0, Math.PI / 2, 0.4);
+      const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.12, 0.9, 12), mats.darkWood);
+      stand.position.set(-7.25, 0.45, -7.2);
+      mus.add(ball, arc, stand);
+    }
+    // ---- her boxes for the ceremony display: some packed, one open
+    const card = new THREE.MeshStandardMaterial({ color: 0xb08a5a, roughness: 0.95 });
+    for (const [bx, by, bz, ry, w, h] of [
+      [-9.4, 0.2, -3.0, 0.1, 0.55, 0.4],
+      [-9.45, 0.58, -3.0, -0.08, 0.5, 0.36],
+      [-8.7, 0.18, -3.4, 0.4, 0.6, 0.36],
+    ] as const) {
+      const bxm = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.42), card);
+      bxm.position.set(bx, by, bz);
+      bxm.rotation.y = ry;
+      mus.add(bxm);
+    }
+    {
+      const open = new THREE.Group();
+      const sides = [
+        [0, 0.17, -0.2, 0.56, 0.34, 0.01],
+        [0, 0.17, 0.2, 0.56, 0.34, 0.01],
+        [-0.28, 0.17, 0, 0.01, 0.34, 0.4],
+        [0.28, 0.17, 0, 0.01, 0.34, 0.4],
+        [0, 0.005, 0, 0.56, 0.01, 0.4],
+      ];
+      for (const [x, y, z, w, h, d] of sides) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), card);
+        m.position.set(x, y, z);
+        open.add(m);
+      }
+      const flap = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.01, 0.2), card);
+      flap.position.set(0, 0.36, -0.29);
+      flap.rotation.x = -0.9;
+      open.add(flap);
+      const photo = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.22), new THREE.MeshStandardMaterial({ map: makeOldPhoto(7), roughness: 0.6 }));
+      photo.position.set(0.02, 0.3, 0.05);
+      photo.rotation.x = -0.6;
+      open.add(photo);
+      open.position.set(-10.3, 0, -3.5);
+      open.rotation.y = -0.3;
+      mus.add(open);
+    }
+    // ---- light: a long panel and a warm fill
+    const musPanel = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.04, 0.3), panelMat);
+    musPanel.position.set(-10.3, CH - 0.02, -4.8);
+    mus.add(musPanel);
+    const musLight = new THREE.PointLight(0xfff0dc, 5, 9, 2);
+    musLight.position.set(-10.3, CH - 0.6, -4.8);
+    mus.add(musLight);
+    lights.push(musLight);
+    // sign by the door, under the room plate
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.5, 0.12),
+      new THREE.MeshStandardMaterial({ map: makePlaque(['MAKTAB MUZEYI'], 512, 112), roughness: 0.3, metalness: 0.6 }),
+    );
+    sign.position.set(-10.55, 1.62, -1.585);
+    musDoor.open.add(sign);
+    // the door: shut (chapter 1) or standing open into the room (chapter 2)
+    {
+      const w = MDB - MDA;
+      const leafC = new THREE.Mesh(new THREE.BoxGeometry(w, 2.1, 0.05), mats.wood);
+      leafC.position.set((MDA + MDB) / 2, 1.05, -1.63);
+      const slit = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.7, 0.055), mats.doorGlass);
+      slit.position.set((MDA + MDB) / 2 + w * 0.22, 1.45, -1.62);
+      const lever = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.02, 0.04), props.chrome);
+      lever.position.set(MDB - 0.12, 1.0, -1.58);
+      musDoor.closed.add(leafC, slit, lever);
+      const piv = new THREE.Group();
+      piv.position.set(MDA + 0.02, 0, -1.66);
+      const leafO = new THREE.Mesh(new THREE.BoxGeometry(w - 0.02, 2.08, 0.05), mats.wood);
+      leafO.position.set((w - 0.02) / 2, 1.04, 0);
+      piv.add(leafO);
+      piv.rotation.y = 1.4;
+      musDoor.open.add(piv);
+      for (const [x, y, ww, hh] of [
+        [MDA - 0.04, 1.08, 0.08, 2.16],
+        [MDB + 0.04, 1.08, 0.08, 2.16],
+        [(MDA + MDB) / 2, 2.18, w + 0.16, 0.08],
+      ] as const) {
+        const f = new THREE.Mesh(new THREE.BoxGeometry(ww, hh, 0.1), mats.frame);
+        f.position.set(x, y, -1.6);
+        g.add(f);
+      }
+    }
+    g.add(mus, musDoor.closed, musDoor.open);
+  }
+  const setMuseumOpen = (open: boolean) => {
+    mus.visible = open;
+    musDoor.open.visible = open;
+    musDoor.closed.visible = !open;
+  };
+  setMuseumOpen(false);
+
   const o = ROOM_ORIGIN;
   const R = (a: Rect): Rect => ({ minX: a.minX + o.x, maxX: a.maxX + o.x, minZ: a.minZ + o.z, maxZ: a.maxZ + o.z });
   const guard = { x: -5.0, z: 4.45 };
@@ -646,6 +903,26 @@ export function buildGuardRoom(mats: SharedMaterials, props: PropMaterials): Gua
     start: { x: o.x + start.x, z: o.z + start.z, yaw: Math.atan2(start.x - guard.x, start.z - guard.z) },
     guardSpot: { x: o.x + guard.x, z: o.z + guard.z, rotY: Math.atan2(start.x - guard.x, start.z - guard.z) },
     stairsMark: { x: o.x + (X0 + XM) / 2, z: o.z - 2.3 },
+    museum: {
+      group: mus,
+      walkRects: [
+        R({ minX: MX0 + 0.15, maxX: MX1 - 0.15, minZ: MZ0 + 0.15, maxZ: MZ1 }), // museum
+        R({ minX: MDA + 0.05, maxX: MDB - 0.05, minZ: -2.4, maxZ: -1.0 }), // its doorway
+      ],
+      obstacles: [
+        R({ minX: MX0, maxX: MX0 + 0.75, minZ: -7.4, maxZ: -5.8 }), // display cases
+        R({ minX: MX0, maxX: MX0 + 0.75, minZ: -5.1, maxZ: -3.5 }),
+        R({ minX: -12.85, maxX: -11.55, minZ: -5.75, maxZ: -4.85 }), // old desk
+        R({ minX: -7.5, maxX: -7.0, minZ: -7.45, maxZ: -6.95 }), // globe
+        R({ minX: -9.8, maxX: -8.35, minZ: -3.7, maxZ: -2.7 }), // boxes
+        R({ minX: -10.65, maxX: -9.95, minZ: -3.8, maxZ: -3.2 }), // open box
+        R({ minX: MX1 - 0.2, maxX: MX1, minZ: MZ0, maxZ: MZ1 }), // photos on the wall
+        R({ minX: MDA - 0.05, maxX: MDA + 0.25, minZ: -3.0, maxZ: -1.66 }), // the open door leaf
+      ],
+      shelf: new THREE.Vector3(o.x - 10.3, 1.2, o.z - 7.8 + 0.2),
+      spot: { x: o.x - 10.9, z: o.z - 3.1, rotY: 0.35 },
+      setOpen: setMuseumOpen,
+    },
     onStairs: (x: number, z: number) => {
       const lx = x - o.x, lz = z - o.z;
       return lx > X0 && lx < XM && lz < -3.3;

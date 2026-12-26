@@ -1314,14 +1314,14 @@ function drawJournalPage(ctx: CanvasRenderingContext2D, w: number, h: number) {
       // the erased name: a smudge of rubbed paper with a faint trace of the letters
       ctx.fillStyle = 'rgba(210,198,170,0.55)';
       ctx.beginPath();
-      ctx.ellipse(150, y - 8, 82, 15, -0.02, 0, Math.PI * 2);
+      ctx.ellipse(170, y - 8, 104, 15, -0.02, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = 'rgba(70,80,110,0.16)';
+      ctx.fillStyle = 'rgba(70,80,110,0.17)';
       ctx.font = 'italic 600 22px "Segoe Print", cursive';
-      ctx.fillText('Dilnoza', 84, y);
-      for (let k = 0; k < 40; k++) {
+      ctx.fillText('Dilnoza Karimova', 84, y);
+      for (let k = 0; k < 52; k++) {
         ctx.fillStyle = `rgba(245,240,226,${0.5 + Math.random() * 0.4})`;
-        ctx.fillRect(80 + Math.random() * 130, y - 22 + Math.random() * 26, 3 + Math.random() * 8, 1.5);
+        ctx.fillRect(80 + Math.random() * 180, y - 22 + Math.random() * 26, 3 + Math.random() * 8, 1.5);
       }
     }
   });
@@ -1364,4 +1364,402 @@ export function makeJournalCover(): THREE.CanvasTexture {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
+}
+
+// ================================================================ chapter 2: traces on the other paths
+/** Woven fabric: fine crossing threads over a base colour, with soft folds. */
+function drawFabric(ctx: CanvasRenderingContext2D, w: number, h: number, base: string) {
+  ctx.fillStyle = base;
+  ctx.fillRect(0, 0, w, h);
+  for (let y = 0; y < h; y += 3) {
+    ctx.fillStyle = `rgba(255,255,255,${0.03 + Math.random() * 0.03})`;
+    ctx.fillRect(0, y, w, 1);
+  }
+  for (let x = 0; x < w; x += 3) {
+    ctx.fillStyle = `rgba(0,0,30,${0.04 + Math.random() * 0.04})`;
+    ctx.fillRect(x, 0, 1, h);
+  }
+  // folds: broad soft light and shadow bands
+  for (let i = 0; i < 5; i++) {
+    const x = Math.random() * w;
+    const g = ctx.createLinearGradient(x - 90, 0, x + 90, 0);
+    g.addColorStop(0, 'rgba(0,0,0,0)');
+    g.addColorStop(0.5, i % 2 ? 'rgba(255,255,255,0.10)' : 'rgba(0,0,20,0.22)');
+    g.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.save();
+    ctx.translate(x, h / 2);
+    ctx.rotate(-0.35 + Math.random() * 0.2);
+    ctx.translate(-x, -h / 2);
+    ctx.fillStyle = g;
+    ctx.fillRect(x - 90, -h, 180, h * 3);
+    ctx.restore();
+  }
+}
+
+function drawScarfLabel(ctx: CanvasRenderingContext2D, w: number, h: number) {
+  drawFabric(ctx, w, h, '#2f6fc0');
+  // the sewn-in satin label, a little crooked
+  ctx.save();
+  ctx.translate(w / 2, h / 2);
+  ctx.rotate(-0.06);
+  ctx.shadowColor = 'rgba(0,0,20,0.45)';
+  ctx.shadowBlur = 18;
+  ctx.shadowOffsetY = 6;
+  ctx.fillStyle = '#f6f2e6';
+  ctx.fillRect(-150, -96, 300, 192);
+  ctx.shadowColor = 'transparent';
+  const sheen = ctx.createLinearGradient(-150, -96, 150, 96);
+  sheen.addColorStop(0, 'rgba(255,255,255,0.35)');
+  sheen.addColorStop(0.5, 'rgba(255,255,255,0)');
+  sheen.addColorStop(1, 'rgba(200,190,170,0.25)');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(-150, -96, 300, 192);
+  // stitches along both short ends
+  ctx.strokeStyle = '#2a5fa8';
+  ctx.lineWidth = 3;
+  for (const x of [-138, 138]) {
+    for (let y = -86; y < 86; y += 16) {
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x, y + 9);
+      ctx.stroke();
+    }
+  }
+  // her handwriting in blue ballpoint
+  ctx.fillStyle = '#1d3f8a';
+  ctx.textAlign = 'center';
+  ctx.font = 'italic 700 46px "Segoe Print", "Comic Sans MS", cursive';
+  ctx.fillText('D.K.', 0, -20);
+  ctx.font = 'italic 700 58px "Segoe Print", "Comic Sans MS", cursive';
+  ctx.fillText('26.05', 0, 56);
+  ctx.restore();
+}
+
+export function scarfLabelImage(): string {
+  const [c, ctx] = canvas(480, 640);
+  drawScarfLabel(ctx, 480, 640);
+  return c.toDataURL('image/jpeg', 0.88);
+}
+
+export function scarfThumb(): string {
+  const [c, ctx] = canvas(160, 160);
+  ctx.save();
+  ctx.translate(-160, -240);
+  ctx.scale(1.0, 1.0);
+  drawScarfLabel(ctx, 480, 640);
+  ctx.restore();
+  return c.toDataURL('image/jpeg', 0.85);
+}
+
+/** The museum shelf where the old bell stood: a clean ring in the dust under its plaque. */
+function drawEmptyShelf(ctx: CanvasRenderingContext2D, w: number, h: number) {
+  const wall = ctx.createLinearGradient(0, 0, 0, h);
+  wall.addColorStop(0, '#d9cfbb');
+  wall.addColorStop(1, '#b8ab92');
+  ctx.fillStyle = wall;
+  ctx.fillRect(0, 0, w, h);
+  // glass case edge on the left
+  ctx.fillStyle = 'rgba(255,255,255,0.18)';
+  ctx.fillRect(18, 0, 6, h);
+  // the shelf board in perspective
+  const sy = h * 0.58;
+  ctx.fillStyle = '#6a4325';
+  ctx.beginPath();
+  ctx.moveTo(0, sy);
+  ctx.lineTo(w, sy);
+  ctx.lineTo(w, sy + 150);
+  ctx.lineTo(0, sy + 150);
+  ctx.fill();
+  for (let i = 0; i < 26; i++) {
+    ctx.strokeStyle = `rgba(40,20,8,${0.08 + Math.random() * 0.12})`;
+    ctx.beginPath();
+    const y = sy + Math.random() * 150;
+    ctx.moveTo(0, y);
+    ctx.bezierCurveTo(w * 0.3, y + 6, w * 0.6, y - 6, w, y + 3);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#4a2d18';
+  ctx.fillRect(0, sy + 150, w, 22);
+  // dust over the board
+  for (let i = 0; i < 2600; i++) {
+    ctx.fillStyle = `rgba(225,215,195,${0.05 + Math.random() * 0.12})`;
+    ctx.fillRect(Math.random() * w, sy + Math.random() * 148, 2, 1.5);
+  }
+  // the clean ring where the bell stood
+  const cx = w / 2, cy = sy + 70;
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, 70, 26, 0, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.fillStyle = '#6f4728';
+  ctx.fillRect(cx - 80, cy - 30, 160, 60);
+  for (let i = 0; i < 8; i++) {
+    ctx.strokeStyle = 'rgba(40,20,8,0.15)';
+    ctx.beginPath();
+    ctx.moveTo(cx - 80, cy - 20 + i * 6);
+    ctx.lineTo(cx + 80, cy - 18 + i * 6);
+    ctx.stroke();
+  }
+  ctx.restore();
+  ctx.strokeStyle = 'rgba(235,225,205,0.35)';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, 71, 27, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  // small fingerprints in the dust beside it
+  for (const [fx, fy] of [
+    [cx + 105, cy + 8],
+    [cx + 122, cy - 2],
+    [cx - 112, cy + 12],
+  ]) {
+    ctx.fillStyle = 'rgba(110,72,40,0.7)';
+    ctx.beginPath();
+    ctx.ellipse(fx, fy, 9, 5, 0.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // brass plaque
+  ctx.save();
+  ctx.translate(cx, sy + 118);
+  const brass = ctx.createLinearGradient(-110, -20, 110, 20);
+  brass.addColorStop(0, '#a8812f');
+  brass.addColorStop(0.45, '#f0d58a');
+  brass.addColorStop(1, '#9a7428');
+  ctx.fillStyle = brass;
+  roundRect(ctx, -118, -22, 236, 44, 5);
+  ctx.fill();
+  ctx.fillStyle = '#3a2a0c';
+  ctx.textAlign = 'center';
+  ctx.font = '700 17px Georgia, serif';
+  ctx.fillText("BIRINCHI QO'NG'IROQ", 0, -2);
+  ctx.font = '600 14px Georgia, serif';
+  ctx.fillText('1961', 0, 15);
+  ctx.restore();
+  // an old photo leaning at the back
+  ctx.save();
+  ctx.translate(w * 0.82, sy - 120);
+  ctx.rotate(0.05);
+  ctx.fillStyle = '#efe7d2';
+  ctx.fillRect(-60, -80, 120, 160);
+  ctx.fillStyle = '#6e675c';
+  ctx.fillRect(-50, -70, 100, 110);
+  ctx.restore();
+}
+
+export function shelfImage(): string {
+  const [c, ctx] = canvas(480, 640);
+  drawEmptyShelf(ctx, 480, 640);
+  return c.toDataURL('image/jpeg', 0.88);
+}
+
+export function shelfThumb(): string {
+  const [c, ctx] = canvas(160, 160);
+  ctx.save();
+  ctx.translate(-160, -310);
+  drawEmptyShelf(ctx, 480, 640);
+  ctx.restore();
+  return c.toDataURL('image/jpeg', 0.85);
+}
+
+/** Chat bubbles on a dark screen: her phone, or the unknown number. */
+export function chatThumb(kind: 'dphone' | 'unknown'): string {
+  const [c, ctx] = canvas(160, 160);
+  const bg = ctx.createLinearGradient(0, 0, 0, 160);
+  bg.addColorStop(0, kind === 'dphone' ? '#2a3550' : '#3a1f2a');
+  bg.addColorStop(1, '#0b0d14');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 160, 160);
+  const bubble = (x: number, y: number, w: number, me: boolean) => {
+    ctx.fillStyle = me ? '#3b82f6' : 'rgba(255,255,255,0.22)';
+    roundRect(ctx, x, y, w, 20, 9);
+    ctx.fill();
+    ctx.fillStyle = me ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.55)';
+    for (let i = 0; i < Math.floor(w / 16); i++) ctx.fillRect(x + 8 + i * 13, y + 9, 9, 2.5);
+  };
+  if (kind === 'dphone') {
+    bubble(10, 22, 104, false);
+    bubble(52, 50, 98, true);
+    bubble(10, 78, 116, false);
+    bubble(70, 106, 80, true);
+    // a small train on the last line
+    ctx.fillStyle = '#f2c36b';
+    roundRect(ctx, 14, 134, 40, 14, 4);
+    ctx.fill();
+    ctx.fillStyle = '#0b0d14';
+    ctx.fillRect(19, 137, 8, 5);
+    ctx.fillRect(31, 137, 8, 5);
+  } else {
+    bubble(10, 30, 120, false);
+    bubble(40, 62, 110, true);
+    bubble(10, 94, 128, false);
+    // her scarf colour as a thin ribbon at the top
+    ctx.fillStyle = '#3b7fd1';
+    ctx.fillRect(0, 0, 160, 8);
+  }
+  return c.toDataURL('image/jpeg', 0.85);
+}
+
+/** Black-and-white photo of the first graduates, for the museum walls. */
+export function makeOldPhoto(seed: number): THREE.CanvasTexture {
+  const [c, ctx] = canvas(320, 240);
+  let r = seed * 9301 + 49297;
+  const rnd = () => ((r = (r * 9301 + 49297) % 233280) / 233280);
+  ctx.fillStyle = '#efe7d2';
+  ctx.fillRect(0, 0, 320, 240);
+  const g = ctx.createLinearGradient(0, 0, 0, 240);
+  g.addColorStop(0, '#9b9488');
+  g.addColorStop(1, '#5e584e');
+  ctx.fillStyle = g;
+  ctx.fillRect(14, 14, 292, 190);
+  // rows of small figures
+  for (let row = 0; row < 3; row++) {
+    for (let i = 0; i < 9; i++) {
+      const x = 34 + i * 31 + (row % 2) * 12 + rnd() * 4;
+      const y = 70 + row * 42;
+      ctx.fillStyle = `rgba(${30 + rnd() * 30},${28 + rnd() * 25},${25 + rnd() * 20},0.9)`;
+      ctx.beginPath();
+      ctx.arc(x, y, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = row === 0 ? 'rgba(235,232,225,0.85)' : 'rgba(40,38,36,0.85)';
+      ctx.fillRect(x - 11, y + 9, 22, 26);
+    }
+  }
+  // age: yellowing, spots and a crease
+  ctx.fillStyle = 'rgba(190,160,90,0.18)';
+  ctx.fillRect(0, 0, 320, 240);
+  for (let i = 0; i < 160; i++) {
+    ctx.fillStyle = `rgba(250,245,230,${rnd() * 0.35})`;
+    ctx.fillRect(rnd() * 320, rnd() * 240, 1 + rnd() * 2, 1 + rnd() * 2);
+  }
+  ctx.strokeStyle = 'rgba(255,250,235,0.35)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, 60 + rnd() * 100);
+  ctx.lineTo(320, 40 + rnd() * 140);
+  ctx.stroke();
+  ctx.fillStyle = '#3a342a';
+  ctx.font = 'italic 14px Georgia, serif';
+  ctx.fillText(String(1961 + Math.floor(seed * 7) % 30), 250, 224);
+  return toTex(c);
+}
+
+/** Brass plaque under the empty bell spot, and the museum's door sign. */
+export function makePlaque(lines: string[], w = 512, h = 128): THREE.CanvasTexture {
+  const [c, ctx] = canvas(w, h);
+  const brass = ctx.createLinearGradient(0, 0, w, h);
+  brass.addColorStop(0, '#a8812f');
+  brass.addColorStop(0.45, '#f0d58a');
+  brass.addColorStop(1, '#9a7428');
+  ctx.fillStyle = brass;
+  roundRect(ctx, 2, 2, w - 4, h - 4, 10);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(80,55,10,0.6)';
+  ctx.lineWidth = 3;
+  roundRect(ctx, 10, 10, w - 20, h - 20, 7);
+  ctx.stroke();
+  ctx.fillStyle = '#3a2a0c';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const n = lines.length;
+  lines.forEach((t, i) => {
+    ctx.font = `${i === 0 ? 700 : 600} ${Math.round(h * (n > 1 ? 0.28 : 0.38))}px Georgia, serif`;
+    ctx.fillText(t, w / 2, h / 2 + (i - (n - 1) / 2) * h * 0.34);
+  });
+  return toTex(c);
+}
+
+/** Medals and badges pinned on red velvet, for a display case. */
+export function makeMedalBoard(): THREE.CanvasTexture {
+  const [c, ctx] = canvas(512, 256);
+  const v = ctx.createRadialGradient(256, 128, 20, 256, 128, 300);
+  v.addColorStop(0, '#8a1c22');
+  v.addColorStop(1, '#4a0c10');
+  ctx.fillStyle = v;
+  ctx.fillRect(0, 0, 512, 256);
+  for (let i = 0; i < 8; i++) {
+    const x = 50 + (i % 4) * 135, y = 70 + Math.floor(i / 4) * 115;
+    ctx.fillStyle = ['#2a4fa0', '#c0392b', '#2e7d4f', '#d8b04a'][i % 4];
+    ctx.fillRect(x - 12, y - 46, 24, 30);
+    const m = ctx.createRadialGradient(x - 6, y - 6, 2, x, y, 22);
+    m.addColorStop(0, i % 3 === 0 ? '#f5f5f5' : '#fff2b0');
+    m.addColorStop(1, i % 3 === 0 ? '#8d8d8d' : '#a77d22');
+    ctx.fillStyle = m;
+    ctx.beginPath();
+    ctx.arc(x, y, 22, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(60,40,0,0.5)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(x, y, 15, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  return toTex(c);
+}
+
+/** The right-hand page of the class journal: today's plan, with a sticky note from the guard. */
+function drawSchedulePage(ctx: CanvasRenderingContext2D) {
+  ctx.fillStyle = '#f3eedf';
+  ctx.fillRect(0, 0, 480, 640);
+  for (let i = 0; i < 1400; i++) {
+    ctx.fillStyle = `rgba(120,100,60,${Math.random() * 0.05})`;
+    ctx.fillRect(Math.random() * 480, Math.random() * 640, 1.5, 1.5);
+  }
+  ctx.fillStyle = '#2c3a5c';
+  ctx.font = '600 26px Georgia, serif';
+  ctx.fillText('Kun tartibi · 25-may', 34, 58);
+  ctx.strokeStyle = '#9fb2cc';
+  ctx.lineWidth = 1.4;
+  const rows: [string, string][] = [
+    ['07:50', 'Kirish, navbatchi Ergash aka'],
+    ['08:00', "Muzey ko'rgazmasi (Tursunoy opa)"],
+    ['08:30', 'Sinf soati, 202-xona'],
+    ['09:15', 'Hovlida mashq'],
+    ['09:40', 'Tanaffus'],
+    ['10:00', 'Marosim boshlanadi'],
+    ['10:45', "Oxirgi qo'ng'iroq"],
+  ];
+  rows.forEach(([t, what], i) => {
+    const y = 120 + i * 54;
+    ctx.beginPath();
+    ctx.moveTo(24, y + 14);
+    ctx.lineTo(456, y + 14);
+    ctx.stroke();
+    ctx.fillStyle = '#3b6fb0';
+    ctx.font = '600 19px Georgia, serif';
+    ctx.fillText(t, 34, y);
+    ctx.fillStyle = '#24315a';
+    ctx.font = 'italic 600 19px "Segoe Print", cursive';
+    ctx.fillText(what, 108, y);
+  });
+  // the last line circled in red pencil
+  ctx.strokeStyle = 'rgba(200,40,40,0.75)';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.ellipse(170, 120 + 6 * 54 - 7, 150, 22, -0.03, 0, Math.PI * 2);
+  ctx.stroke();
+  // a yellow sticky note in the guard's hand
+  ctx.save();
+  ctx.translate(300, 540);
+  ctx.rotate(0.06);
+  ctx.shadowColor = 'rgba(0,0,0,0.25)';
+  ctx.shadowBlur = 10;
+  ctx.shadowOffsetY = 4;
+  ctx.fillStyle = '#f7e27a';
+  ctx.fillRect(-150, -62, 300, 124);
+  ctx.shadowColor = 'transparent';
+  ctx.fillStyle = '#3a3320';
+  ctx.font = 'italic 600 18px "Segoe Print", cursive';
+  ctx.textAlign = 'center';
+  ctx.fillText('Topilgan narsalar', 0, -22);
+  ctx.fillText('qorovulxonada.', 0, 4);
+  ctx.fillText('Tanaffusda oling!', 0, 30);
+  ctx.restore();
+}
+
+/** Both pages of the open class journal, for reading it in your hands. */
+export function makeJournalSpread(): { left: THREE.CanvasTexture; right: THREE.CanvasTexture } {
+  const [a, ca] = canvas(480, 640);
+  drawJournalPage(ca, 480, 640);
+  const [b, cb] = canvas(480, 640);
+  drawSchedulePage(cb);
+  return { left: toTex(a), right: toTex(b) };
 }

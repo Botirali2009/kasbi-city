@@ -41,6 +41,7 @@ export class Person {
 
   constructor(model: THREE.Object3D, clips: THREE.AnimationClip[]) {
     this.root.add(model);
+    clips = clips.map(inPlace);
     this.mixer = new THREE.AnimationMixer(model);
     for (const c of clips) this.actions.set(c.name, this.mixer.clipAction(c));
     model.traverse((o) => {
@@ -136,6 +137,44 @@ export class Person {
       if (this.jaw) this.turnBone(this.jaw, Math.max(0, Math.sin(this.talkT * 13) * 0.09 + Math.sin(this.talkT * 5.3) * 0.04), 0);
     } else this.talkT = 0;
   }
+}
+
+/**
+ * Rocketbox walks carry the stride in the root bone's position: the body would walk away from where the game
+ * puts it and snap back each cycle. Remove the steady drift (keep the bob), so people walk on the spot.
+ */
+const inPlaceCache = new WeakMap<THREE.AnimationClip, THREE.AnimationClip>();
+function inPlace(c: THREE.AnimationClip): THREE.AnimationClip {
+  const hit = inPlaceCache.get(c);
+  if (hit) return hit;
+  let out = c;
+  const tr = c.tracks.find((t) => /^Bip01\.position$/.test(t.name));
+  if (tr && tr.times.length > 2) {
+    const v = tr.values;
+    const n = tr.times.length;
+    const T = tr.times[n - 1] - tr.times[0];
+    const drift = [0, 1, 2].map((k) => v[(n - 1) * 3 + k] - v[k]);
+    const range = [0, 1, 2].map((k) => {
+      let lo = Infinity, hi = -Infinity;
+      for (let i = 0; i < n; i++) {
+        lo = Math.min(lo, v[i * 3 + k]);
+        hi = Math.max(hi, v[i * 3 + k]);
+      }
+      return hi - lo;
+    });
+    const big = drift.map((d, k) => Math.abs(d) > 0.5 * range[k] && range[k] > 1e-4);
+    if (big.some(Boolean) && T > 0) {
+      const nv = new Float32Array(v.length);
+      for (let i = 0; i < n; i++) {
+        const f = (tr.times[i] - tr.times[0]) / T;
+        for (let k = 0; k < 3; k++) nv[i * 3 + k] = big[k] ? v[i * 3 + k] - drift[k] * f : v[i * 3 + k];
+      }
+      const nt = new THREE.VectorKeyframeTrack(tr.name, Array.from(tr.times), Array.from(nv));
+      out = new THREE.AnimationClip(c.name, c.duration, c.tracks.map((t) => (t === tr ? nt : t)));
+    }
+  }
+  inPlaceCache.set(c, out);
+  return out;
 }
 
 async function loadPerson(file: string): Promise<{ scene: THREE.Object3D; clips: THREE.AnimationClip[] }> {
@@ -299,13 +338,44 @@ export async function createGuard(): Promise<{ person: Person; torch: THREE.Spot
  * Women of chapter 2, from Microsoft Rocketbox (MIT, see CREDITS.md): class teacher Gulnora opa
  * ("Business_Female_03") and the player's mother ("Female_Adult_11"), scaled to a real height.
  */
-export async function createWoman(kind: 'teacher' | 'mom'): Promise<Person> {
-  const { scene, clips } = await loadPerson(kind === 'teacher' ? 'teacher.glb' : 'mom.glb');
+export async function createWoman(kind: 'teacher' | 'mom' | 'tursunoy'): Promise<Person> {
+  // Tursunoy opa, the old history teacher who keeps the museum: "Female_Adult_06"
+  const { scene, clips } = await loadPerson(`${kind}.glb`);
   const model = SkeletonUtils.clone(scene);
-  fitHeight(model, kind === 'teacher' ? 1.66 : 1.62);
+  fitHeight(model, kind === 'teacher' ? 1.66 : kind === 'mom' ? 1.62 : 1.58);
   const person = new Person(model, clips);
   person.play('Idle', 0.01);
   return person;
+}
+
+/** Dilnoza's phone from the guard's lost-property box: soft blue case with a "D.K." sticker on the back. */
+export function makeHerPhone(): THREE.Group {
+  const { group } = makePhone(0x5d8fd6);
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 64;
+  const x = c.getContext('2d')!;
+  x.fillStyle = '#f6f1e2';
+  x.fillRect(0, 0, 128, 64);
+  x.fillStyle = '#1f3c6e';
+  x.font = '700 40px Arial';
+  x.textAlign = 'center';
+  x.textBaseline = 'middle';
+  x.fillText('D.K.', 64, 34);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  const sticker = new THREE.Mesh(new THREE.PlaneGeometry(0.03, 0.015), new THREE.MeshStandardMaterial({ map: t, roughness: 0.7 }));
+  sticker.position.set(0, -0.02, -0.0045);
+  sticker.rotation.y = Math.PI;
+  group.add(sticker);
+  group.traverse((o) => ((o as THREE.Mesh).renderOrder = 0));
+  // held up to you by the back, so the sticker faces you
+  group.rotation.y = Math.PI;
+  const holder = new THREE.Group();
+  holder.add(group);
+  holder.scale.setScalar(2.2);
+  holder.visible = false;
+  return holder;
 }
 
 /** Sardor: the classmate on the phone. Returns a small portrait (data URL) for the call screen. */
@@ -350,12 +420,12 @@ export async function renderPortrait(file = 'sardor.glb', size = 256): Promise<s
 }
 
 /** A modern smartphone: thin metal frame, rounded corners, black glass with a narrow bezel, camera bump on the back. */
-function makePhone(): { group: THREE.Group; screen: THREE.Vector3[] } {
+function makePhone(caseColor?: number): { group: THREE.Group; screen: THREE.Vector3[] } {
   const W = 0.0716, H = 0.1476, D = 0.0078;
   const g = new THREE.Group();
-  const frame = new THREE.MeshStandardMaterial({ color: 0x3a3d44, roughness: 0.28, metalness: 0.85 });
+  const frame = new THREE.MeshStandardMaterial({ color: caseColor ?? 0x3a3d44, roughness: caseColor ? 0.6 : 0.28, metalness: caseColor ? 0.05 : 0.85 });
   const glass = new THREE.MeshStandardMaterial({ color: 0x050608, roughness: 0.08, metalness: 0.1 });
-  const back = new THREE.MeshStandardMaterial({ color: 0x23262d, roughness: 0.4, metalness: 0.3 });
+  const back = new THREE.MeshStandardMaterial({ color: caseColor ?? 0x23262d, roughness: caseColor ? 0.65 : 0.4, metalness: caseColor ? 0.05 : 0.3 });
   const body = new THREE.Mesh(new RoundedBoxGeometry(W, H, D, 4, 0.0085), frame);
   g.add(body);
   // front glass and back panel, inset into the frame
@@ -422,6 +492,45 @@ export interface PlayerBody {
   setOutfit: (o: 'hoodie' | 'shirt') => void;
 }
 
+/** Where the phone sits in the hand (m): along the fingers from the knuckles, up the hand, off the palm. */
+/** The grip: finger curl (base, middle, tip joints, rad), the phone's turn in the hand, how high it sits, its gap off the fingers. */
+export const GRIP = { c0: 0.2, c1: 1.25, c2: 0.95, a: 0.5, y: -0.03, z: 0.004, s: 1, tx: 0, ty: -0.4, tz: 0 };
+if (typeof location !== 'undefined') {
+  const q = /[?&]grip=([-\d.,]+)/.exec(location.search)?.[1]?.split(',').map(Number);
+  if (q && q.length === 10) Object.assign(GRIP, { c0: q[0], c1: q[1], c2: q[2], a: q[3], y: q[4], z: q[5], s: q[6], tx: q[7], ty: q[8], tz: q[9] });
+}
+
+/** Drop the triangles of a skinned mesh that aren't mostly skinned to the bones named by `keep`. */
+function keepOnly(m: THREE.SkinnedMesh, keep: RegExp) {
+  const bones = m.skeleton.bones.map((b) => keep.test(b.name));
+  const g = m.geometry.clone();
+  const si = g.getAttribute('skinIndex');
+  const sw = g.getAttribute('skinWeight');
+  const ok = (v: number) => {
+    let w = 0;
+    for (let k = 0; k < 4; k++) if (bones[si.getComponent(v, k)]) w += sw.getComponent(v, k);
+    return w > 0.5;
+  };
+  const idx = g.index ? Array.from(g.index.array) : Array.from({ length: g.getAttribute('position').count }, (_, i) => i);
+  const out: number[] = [];
+  for (let i = 0; i < idx.length; i += 3) if (ok(idx[i]) && ok(idx[i + 1]) && ok(idx[i + 2])) out.push(idx[i], idx[i + 1], idx[i + 2]);
+  g.setIndex(out);
+  // keep the material groups pointing at what is left
+  g.clearGroups();
+  if (m.geometry.groups.length) {
+    const tri = new Set<number>();
+    for (let i = 0; i < idx.length; i += 3) if (ok(idx[i]) && ok(idx[i + 1]) && ok(idx[i + 2])) tri.add(i);
+    let start = 0;
+    for (const gr of m.geometry.groups) {
+      let count = 0;
+      for (let i = gr.start; i < gr.start + gr.count; i += 3) if (tri.has(i)) count += 3;
+      g.addGroup(start, count, gr.materialIndex ?? 0);
+      start += count;
+    }
+  }
+  m.geometry = g;
+}
+
 /**
  * The player's own body, Microsoft Rocketbox "Male_Adult_08" (MIT). One copy walks under the camera with its
  * head hidden; a second, attached to the camera, is frozen in Rocketbox's own texting pose and placed so the
@@ -440,22 +549,13 @@ export async function createPlayerBody(): Promise<PlayerBody> {
   const armModel = SkeletonUtils.clone(scene);
   fitHeight(armModel, 1.76);
   hideMaterials(armModel, /head|opacity/i);
-  // only the right hand and forearm should show: fold the left arm away and cut off the chest beside the phone
-  armModel.getObjectByName('Bip01_L_Clavicle')?.scale.setScalar(0.001);
-  const clip = new THREE.Plane(new THREE.Vector3(1, 0, 0), 0.045);
-  const clipLocal = clip.clone();
+  // only the right forearm and hand are kept: every triangle skinned mostly to other bones is dropped
   armModel.traverse((o) => {
-    const m = o as THREE.Mesh;
+    const m = o as THREE.SkinnedMesh;
     if (!m.isMesh) return;
     m.frustumCulled = false;
     m.renderOrder = 10;
-    const mats = Array.isArray(m.material) ? m.material : [m.material];
-    const out = mats.map((mat) => {
-      const c = mat.clone();
-      c.clippingPlanes = [clip];
-      return c;
-    });
-    m.material = Array.isArray(m.material) ? out : out[0];
+    if (m.isSkinnedMesh) keepOnly(m, /^Bip01_R_(Forearm|ForeTwist|Hand|Finger)/);
   });
   const text = clips.find((c) => c.name === 'Text');
   if (text) {
@@ -469,21 +569,37 @@ export async function createPlayerBody(): Promise<PlayerBody> {
     armModel.getObjectByName(n)?.getWorldPosition(v);
     return v;
   };
+  // curl the four fingers round the phone's edge (Rocketbox finger joints bend about their local y)
+  const bend = new THREE.Quaternion();
+  for (const f of [1, 2, 3, 4]) {
+    for (const [suffix, ang] of [
+      ['', GRIP.c0],
+      ['1', GRIP.c1],
+      ['2', GRIP.c2],
+    ] as const) {
+      const bn = armModel.getObjectByName(`Bip01_R_Finger${f}${suffix}`);
+      if (bn) bn.quaternion.multiply(bend.setFromAxisAngle(new THREE.Vector3(0, 1, 0), ang * GRIP.s));
+    }
+  }
+  // the thumb: turned so it lies along the right edge rather than across the screen
+  armModel.getObjectByName('Bip01_R_Finger0')?.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(GRIP.tx, GRIP.ty, GRIP.tz)));
+  armModel.updateMatrixWorld(true);
   const wrist = P('Bip01_R_Hand'), mid = P('Bip01_R_Finger2'), idx = P('Bip01_R_Finger1'), pinky = P('Bip01_R_Finger4'), eye = P('Bip01_Head').add(new THREE.Vector3(0, 0.09, 0.08));
-  // the phone lies along the hand, screen turned to the eyes
-  const up = mid.clone().sub(wrist).normalize();
+  const pip = P('Bip01_R_Finger21');
+  const fing = mid.clone().sub(wrist).normalize();
   const side = idx.clone().sub(pinky).normalize();
-  const n = new THREE.Vector3().crossVectors(side, up).normalize();
+  const n = new THREE.Vector3().crossVectors(side, fing).normalize();
   if (n.dot(eye.clone().sub(wrist)) < 0) n.negate();
+  // the phone rests on the palm, screen to the eyes; its left edge lies at the middle finger joints,
+  // so the fingers wrap round that edge and the thumb lies along the right side
   const Z = n.clone();
-  const Y = up.clone().sub(Z.clone().multiplyScalar(up.dot(Z))).normalize();
+  const Y = side.clone().sub(Z.clone().multiplyScalar(side.dot(Z))).normalize().applyAxisAngle(Z, GRIP.a);
   const X = new THREE.Vector3().crossVectors(Y, Z);
-  // in the grip: fingertips curl round the phone's left edge, the thumb rests on the screen
-  const center = wrist
+  const center = pip
     .clone()
-    .add(up.clone().multiplyScalar(0.06))
-    .add(n.clone().multiplyScalar(0.038))
-    .add(X.clone().multiplyScalar(0.032));
+    .add(X.clone().multiplyScalar(0.0716 / 2))
+    .add(Y.clone().multiplyScalar(GRIP.y))
+    .add(Z.clone().multiplyScalar(0.0078 / 2 + GRIP.z));
   const phoneInModel = new THREE.Matrix4().makeBasis(X, Y, Z).setPosition(center);
   // where the phone should be in camera space: centred a little low, ~20 cm away, tilted back slightly
   const phoneInCam = new THREE.Matrix4().compose(
@@ -495,6 +611,7 @@ export async function createPlayerBody(): Promise<PlayerBody> {
   holder.add(armModel);
   holder.matrixAutoUpdate = false;
   holder.matrix.copy(phoneInCam.clone().multiply(phoneInModel.clone().invert()));
+
   const arm = new THREE.Group();
   arm.add(holder);
   const phone = makePhone();
@@ -507,10 +624,6 @@ export async function createPlayerBody(): Promise<PlayerBody> {
     phone.screen.forEach((c, i) => screenCorners[i].copy(c).applyMatrix4(phone.group.matrixWorld));
     return screenCorners;
   };
-  // the cut plane is given in camera space; keep it there as the camera moves
-  const pose = () => {
-    arm.parent?.updateWorldMatrix(true, false);
-    if (arm.parent) clip.copy(clipLocal).applyMatrix4(arm.parent.matrixWorld);
-  };
+  const pose = () => undefined;
   return { body, arm, screenWorld, pose, setOutfit: () => undefined };
 }
