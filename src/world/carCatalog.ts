@@ -118,9 +118,9 @@ export const CAR_CATALOG: Record<CarModelId, CarModelSpec> = {
     trunkHeightRatio: 0.92,
     interiorEyePos: [-0.30, 1.38, 0.80],
     interiorLookAt: [-0.12, 1.18, 2.20],
-    paintMats: ['material_3', 'material_13'],
+    paintMats: ['material_3'],
     tailMats: ['material_2', 'material_12'],
-    headMats: ['material_8'],
+    headMats: ['material_11'],
     tintPaint: true,
     specs: {
       topSpeedKmh: 118,

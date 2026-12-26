@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import * as THREE_DEBUG from 'three';
 import {
   ChevronLeft as DriveLeft,
   ChevronRight as DriveRight,
@@ -61,6 +62,7 @@ import {
   Wind,
   Wrench,
   X,
+  Route,
 } from 'lucide-react';
 import { SPOTS } from '../engine/constants';
 import { SchoolEngine } from '../engine/schoolEngine';
@@ -379,7 +381,8 @@ export default function SchoolWalkthrough() {
   const [savedBuilds, setSavedBuilds] = useState<SavedGarageBuild[]>(() =>
     typeof window !== 'undefined' ? loadSavedBuilds() : [],
   );
-  const [showMapPicker, setShowMapPicker] = useState(false);
+  // The start screen shows the school; the garage opens only when the player asks for it.
+  const [menuScreen, setMenuScreen] = useState<'school' | 'garage'>('school');
   const garageDragRef = useRef<{ active: boolean; lastX: number; lastY: number }>({
     active: false,
     lastX: 0,
@@ -449,6 +452,8 @@ export default function SchoolWalkthrough() {
       onError: (msg) => setErrorMsg(msg),
     });
     engineRef.current = engine;
+    // Test hook for automated screenshots only: needs ?kcdebug in the address.
+    if (window.location.search.includes('kcdebug')) Object.assign(window, { __kc: engine, __kcSpots: SPOTS, __THREE: THREE_DEBUG });
 
     return () => {
       engine.dispose();
@@ -535,6 +540,7 @@ export default function SchoolWalkthrough() {
   const handleReturnToStart = () => {
     setPauseView('menu');
     setStartView('home');
+    setMenuScreen('school');
     setOpenPanel('none');
     engineRef.current?.returnToStartMenu();
   };
@@ -1844,7 +1850,7 @@ export default function SchoolWalkthrough() {
                 <button
                   type="button"
                   onClick={() => {
-                    setShowMapPicker(false);
+                    setMenuScreen('garage');
                     setStartView('home');
                     engineRef.current?.openGarage();
                   }}
@@ -2095,11 +2101,12 @@ export default function SchoolWalkthrough() {
         </div>
       )}
 
-      {/* Bosh sahifa: Full-viewport 3D Car Garage / Showroom with model switcher, paint kraska, and map picker */}
+      {/* Bosh sahifa: school start menu over a slow fly-around of the school; the 3D garage opens from it */}
       {!started && !errorMsg && (
         <div
           className="fixed inset-0 z-40 flex flex-col justify-between p-4 sm:p-6 select-none"
           onPointerDown={(e) => {
+            if (menuScreen !== 'garage') return;
             if ((e.target as HTMLElement).closest('button, input, label, [data-garage-ui="true"]')) return;
             garageDragRef.current = { active: true, lastX: e.clientX, lastY: e.clientY };
           }}
@@ -2125,10 +2132,26 @@ export default function SchoolWalkthrough() {
         >
           {/* Top Bar: Minimal Brand Title + Quality/Settings controls */}
           <div className="flex items-start justify-between gap-4 pointer-events-none">
+            {menuScreen === 'garage' ? (
             <div className="pointer-events-auto">
-              <div data-garage-ui="true" className="rounded-2xl border border-white/12 bg-[#0d1520]/82 px-4 py-2.5 shadow-2xl backdrop-blur-md">
+              <div data-garage-ui="true" className="flex items-start gap-3 rounded-2xl border border-white/12 bg-[#0d1520]/82 px-3 py-2.5 shadow-2xl backdrop-blur-md">
+                <button
+                  type="button"
+                  aria-label="Maktabga qaytish"
+                  title="Maktabga qaytish"
+                  onClick={() => {
+                    setGaragePanelOpen(false);
+                    setStartView('home');
+                    setMenuScreen('school');
+                    engineRef.current?.closeGarage();
+                  }}
+                  className="mt-0.5 w-9 h-9 shrink-0 rounded-xl bg-white/8 hover:bg-white/16 text-slate-100 inline-flex items-center justify-center cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+                </button>
+                <div>
                 <div className="text-[11px] font-medium text-sky-400">
-                  3D Garaj · Kasbi-city
+                  Garaj
                 </div>
                 <div className="mt-0.5 flex items-baseline gap-2.5">
                   <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white">
@@ -2138,11 +2161,15 @@ export default function SchoolWalkthrough() {
                     {SHOWROOM_CARS.find((c) => c.id === selectedCar)?.tag}
                   </span>
                 </div>
+                </div>
               </div>
-              {startView === 'home' && !showMapPicker && (
+              {startView === 'home' && (
                 <GarageSpecsStrip modelId={selectedCar} />
               )}
             </div>
+            ) : (
+              <div />
+            )}
 
             <div data-garage-ui="true" className="pointer-events-auto flex items-center gap-2">
               {startView !== 'home' ? (
@@ -2172,6 +2199,7 @@ export default function SchoolWalkthrough() {
                       </button>
                     ))}
                   </div>
+                  {menuScreen === 'garage' && (
                   <button
                     type="button"
                     aria-pressed={garagePanelOpen}
@@ -2183,8 +2211,9 @@ export default function SchoolWalkthrough() {
                     }`}
                   >
                     <Wrench className="w-4 h-4" aria-hidden="true" />
-                    <span className="hidden sm:inline">Garaj</span>
+                    <span className="hidden sm:inline">Sozlash</span>
                   </button>
+                  )}
                   <button
                     type="button"
                     disabled={loading.active || !loading.ready}
@@ -2208,7 +2237,7 @@ export default function SchoolWalkthrough() {
           </div>
 
           {/* Center area: open canvas for 360° dragging + optional right-side GaragePanel */}
-          {startView === 'home' && !showMapPicker && (
+          {menuScreen === 'garage' && startView === 'home' && (
             <div className="flex-1 flex items-end justify-end relative pointer-events-none py-2">
               <div className="w-full flex items-end justify-center pointer-events-none">
                 <div className="text-[11px] text-slate-400/80 tracking-wide">
@@ -2284,73 +2313,94 @@ export default function SchoolWalkthrough() {
             </div>
           )}
 
-          {/* Map Selection Modal after clicking "O'ynash" */}
-          {startView === 'home' && showMapPicker && (
-            <div
-              data-garage-ui="true"
-              className="mx-auto my-auto w-full max-w-2xl rounded-2xl border border-white/16 bg-[#0d1520]/94 p-5 sm:p-6 shadow-2xl backdrop-blur-lg"
-            >
-              <div className="flex items-center justify-between mb-4">
-                <div>
-                  <div className="text-[10px] font-semibold uppercase tracking-[0.2em] text-sky-400">
-                    Xaritani tanlang
+          {/* School start menu: the school itself is the backdrop (slow camera fly-around) */}
+          {menuScreen === 'school' && startView === 'home' && (
+            <div className="flex-1 flex items-end pointer-events-none">
+              <div
+                data-garage-ui="true"
+                className="pointer-events-auto w-full max-w-[380px] rounded-2xl border border-white/14 bg-[#0d1520]/84 p-5 shadow-2xl backdrop-blur-md"
+              >
+                <div className="text-[11px] font-semibold uppercase tracking-[0.2em] text-sky-400">Kasbi tumani</div>
+                <h1 className="mt-1 text-3xl font-bold tracking-tight text-white">Kasbi-city</h1>
+                <p className="mt-1 text-sm text-slate-300">Maktab, darslar va tuman hayoti</p>
+
+                {loading.active && (
+                  <div className="mt-4">
+                    <div className="flex items-center justify-between text-[11px] text-slate-400">
+                      <span className="truncate pr-2">{loading.stage}</span>
+                      <span className="font-mono-data tabular-nums text-sky-300">{loading.percent}%</span>
+                    </div>
+                    <div className="mt-1 h-1.5 rounded-full bg-white/10 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-sky-400 transition-[width] duration-200"
+                        style={{ width: `${Math.max(4, Math.min(100, loading.percent))}%` }}
+                      />
+                    </div>
                   </div>
-                  <h2 className="mt-0.5 text-xl font-bold text-white">Qayerda boshlaysiz?</h2>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowMapPicker(false)}
-                  aria-label="Yopish"
-                  className="w-9 h-9 rounded-xl bg-white/8 hover:bg-white/16 text-slate-200 inline-flex items-center justify-center cursor-pointer"
-                >
-                  <X className="w-4 h-4" aria-hidden="true" />
-                </button>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowMapPicker(false);
-                    engineRef.current?.launchWithMap('school');
-                  }}
-                  className="group text-left rounded-xl border border-sky-400/30 hover:border-sky-400/80 bg-gradient-to-br from-sky-950/80 to-[#111c2d] p-4 transition-all cursor-pointer"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="w-10 h-10 rounded-lg bg-sky-500/20 text-sky-300 inline-flex items-center justify-center">
-                      <House className="w-5 h-5" aria-hidden="true" />
+                )}
+
+                <div className="mt-4 space-y-2">
+                  <button
+                    type="button"
+                    disabled={loading.active || !loading.ready}
+                    onClick={handleStartContinue}
+                    className={`w-full h-12 flex items-center justify-center gap-2 rounded-xl font-bold text-sm tracking-wide transition-colors ${
+                      loading.active || !loading.ready
+                        ? 'bg-white/10 text-slate-400 cursor-not-allowed'
+                        : 'bg-[#1f53bd] hover:bg-[#2563eb] active:bg-[#1a449b] text-white cursor-pointer shadow-lg shadow-blue-900/40'
+                    }`}
+                  >
+                    <Play className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>
+                      {loading.active || !loading.ready ? 'Yuklanmoqda...' : hud.hasSave ? 'Davom etish' : "O'ynash"}
                     </span>
-                    <Play className="w-4 h-4 text-sky-300 opacity-70 group-hover:opacity-100" aria-hidden="true" />
-                  </div>
-                  <div className="mt-3 text-base font-bold text-white">Kasbi maktabi</div>
-                  <div className="mt-1 text-xs text-slate-300 leading-relaxed">
-                    Maktab binosi, darslar, tuman ko'chalari, bog' va do'konlar
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowMapPicker(false);
-                    engineRef.current?.launchWithMap('highway');
-                  }}
-                  className="group text-left rounded-xl border border-emerald-400/30 hover:border-emerald-400/80 bg-gradient-to-br from-emerald-950/75 to-[#111c2d] p-4 transition-all cursor-pointer"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="w-10 h-10 rounded-lg bg-emerald-500/20 text-emerald-300 inline-flex items-center justify-center">
+                  </button>
+
+                  <div className="flex items-center gap-2">
+                    {hud.hasSave && (
+                      <button
+                        type="button"
+                        disabled={loading.active || !loading.ready}
+                        onClick={handleStartNewGame}
+                        className="flex-1 h-11 flex items-center justify-center gap-2 rounded-xl border border-white/12 bg-white/6 hover:bg-white/12 text-xs font-semibold text-slate-100 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+                      >
+                        <RotateCcw className="w-4 h-4 shrink-0 text-slate-300" aria-hidden="true" />
+                        <span>Yangi o'yin</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      aria-label="Garaj"
+                      title="Garaj"
+                      onClick={() => {
+                        setMenuScreen('garage');
+                        engineRef.current?.openGarage();
+                      }}
+                      className={`${hud.hasSave ? 'w-11' : 'flex-1'} h-11 flex items-center justify-center rounded-xl border border-sky-400/30 bg-sky-500/12 hover:bg-sky-500/25 text-sky-200 transition-colors cursor-pointer`}
+                    >
                       <Car className="w-5 h-5" aria-hidden="true" />
-                    </span>
-                    <Play className="w-4 h-4 text-emerald-300 opacity-70 group-hover:opacity-100" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Magistral shahar"
+                      title="Magistral shahar"
+                      disabled={loading.active || !loading.ready}
+                      onClick={() => {
+                        engineRef.current?.launchWithMap('highway');
+                        requestDesktopPointerLock();
+                      }}
+                      className={`${hud.hasSave ? 'w-11' : 'flex-1'} h-11 flex items-center justify-center rounded-xl border border-emerald-400/30 bg-emerald-500/12 hover:bg-emerald-500/25 text-emerald-200 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed`}
+                    >
+                      <Route className="w-5 h-5" aria-hidden="true" />
+                    </button>
                   </div>
-                  <div className="mt-3 text-base font-bold text-white">Magistral shahar</div>
-                  <div className="mt-1 text-xs text-slate-300 leading-relaxed">
-                    Keng 4 qatorli trassa, yangi shahar binolari va erkin haydash
-                  </div>
-                </button>
+                </div>
               </div>
             </div>
           )}
 
           {/* Bottom Garage Controls Bar (Cars + Paint Kraska + O'ynash button) */}
-          {startView === 'home' && !showMapPicker && (
+          {menuScreen === 'garage' && startView === 'home' && (
             <div
               data-garage-ui="true"
               className="w-full max-w-5xl mx-auto rounded-2xl border border-white/14 bg-[#0d1520]/88 p-3 sm:p-4 shadow-2xl backdrop-blur-md space-y-3"
@@ -2445,7 +2495,11 @@ export default function SchoolWalkthrough() {
                   <button
                     type="button"
                     disabled={loading.active || !loading.ready}
-                    onClick={() => setShowMapPicker(true)}
+                    onClick={() => {
+                      setGaragePanelOpen(false);
+                      engineRef.current?.launchWithMap('school');
+                      requestDesktopPointerLock();
+                    }}
                     className={`h-12 px-7 flex items-center justify-center gap-2 rounded-xl font-bold text-sm tracking-wide transition-colors ${
                       loading.active || !loading.ready
                         ? 'bg-white/10 text-slate-400 cursor-not-allowed'

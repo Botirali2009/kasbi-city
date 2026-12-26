@@ -301,6 +301,16 @@ export class SchoolEngine {
   private highwayCity: HighwayCityHandle | null = null;
   private showroom: ShowroomHandle | null = null;
   private showroomActive = false;
+  /** Start menu shows the school by default; the garage showroom only when the player opens it. */
+  private menuGarage = false;
+  /** Studio reflections for the garage (built once), and the world lighting to put back on exit. */
+  private showroomEnvRT: THREE.WebGLRenderTarget | null = null;
+  private showroomSavedEnv: {
+    env: THREE.Texture | null;
+    envIntensity: number;
+    bg: THREE.Color | THREE.Texture | null;
+    fog: THREE.Fog | THREE.FogExp2 | null;
+  } | null = null;
   private selectedCarModel: CarModelId = 'onix';
   private selectedCarColor = 0x1e40af;
   private selectedCarTint = false;
@@ -611,6 +621,16 @@ export class SchoolEngine {
 
     const maxAniso = Math.min(this.renderer.capabilities.getMaxAnisotropy(), q.anisotropy);
     this.matLib = createMaterialLibrary(maxAniso, this.isSoftwareGl, this.settings.quality);
+    // Ceilings only face down, so sun, sky and environment light barely reach them and big rooms
+    // (canteen, library, halls) rendered them pitch black. A faint emissive stands in for the light
+    // that bounces off the floor and walls in a real room.
+    {
+      const ceil = this.matLib.mats.ceiling as THREE.MeshStandardMaterial | undefined;
+      if (ceil) {
+        ceil.emissive.setHex(0xf3f1ea);
+        ceil.emissiveIntensity = 0.26;
+      }
+    }
 
     // Fallback procedural sky dome (scaled inside camera.far so Low far=320 never clips the sky!)
     const skyGeo = new THREE.SphereGeometry(260, 28, 14);
@@ -727,6 +747,7 @@ export class SchoolEngine {
     // 3D Garage / Showroom turntable stage for the main screen
     this.showroom = buildShowroomStage();
     this.scene.add(this.showroom.group);
+    this.showroom.group.visible = false;
 
     // Stage 10: Rideable courtyard bicycle, drivable brand-free Sardor sedan, and crosswalk-obeying traffic
     this.transport = buildTransportSystem(this.col, this.interactionRegistry, {
@@ -1364,6 +1385,31 @@ export class SchoolEngine {
       }
     }
     this.showroom.group.visible = true;
+    // Cars need studio reflections to look like painted metal; the school's sky HDRI or low-quality
+    // mode (no environment at all) left them flat and the garage background black.
+    if (!this.showroomEnvRT && !this.contextLost) {
+      try {
+        const pmrem = new THREE.PMREMGenerator(this.renderer);
+        const room = new RoomEnvironment();
+        this.showroomEnvRT = pmrem.fromScene(room, 0.03);
+        room.dispose();
+        pmrem.dispose();
+      } catch {
+        this.showroomEnvRT = null;
+      }
+    }
+    this.showroomSavedEnv = {
+      env: this.scene.environment,
+      envIntensity: this.scene.environmentIntensity,
+      bg: this.scene.background as THREE.Color | THREE.Texture | null,
+      fog: this.scene.fog as THREE.Fog | THREE.FogExp2 | null,
+    };
+    if (this.showroomEnvRT) {
+      this.scene.environment = this.showroomEnvRT.texture;
+      this.scene.environmentIntensity = 0.85;
+    }
+    this.scene.background = new THREE.Color(0x14181e);
+    this.scene.fog = null;
     this.showroom.setCar(this.selectedCarModel, this.selectedCarColor);
     this.showroom.setConfig(this.selectedCarConfig);
     this.footsteps.updateAmbient(0.016, 0, false, 0);
@@ -1374,6 +1420,13 @@ export class SchoolEngine {
     this.showroom.group.visible = false;
     if (!this.showroomActive) return;
     this.showroomActive = false;
+    if (this.showroomSavedEnv) {
+      this.scene.environment = this.showroomSavedEnv.env;
+      this.scene.environmentIntensity = this.showroomSavedEnv.envIntensity;
+      this.scene.background = this.showroomSavedEnv.bg;
+      this.scene.fog = this.showroomSavedEnv.fog;
+      this.showroomSavedEnv = null;
+    }
     for (const entry of this.showroomVisibilityBackups) {
       entry.obj.visible = entry.vis;
     }
@@ -1382,6 +1435,7 @@ export class SchoolEngine {
 
   public launchWithMap(mode: 'school' | 'highway'): void {
     if (this.isPreloading) return;
+    this.menuGarage = false;
     this.footsteps.unlock();
     this.exitShowroom();
     this.paused = false;
@@ -1406,7 +1460,16 @@ export class SchoolEngine {
     if (document.pointerLockElement === this.renderer?.domElement) {
       document.exitPointerLock?.();
     }
+    this.menuGarage = true;
     this.enterShowroom();
+    this.emitHud();
+  }
+
+  /** Leave the garage showroom and go back to the school start menu. */
+  public closeGarage(): void {
+    this.menuGarage = false;
+    this.exitShowroom();
+    this.introAngle = 0;
     this.emitHud();
   }
 
@@ -1416,6 +1479,7 @@ export class SchoolEngine {
 
   public startNewGame(): void {
     if (this.isPreloading) return;
+    this.menuGarage = false;
     this.footsteps.unlock();
     this.exitShowroom();
     this.paused = false;
@@ -1448,6 +1512,9 @@ export class SchoolEngine {
       this.interactables?.setPcLightActive(false);
       this.callbacks.onPcSessionChange(null);
     }
+    if (this.mapMode !== 'school') this.setMapMode('school');
+    this.menuGarage = false;
+    this.exitShowroom();
     this.paused = false;
     this.started = false;
     this.restoredSaveOnBoot = hasSavedGame();
@@ -1459,6 +1526,7 @@ export class SchoolEngine {
   }
 
   public teleportToSpot(spot: Spot): void {
+    this.menuGarage = false;
     this.footsteps.unlock();
     this.exitShowroom();
     if (this.mapMode !== 'school') this.setMapMode('school');
@@ -3034,9 +3102,11 @@ export class SchoolEngine {
   private updatePlayer(dt: number): void {
     if (!this.started) {
       this.introAngle += dt * 0.14;
-      const swayX = Math.sin(this.introAngle) * 7.5;
-      const swayZ = 25.5 + Math.cos(this.introAngle * 0.7) * 2.2;
-      this.camera.position.set(swayX, 3.8, swayZ);
+      // Portrait phones need the camera further back so the whole school front fits on screen.
+      const portrait = this.camera.aspect < 0.9;
+      const swayX = Math.sin(this.introAngle) * (portrait ? 4.5 : 7.5);
+      const swayZ = (portrait ? 44 : 25.5) + Math.cos(this.introAngle * 0.7) * 2.2;
+      this.camera.position.set(swayX, portrait ? 4.6 : 3.8, swayZ);
       this.camera.lookAt(0, 5.2, 7.5);
       this.skyMesh.position.set(swayX, 0, swayZ);
       return;
@@ -3520,7 +3590,8 @@ export class SchoolEngine {
 
     if (!this.contextLost) {
       // 3D Garage / Showroom turntable view when not inside a map
-      if (!this.started && this.showroom) {
+      if (!this.started && this.showroomActive && !this.menuGarage) this.exitShowroom();
+      if (!this.started && this.showroom && this.menuGarage) {
         if (!this.showroomActive) this.enterShowroom();
         this.showroom.update(dt, this.camera);
         this.renderer.render(this.scene, this.camera);
@@ -4099,6 +4170,7 @@ export class SchoolEngine {
     this.kasbiDistrict = null;
     this.highwayCity?.dispose();
     this.showroom?.dispose();
+    this.showroomEnvRT?.dispose();
     this.highwayCity = null;
     if (this.taskMarker) {
       this.taskMarker.geometry.dispose();
