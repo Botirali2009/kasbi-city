@@ -20,7 +20,24 @@ import {
 } from './anomalies';
 import { NavbatchiAudio } from './audio';
 import { createGuard, type Person } from './people';
-import { buildGuardRoom, type GuardRoomHandle } from './guardRoom';
+import { buildGuardRoom, ROOM_ORIGIN, type GuardRoomHandle } from './guardRoom';
+import {
+  H_BELL,
+  H_BELL_AT,
+  H_FAST,
+  H_GUARD_1,
+  H_GUARD_2,
+  H_INTERCOM,
+  H_JOURNAL_AGAIN,
+  H_JOURNAL_FIRST,
+  H_MOM,
+  H_RATE,
+  H_SCHOOL,
+  H_START,
+  H_UNKNOWN,
+  H_WAKE_THOUGHT,
+} from './halqaStory';
+import { journalImage, journalThumb, makeJournalCover } from './canvasArt';
 import { BAG_LINES, CLASS_LIST, CLUE_THOUGHTS, LIST_THOUGHT, NOTE_THOUGHT, NOTEBOOK_THOUGHT } from './story';
 import { BY_COUNT, CALL, INTRO, lineDur, ON_MISTAKE, UNKNOWN_SMS, MORNING_SMS, MORNING_THOUGHT, type Line, type PhoneState } from './story';
 
@@ -61,6 +78,10 @@ export interface GameCallbacks {
   onKey?: (has: boolean) => void;
   /** Pictures of the missing girl's traces you have found so far (ids in the order found). */
   onClues?: (found: string[], thumbs: Record<string, string>) => void;
+  /** Chapter 2: the game clock (HH:MM), null hides it. */
+  onClock?: (text: string | null) => void;
+  /** Chapter 2: something within reach can be used (E or the on-screen button). */
+  onPrompt?: (on: boolean) => void;
 }
 
 interface Timed {
@@ -163,6 +184,30 @@ export class NavbatchiGame {
   private nightFog = new THREE.FogExp2(0x030405, 0.022);
   private finalRoomLights: THREE.PointLight[] = [];
   private notebookShown = false;
+  private wakeFade: 'black' | 'white' = 'black';
+  private hemi!: THREE.HemisphereLight;
+  private dayFog = new THREE.FogExp2(0xd8dde2, 0.006);
+  // ---- chapter 2 "Halqa": the 25 May loop
+  private chapter: 1 | 2 = 1;
+  private hDay = 0;
+  private hClock = H_START;
+  private hWakeT = -1;
+  private hTravelT = -1;
+  private hBellT = -1;
+  private hDoorOpen = false;
+  private hDoorT = 0;
+  private hGuardSaid = false;
+  private hIntercomSaid = false;
+  private hJournalOpen = false;
+  private hJournalToday = false;
+  private hPrompt = false;
+  private hClockText = '';
+  private hFast = false;
+  private hNotebook: string[] = [];
+  private hJournalImg = '';
+  private journalPos = new THREE.Vector3();
+  private finalObstacles: Rect[] = [];
+  private homeObstacles: Rect[] = [];
   private finalGlow!: THREE.Group;
   private finalLight!: THREE.PointLight;
   private finalInside!: THREE.Mesh;
@@ -233,6 +278,7 @@ export class NavbatchiGame {
     this.buildFinalRoom();
     this.buildHome();
     this.thumbs = clueThumbs();
+    this.thumbs.journal = journalThumb();
     this.buildMarker(container);
     // soft reflections for metal, glass and plastic
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -243,7 +289,8 @@ export class NavbatchiGame {
     this.mPrev.group.position.set(-MODULE_DX, 0, -MODULE_DZ);
     this.scene.add(this.m0.group, this.mNext.group, this.mPrev.group);
 
-    this.scene.add(new THREE.HemisphereLight(0x8a96a8, 0x2a2620, 0.5));
+    this.hemi = new THREE.HemisphereLight(0x8a96a8, 0x2a2620, 0.5);
+    this.scene.add(this.hemi);
     const addLight = (x: number, z: number, k = 1) => {
       const l = new THREE.PointLight(NORMAL_LIGHT, LIGHT_I * k, 14, 2);
       l.userData.base = LIGHT_I * k;
@@ -290,6 +337,7 @@ export class NavbatchiGame {
       // #/ichki-yakun opens the chapter at corridor 7 (…-toliq: with all five traces found), to see the ending
       const h = window.location.hash;
       if (h.startsWith('#/ichki-yakun')) this.beginAtEnd(h.includes('toliq'));
+      else if (h.startsWith('#/ichki-halqa')) this.startHalqa();
       else this.beginIntro();
     }
   }
@@ -342,6 +390,12 @@ export class NavbatchiGame {
   }
 
   restart(): void {
+    if (this.chapter === 2) {
+      this.hDay = Math.max(0, this.hDay - 1);
+      this.resume();
+      this.hBeginDay();
+      return;
+    }
     this.resetStory();
     this.count = 0;
     this.loops = 0;
@@ -459,7 +513,10 @@ export class NavbatchiGame {
     this.keys.add(e.code);
     if (e.code === 'Escape' && this.phase === 'playing') this.setPhase('paused');
     if ((e.code === 'Space' || e.code === 'Enter') && this.phase === 'playing') this.skipLine();
-    if (e.code === 'KeyE' && this.phase === 'playing') this.answerPhone();
+    if (e.code === 'KeyE' && this.phase === 'playing') {
+      if (this.chapter === 2) this.interact();
+      else this.answerPhone();
+    }
   };
   private onKeyUp = (e: KeyboardEvent) => this.keys.delete(e.code);
   private onMouseMove = (e: MouseEvent) => {
@@ -563,6 +620,7 @@ export class NavbatchiGame {
     if (this.phase === 'playing' || this.phase === 'finale') this.updateStory(dt);
     if (this.phase === 'playing') this.updateUpstairs(dt);
     if (this.phase === 'finished') this.updateEpilogue(dt);
+    if (this.chapter === 2) this.updateHalqa(dt);
     if (this.guard?.root.visible) this.updateGuard(dt);
     this.updateKeyHandover(dt);
     this.updateWorld(dt);
@@ -576,7 +634,10 @@ export class NavbatchiGame {
   };
 
   private applyCamera() {
-    const y = this.area === 'home' ? this.homeEyeY : EYE + Math.sin(this.bob) * 0.028;
+    const y =
+      this.area === 'home'
+        ? this.homeEyeY + (this.chapter === 2 && this.hWakeT < 0 ? Math.sin(this.bob) * 0.028 : 0)
+        : EYE + Math.sin(this.bob) * 0.028;
     this.camera.position.set(this.px, y, this.pz);
     this.camera.rotation.set(this.pitch, this.yaw, 0);
   }
@@ -584,6 +645,12 @@ export class NavbatchiGame {
   private inside(x: number, z: number): boolean {
     const r = RADIUS;
     let ok = false;
+    if (this.area === 'home') return this.insideHome(x, z);
+    if (this.chapter === 2 && this.area === 'corridor') {
+      // no way round the far bend today; 202 is open once you reach it
+      if (x > LC && z > W / 2 + 0.3) return false;
+      if (this.hDoorOpen && z > W / 2 - r) return this.insideRoom202(x, z);
+    }
     const pro = this.area === 'prologue';
     if (!pro && this.backDoor.visible && x < 0 && z < -HP / 2 + 0.12 + r) return false;
     for (const q of pro ? this.room.walkRects : this.walkRects) {
@@ -596,6 +663,26 @@ export class NavbatchiGame {
     for (const o of pro ? this.room.obstacles : this.m0.obstacles) {
       if (x > o.minX - r && x < o.maxX + r && z > o.minZ - r && z < o.maxZ + r) return false;
     }
+    return true;
+  }
+
+  private insideHome(x: number, z: number): boolean {
+    const r = RADIUS;
+    const lx = x - this.home.position.x;
+    const lz = z - this.home.position.z;
+    if (lx < -1.7 + r || lx > 1.7 - r || lz < -2 + r || lz > 2 - r) return false;
+    for (const o of this.homeObstacles) if (lx > o.minX - r && lx < o.maxX + r && lz > o.minZ - r && lz < o.maxZ + r) return false;
+    return true;
+  }
+
+  private insideRoom202(x: number, z: number): boolean {
+    const r = RADIUS;
+    const hw = W / 2;
+    const dx = DOOR_X[1];
+    const inDoor = x > dx - 0.5 + r && x < dx + 0.5 - r && z < hw + 0.4;
+    const inRoom = x > dx - 3.2 + 0.25 + r && x < dx + 3.2 - 0.25 - r && z > hw + 0.15 && z < hw + 6.6 - 0.2 - r;
+    if (!inDoor && !inRoom) return false;
+    for (const o of this.finalObstacles) if (x > o.minX - r && x < o.maxX + r && z > o.minZ - r && z < o.maxZ + r) return false;
     return true;
   }
 
@@ -671,10 +758,17 @@ export class NavbatchiGame {
 
     if (this.px > 2 && this.px < LC - 2) this.visitedCorridor = true;
 
+    if (this.area === 'home') {
+      const lx = this.px - this.home.position.x;
+      const lz = this.pz - this.home.position.z;
+      if (!this.inputLocked && lz > 1.4 && Math.abs(lx + 0.05) < 0.5 && this.hTravelT < 0) this.hGoSchool();
+      return;
+    }
     if (this.area === 'prologue') {
       if (this.room.onStairs(this.px, this.pz) && this.upstairsT < 0) this.goUpstairs();
       return;
     }
+    if (this.chapter === 2) return;
     // ---- loop triggers
     if (this.pz > HP / 2 && this.px > LC - 0.01) {
       this.px -= MODULE_DX;
@@ -756,6 +850,10 @@ export class NavbatchiGame {
   }
 
   private updateSigns() {
+    if (this.chapter === 2) {
+      for (const m of [this.m0, this.mNext, this.mPrev]) m.signBoards.a.visible = m.signBoards.b.visible = false;
+      return;
+    }
     const fwd = this.anomaly ? 0 : this.count + 1;
     const back = this.anomaly ? this.count + 1 : 0;
     const show = (n: number): number | 'exit' => (n >= TARGET ? 'exit' : n);
@@ -874,7 +972,14 @@ export class NavbatchiGame {
     this.exterior.visible = cor;
     this.lights.forEach((l) => (l.visible = cor));
     if (this.home) this.home.visible = a === 'home';
-    this.scene.fog = a === 'home' ? null : this.nightFog;
+    const day = this.chapter === 2;
+    this.scene.fog = a === 'home' ? null : day ? this.dayFog : this.nightFog;
+    this.scene.background = new THREE.Color(day && a !== 'home' ? 0xc9d0d6 : 0x020304);
+    if (this.hemi) this.hemi.intensity = day ? 1.1 : 0.5;
+    this.room.lights.forEach((l) => {
+      l.userData.base ??= l.intensity;
+      l.intensity = l.userData.base * (day ? 2.3 : 1);
+    });
     if (this.guard) this.guard.root.visible = pro;
   }
 
@@ -1040,7 +1145,25 @@ export class NavbatchiGame {
         B(0.42, 0.04, 0.4, legM, dx - 0.28, 0.45, dz - 0.45);
         B(0.42, 0.04, 0.4, legM, dx + 0.28, 0.45, dz - 0.45);
         deskAt.push(new THREE.Vector3(dx, 0.76, dz));
+        this.finalObstacles.push({ minX: dx - 0.62, maxX: dx + 0.62, minZ: dz - 0.68, maxZ: dz + 0.3 });
       }
+    // teacher's desk by the board with the class journal on it (chapter 2)
+    {
+      const tx = cx + 1.75, tz = z1 - 1.05;
+      B(1.2, 0.05, 0.62, deskM, tx, 0.76, tz);
+      B(1.16, 0.6, 0.04, deskM, tx, 0.45, tz - 0.29);
+      for (const lx of [-0.56, 0.56]) B(0.04, 0.74, 0.58, legM, tx + lx, 0.37, tz);
+      this.finalObstacles.push({ minX: tx - 0.62, maxX: tx + 0.62, minZ: tz - 0.33, maxZ: tz + 0.33 });
+      const cover = makeJournalCover();
+      const book = new THREE.Mesh(
+        new THREE.BoxGeometry(0.26, 0.03, 0.34),
+        [legM, legM, new THREE.MeshStandardMaterial({ map: cover, roughness: 0.7 }), legM, legM, legM],
+      );
+      book.position.set(tx - 0.2, 0.8, tz - 0.02);
+      book.rotation.y = Math.PI + 0.15;
+      g.add(book);
+      this.journalPos.set(tx - 0.2, 0.8, tz - 0.02);
+    }
     // your backpack on the first desk by the door
     {
       const bag = new THREE.Group();
@@ -1225,6 +1348,19 @@ export class NavbatchiGame {
     sash.rotation.z = 0.6;
     g.add(shirt, sash);
     B(0.9, 2.0, 0.55, new THREE.MeshStandardMaterial({ color: 0xd8c8ac, roughness: 0.7 }), -RW / 2 + 0.5, 1.0, RD / 2 - 0.3);
+    // the bedroom door (south wall), the way out to school
+    const doorM = new THREE.MeshStandardMaterial({ color: 0xb08a62, roughness: 0.6 });
+    B(0.86, 2.02, 0.05, doorM, -0.05, 1.01, RD / 2 - 0.03);
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.03, 12, 10), this.mats.metal);
+    knob.position.set(0.28, 1.0, RD / 2 - 0.08);
+    g.add(knob);
+    this.homeObstacles = [
+      { minX: -RW / 2, maxX: -RW / 2 + 1.06, minZ: -RD / 2, maxZ: -RD / 2 + 2.15 }, // bed
+      { minX: -RW / 2 + 1.12, maxX: -RW / 2 + 1.54, minZ: -RD / 2, maxZ: -RD / 2 + 0.5 }, // nightstand
+      { minX: RW / 2 - 1.16, maxX: RW / 2, minZ: RD / 2 - 0.68, maxZ: RD / 2 }, // desk
+      { minX: RW / 2 - 0.82, maxX: RW / 2 - 0.38, minZ: RD / 2 - 1.2, maxZ: RD / 2 - 0.74 }, // chair
+      { minX: -RW / 2, maxX: -RW / 2 + 0.95, minZ: RD / 2 - 0.58, maxZ: RD / 2 }, // wardrobe
+    ];
     // sunlight and soft room fill
     const sunL = new THREE.PointLight(0xffe7bd, 5, 7, 1.4);
     sunL.position.set(RW / 2 - 0.4, 1.8, -0.4);
@@ -1241,7 +1377,7 @@ export class NavbatchiGame {
     if (this.area !== 'home') return;
     const o = this.home.position;
     const fadeIn = THREE.MathUtils.clamp((t - 0.6) / 1.6, 0, 1);
-    this.cb.onFade(1 - fadeIn, 'black');
+    this.cb.onFade(1 - fadeIn, this.wakeFade);
     const k = THREE.MathUtils.smoothstep(t, 1.8, 4.2);
     // lying on the pillow looking up, then sitting on the edge of the bed
     this.px = o.x - 1.7 + 0.55 + k * 0.25;
@@ -1252,6 +1388,256 @@ export class NavbatchiGame {
     // the phone screen pulses with the alarm until it is picked up
     const pulse = t < 5.6 ? 0.55 + 0.45 * Math.abs(Math.sin(t * 5)) : 1;
     this.homePhone.color.setRGB(0.62 * pulse, 0.76 * pulse, 1.0 * pulse);
+  }
+
+  // ================================================================ chapter 2: "Halqa"
+  /** From the chapter-end card (or #/ichki-halqa): 25 May, 07:00, again and again until 10:45. */
+  startHalqa(): void {
+    this.chapter = 2;
+    this.introDone = true;
+    this.hDay = 0;
+    try {
+      this.hNotebook = JSON.parse(localStorage.getItem('kn_halqa_notebook') ?? '[]');
+    } catch {
+      this.hNotebook = [];
+    }
+    if (!this.hNotebook.includes('dil_note')) this.hNotebook.unshift('dil_note');
+    if (!this.hJournalImg) this.hJournalImg = journalImage();
+    this.audio.unlock();
+    this.startTime = performance.now();
+    this.found = [];
+    this.wakeFade = 'black';
+    this.requestLock();
+    this.setPhase('playing');
+    this.hBeginDay();
+  }
+
+  /** Hold to let time run faster (the on-screen button; T on a keyboard). */
+  setFast(on: boolean): void {
+    this.hFast = on;
+  }
+
+  /** Use what is within reach: for now, the class journal on the teacher's desk. */
+  interact(): void {
+    if (this.chapter !== 2 || !this.hPrompt || this.hJournalOpen) return;
+    this.hJournalOpen = true;
+    this.hJournalToday = true;
+    this.audio.play('intercom_click', { vol: 0.2, rate: 0.6 });
+    this.cb.onPhone?.({ mode: 'photo', image: this.hJournalImg, time: this.hFmt(this.hClock) });
+    const first = !this.hNotebook.includes('journal');
+    if (first) {
+      this.hNotebook.push('journal');
+      try {
+        localStorage.setItem('kn_halqa_notebook', JSON.stringify(this.hNotebook));
+      } catch {
+        /* private mode */
+      }
+      this.cb.onClues?.(this.hNotebook.slice(), this.thumbs);
+    }
+    this.say(first ? H_JOURNAL_FIRST : H_JOURNAL_AGAIN, () => {
+      this.cb.onPhone?.(null);
+      this.hJournalOpen = false;
+    });
+  }
+
+  private hFmt(sec: number): string {
+    const m = Math.floor(sec / 60);
+    return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  }
+
+  /** A new loop: everything back as it was at 07:00, only your phone notebook stays. */
+  private hBeginDay() {
+    this.hDay++;
+    this.resetStory();
+    this.resetFinalDoor();
+    this.finalState = 'none';
+    this.hDoorOpen = false;
+    this.hGuardSaid = false;
+    this.hIntercomSaid = false;
+    this.hJournalOpen = false;
+    this.hJournalToday = false;
+    this.hBellT = -1;
+    this.hTravelT = -1;
+    this.upstairsT = -1;
+    this.hClock = H_START;
+    this.gameClock = H_START;
+    this.hClockText = '';
+    this.setAnomaly(null);
+    this.updateSigns();
+    this.backDoor.visible = true;
+    this.hasKey = false;
+    this.cb.onKey?.(false);
+    this.setArea('home');
+    this.audio.morning(true);
+    this.hWakeT = 0;
+    this.inputLocked = true;
+    this.vx = this.vz = 0;
+    this.cb.onClues?.(this.hNotebook.slice(), this.thumbs);
+    this.cb.onClock?.(this.hFmt(H_START));
+    if (this.hPrompt) {
+      this.hPrompt = false;
+      this.cb.onPrompt?.(false);
+    }
+    const g = this.guard;
+    if (g) {
+      g.root.position.set(this.room.guardSpot.x, 0, this.room.guardSpot.z);
+      g.root.rotation.y = 0.05;
+      g.setOpacity(1);
+      if (this.guardTorch) this.guardTorch.visible = false;
+      g.play('Idle', 0.01);
+      g.lookAt(null);
+      this.guardState = 'room';
+    }
+  }
+
+  private hGoSchool() {
+    this.hTravelT = 0;
+    this.inputLocked = true;
+    this.audio.door(true);
+  }
+
+  private hBeginBell() {
+    this.hBellT = 0;
+    this.inputLocked = true;
+    this.say(H_BELL);
+    if (this.hPrompt) {
+      this.hPrompt = false;
+      this.cb.onPrompt?.(false);
+    }
+  }
+
+  private updateHalqa(dt: number) {
+    const at = (t: number, prev: number, x: number) => prev < x && t >= x;
+    // ---- waking up at 07:00
+    if (this.hWakeT >= 0 && this.phase === 'playing') {
+      const prev = this.hWakeT;
+      this.hWakeT += dt;
+      const t = this.hWakeT;
+      this.updateWakeUp(t);
+      if (at(t, prev, 0.5)) this.alarm = this.audio.alarm();
+      if (at(t, prev, 2.4)) this.say([H_MOM]);
+      if (at(t, prev, 4.8)) {
+        try {
+          this.alarm?.stop();
+        } catch {
+          /* ignore */
+        }
+        this.alarm = null;
+        this.audio.sms();
+        this.cb.onPhone?.({ mode: 'sms', who: 'friend', text: MORNING_SMS, time: '07:00' });
+      }
+      if (at(t, prev, 7.6)) this.say([H_WAKE_THOUGHT(this.hDay)]);
+      if (at(t, prev, 12.6)) {
+        this.audio.sms();
+        this.cb.onPhone?.({ mode: 'sms', who: 'unknown', text: H_UNKNOWN[Math.min(this.hDay, H_UNKNOWN.length) - 1], time: '07:01' });
+      }
+      if (at(t, prev, 17.2)) {
+        this.cb.onPhone?.(null);
+        this.hWakeT = -1;
+        this.inputLocked = false;
+        const o = this.home.position;
+        this.px = o.x - 0.35;
+        this.pz = o.z - 0.9;
+        this.yaw = Math.PI - 0.1;
+        this.pitch = 0;
+        this.homeEyeY = EYE;
+        this.wakeFade = 'white';
+      }
+    }
+    // ---- out of the door: fade, then the school entrance at 07:50
+    if (this.hTravelT >= 0) {
+      const prev = this.hTravelT;
+      this.hTravelT += dt;
+      const t = this.hTravelT;
+      if (t < 0.8) this.cb.onFade(t / 0.8, 'black');
+      if (at(t, prev, 1.3)) {
+        this.setArea('prologue');
+        this.hClock = Math.max(this.hClock, H_SCHOOL);
+        // just inside the entrance doors, facing into the lobby
+        this.px = ROOM_ORIGIN.x + 1.2;
+        this.pz = ROOM_ORIGIN.z + 5.1;
+        this.yaw = 0;
+        this.pitch = -0.05;
+        this.vx = this.vz = 0;
+        this.audio.door(false);
+      }
+      if (t > 1.3 && t < 2.3) this.cb.onFade(1 - (t - 1.3), 'black');
+      if (t >= 2.3) {
+        this.cb.onFade(0, 'black');
+        this.hTravelT = -1;
+        this.inputLocked = false;
+      }
+    }
+    // ---- the guard at his window remembers nothing of last night
+    if (this.area === 'prologue' && !this.hGuardSaid && !this.inputLocked && this.guard) {
+      const gp = this.guard.root.position;
+      if (Math.hypot(this.px - gp.x, this.pz - gp.z) < 3.6) {
+        this.hGuardSaid = true;
+        this.guardState = 'talk';
+        this.say(this.hDay > 1 ? H_GUARD_2 : H_GUARD_1, () => {
+          this.guardState = 'room';
+          this.guard?.lookAt(null);
+        });
+      }
+    }
+    // ---- game clock: runs while you are free; hold to make it run faster
+    if (this.phase === 'playing' && this.hWakeT < 0 && this.hBellT < 0 && this.hTravelT < 0) {
+      const fast = (this.hFast || this.keys.has('KeyT')) && !this.curLine;
+      this.hClock = Math.min(H_BELL_AT, this.hClock + dt * H_RATE * (fast ? H_FAST : 1));
+      if (this.hClock >= H_BELL_AT) this.hBeginBell();
+    }
+    this.gameClock = this.hClock;
+    const txt = this.hFmt(this.hClock);
+    if (txt !== this.hClockText) {
+      this.hClockText = txt;
+      this.cb.onClock?.(txt);
+    }
+    // ---- the journal within reach
+    const near =
+      this.area === 'corridor' &&
+      this.hDoorOpen &&
+      !this.inputLocked &&
+      !this.hJournalOpen &&
+      Math.hypot(this.px - this.journalPos.x, this.pz - this.journalPos.z) < 1.5;
+    if (near !== this.hPrompt) {
+      this.hPrompt = near;
+      this.cb.onPrompt?.(near);
+    }
+    // ---- 10:45: the bell should ring and makes no sound; the day goes white and starts again
+    if (this.hBellT >= 0) {
+      this.hBellT += dt;
+      const t = this.hBellT;
+      if (t > 3.2) this.cb.onFade(Math.min(1, (t - 3.2) / 2.2), 'white');
+      if (t > 6.2) {
+        this.wakeFade = 'white';
+        this.hBeginDay();
+      }
+    }
+  }
+
+  /** 202 stands unlocked in the morning: it swings open as you come up to it. */
+  private updateHalqaDoor(dt: number) {
+    const hw = W / 2;
+    const x = DOOR_X[1];
+    if (!this.hDoorOpen) {
+      if (Math.hypot(this.px - x, this.pz - (hw - 0.6)) < 1.6) {
+        this.hDoorOpen = true;
+        this.hDoorT = 0;
+        this.audio.door(true);
+        this.finalRoom.visible = true;
+        this.finalNotebook.visible = false;
+        this.m0.doors[1].voidMesh.visible = false;
+        this.finalGlow.visible = false;
+        this.finalLight.visible = true;
+        this.finalLight.intensity = 5;
+        this.finalRoomLights[0].intensity = 6;
+        this.finalRoomLights[1].intensity = 4.5;
+      }
+      return;
+    }
+    this.hDoorT += dt;
+    const k = Math.min(1, this.hDoorT / 1.1);
+    this.m0.doors[1].pivot.rotation.y = -1.35 * (1 - Math.pow(1 - k, 3));
   }
 
   private spillTexture(): THREE.CanvasTexture {
@@ -1285,6 +1671,10 @@ export class NavbatchiGame {
   }
 
   private updateFinalDoor(dt: number) {
+    if (this.chapter === 2) {
+      if (this.area === 'corridor') this.updateHalqaDoor(dt);
+      return;
+    }
     if (this.area !== 'corridor' || this.finalState === 'none') return;
     const hw = W / 2;
     const x = DOOR_X[1];
@@ -1362,6 +1752,14 @@ export class NavbatchiGame {
   /** Where the player should head now, or null: the stairs after the guard's talk, door 202 at the end. */
   private objective(): THREE.Vector3 | null {
     if (this.phase !== 'playing' || this.inputLocked) return null;
+    if (this.chapter === 2) {
+      if (this.area === 'home') return this.markerV.set(this.home.position.x - 0.05, 1.2, this.home.position.z + 1.95);
+      if (this.area === 'prologue' && this.upstairsT < 0)
+        return this.markerV.set(this.room.stairsMark.x, 1.25, this.room.stairsMark.z);
+      if (this.area === 'corridor' && !this.hJournalToday)
+        return this.hDoorOpen ? this.markerV.copy(this.journalPos).setY(1.05) : this.markerV.set(DOOR_X[1], 1.5, W / 2 - 0.05);
+      return null;
+    }
     if (this.area === 'prologue' && this.guardState === 'room' && this.upstairsT < 0)
       return this.markerV.set(this.room.stairsMark.x, 1.25, this.room.stairsMark.z);
     if (this.area === 'corridor' && this.finalState === 'wait') return this.markerV.set(DOOR_X[1], 1.5, W / 2 - 0.05);
@@ -1443,7 +1841,14 @@ export class NavbatchiGame {
       this.cb.onFade(0, 'black');
       this.upstairsT = -1;
       this.inputLocked = false;
-      this.after(3.0, () => this.ring());
+      if (this.chapter === 2)
+        this.after(1.6, () => {
+          if (this.hIntercomSaid) return;
+          this.hIntercomSaid = true;
+          this.audio.play('intercom_click', { vol: 0.3 });
+          this.say(H_INTERCOM);
+        });
+      else this.after(3.0, () => this.ring());
     }
   }
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Check, ChevronRight, Clock, Lock, LogOut, Pause, Play, Repeat, RotateCcw, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
+import { BookOpen, Check, ChevronRight, Clock, FastForward, Lock, LogOut, Pause, Play, Repeat, RotateCcw, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
 import { IS_TOUCH, NavbatchiGame, type FinishStats, type GamePhase } from './navbatchi/NavbatchiGame';
 import { renderPortrait } from './navbatchi/people';
 import type { Line, PhoneState } from './navbatchi/story';
@@ -54,10 +54,10 @@ function KeyBadge() {
 }
 
 /** Pictures of her traces you've found: five slots, filled in the order found. */
-function ClueGallery({ found, thumbs, top }: { found: string[]; thumbs: Record<string, string>; top: boolean }) {
+function ClueGallery({ found, thumbs, top, slots = 5 }: { found: string[]; thumbs: Record<string, string>; top: boolean; slots?: number }) {
   return (
     <div className={`pointer-events-none absolute left-4 z-20 flex gap-1.5 ${top ? 'top-[76px]' : 'top-4'}`}>
-      {Array.from({ length: Math.max(5, found.length) }, (_, i) => {
+      {Array.from({ length: Math.max(slots, found.length) }, (_, i) => {
         const id = found[i];
         return (
           <div
@@ -89,6 +89,9 @@ function NavbatchiScreen({ onExit }: { onExit: () => void }) {
   const [portrait, setPortrait] = useState<string | null>(null);
   const [hasKey, setHasKey] = useState(false);
   const [next, setNext] = useState(false);
+  const [hClock, setHClock] = useState<string | null>(null);
+  const [prompt, setPrompt] = useState(false);
+  const [title2, setTitle2] = useState(false);
   const [clues, setClues] = useState<{ found: string[]; thumbs: Record<string, string> }>({ found: [], thumbs: {} });
 
   useEffect(() => {
@@ -114,6 +117,8 @@ function NavbatchiScreen({ onExit }: { onExit: () => void }) {
       onEpilogue: setEpi,
       onKey: setHasKey,
       onClues: (found, thumbs) => setClues({ found, thumbs }),
+      onClock: setHClock,
+      onPrompt: setPrompt,
     });
     game.current = g;
     if (window.location.hash.includes('debug')) (window as unknown as { __kn: NavbatchiGame }).__kn = g;
@@ -159,11 +164,54 @@ function NavbatchiScreen({ onExit }: { onExit: () => void }) {
 
       {(phase === 'playing' || phase === 'finale') && (
         <>
-          <PhoneOverlay state={phone} portrait={portrait} onAnswer={() => game.current?.answerPhone()} />
+          <PhoneOverlay
+            state={phone}
+            portrait={portrait}
+            onAnswer={() => game.current?.answerPhone()}
+            centered={!!hClock}
+            date={hClock ? '25-may' : undefined}
+          />
           <Subtitle line={line} onSkip={() => game.current?.skipLine()} />
           {hasKey && <KeyBadge />}
-          {clues.found.length > 0 && <ClueGallery found={clues.found} thumbs={clues.thumbs} top={hasKey} />}
+          {clues.found.length > 0 && <ClueGallery found={clues.found} thumbs={clues.thumbs} top={hasKey} slots={hClock ? 0 : 5} />}
+          {hClock && (
+            <div className={`pointer-events-none absolute top-4 z-20 flex items-center gap-1.5 rounded-full bg-black/40 px-3 py-1.5 text-white/90 backdrop-blur ${IS_TOUCH ? 'right-[68px]' : 'right-4'}`}>
+              <Clock className="h-4 w-4" />
+              <span className="font-mono text-[15px] tabular-nums tracking-wide">{hClock}</span>
+            </div>
+          )}
+          {hClock && phase === 'playing' && (
+            <button
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                game.current?.setFast(true);
+              }}
+              onPointerUp={() => game.current?.setFast(false)}
+              onPointerLeave={() => game.current?.setFast(false)}
+              onPointerCancel={() => game.current?.setFast(false)}
+              className={`absolute z-20 flex h-12 w-12 items-center justify-center rounded-full border border-white/25 bg-black/35 text-white/85 active:bg-white/25 ${IS_TOUCH ? 'right-4 top-[72px]' : 'right-4 top-16'}`}
+            >
+              <FastForward className="h-5 w-5" />
+            </button>
+          )}
+          {prompt && (
+            <button
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => game.current?.interact()}
+              className="absolute left-1/2 top-[58%] z-30 flex h-16 w-16 -translate-x-1/2 items-center justify-center rounded-full border border-white/40 bg-black/45 text-white backdrop-blur animate-[kn-fade_0.25s_ease-out]"
+            >
+              <BookOpen className="h-7 w-7" />
+            </button>
+          )}
         </>
+      )}
+
+      {title2 && (
+        <div className="pointer-events-none absolute inset-0 z-50 flex flex-col items-center justify-center bg-black text-center animate-[kn-fade_0.4s_ease-out]">
+          <div className="text-xs uppercase tracking-[0.4em] text-white/45">Oxirgi qo'ng'iroq · 2</div>
+          <h2 className="mt-3 text-4xl font-semibold tracking-tight md:text-5xl">Halqa</h2>
+          <div className="mt-3 text-sm tracking-[0.3em] text-white/50">25-MAY</div>
+        </div>
       )}
 
       {(phase === 'loading' || phase === 'ready') && !started && (
@@ -251,7 +299,17 @@ function NavbatchiScreen({ onExit }: { onExit: () => void }) {
                 </span>
               </div>
               <button
-                onClick={() => setNext(true)}
+                onClick={() => {
+                  setNext(false);
+                  setStats(null);
+                  setEpi(0);
+                  setLastPhone(null);
+                  setTitle2(true);
+                  window.setTimeout(() => {
+                    setTitle2(false);
+                    game.current?.startHalqa();
+                  }, 2600);
+                }}
                 className="mt-10 flex h-16 w-16 items-center justify-center rounded-full bg-white text-black transition hover:bg-white/85"
               >
                 <ChevronRight className="h-7 w-7" />

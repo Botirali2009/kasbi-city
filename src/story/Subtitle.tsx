@@ -1,7 +1,7 @@
 import { ChevronsRight, Phone, Radio } from 'lucide-react';
 import { NAMES, type Line } from './navbatchi/story';
 
-const COLORS = { guard: '#f2c36b', friend: '#7fd3a7', me: '#c9d4e6', unknown: '#e07a7a' } as const;
+const COLORS = { guard: '#f2c36b', friend: '#7fd3a7', me: '#c9d4e6', unknown: '#e07a7a', mom: '#e9a9c8', teacher: '#9cc3f0' } as const;
 
 /** Dialogue line at the bottom of the screen. Only the small arrow skips it, so steering on a phone never does. */
 export default function Subtitle({ line, onSkip, light }: { line: Line | null; onSkip?: () => void; light?: boolean }) {

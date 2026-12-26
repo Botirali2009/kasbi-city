@@ -2,7 +2,7 @@
  * Script of chapter 1 "Kechki navbatchi" (24 May, night before the last bell).
  * Lines are timed; the game plays one sequence at a time and shows lines as subtitles.
  */
-export type Speaker = 'guard' | 'friend' | 'me' | 'unknown';
+export type Speaker = 'guard' | 'friend' | 'me' | 'unknown' | 'mom' | 'teacher';
 export type Via = 'voice' | 'intercom' | 'phone' | 'thought';
 
 export interface Line {
@@ -28,6 +28,8 @@ export const NAMES: Record<Speaker, string> = {
   friend: 'Sardor',
   me: 'Siz',
   unknown: "Noma'lum raqam",
+  mom: 'Oyim',
+  teacher: 'Gulnora opa',
 };
 
 export const lineDur = (l: Line) => l.dur ?? Math.min(6.5, 1.6 + l.text.length * 0.055);
