@@ -19,6 +19,7 @@ import {
   type LoopState,
 } from './anomalies';
 import { NavbatchiAudio } from './audio';
+import { isVoiced, voiceId } from './voice';
 import { createGuard, createPlayerBody, createWoman, makeHerPhone, type Person, type PlayerBody } from './people';
 import { buildGuardRoom, ROOM_ORIGIN, type GuardRoomHandle } from './guardRoom';
 import {
@@ -1098,12 +1099,23 @@ export class NavbatchiGame {
   private say(lines: Line[], onDone?: () => void) {
     this.lines = lines.slice();
     this.lineOnDone = onDone ?? null;
+    // fetch the recordings of the coming lines while the first one plays
+    for (const l of this.lines) if (isVoiced(l)) void this.audio.loadVoice(voiceId(l));
     this.nextLine();
   }
 
   private nextLine() {
     if (this.curLine?.via === 'intercom' && this.lines[0]?.via !== 'intercom') this.audio.intercom(false);
-    const l = this.lines.shift() ?? null;
+    this.audio.stopVoice();
+    let l = this.lines.shift() ?? null;
+    // a recorded line stays on screen as long as it is spoken
+    if (l && isVoiced(l)) {
+      const id = voiceId(l);
+      if (this.audio.speak(id, l.via === 'thought' ? 'voice' : l.via)) {
+        const len = this.audio.voiceLength(id) ?? 0;
+        l = { ...l, dur: Math.max(lineDur(l), len + 0.35) };
+      }
+    }
     const prev = this.curLine;
     this.curLine = l;
     this.lineT = 0;

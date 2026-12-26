@@ -1,0 +1,261 @@
+[
+ {
+  "id": "2697d52c",
+  "who": "guard",
+  "via": "voice",
+  "voice": "voice_2QZX3LFMkNO0lNyrOZ-WwJxK",
+  "text": "Hali ketmadingmi? Soat o'ndan oshdi-ku, bolam."
+ },
+ {
+  "id": "f9e1c217",
+  "who": "guard",
+  "via": "voice",
+  "voice": "voice_2QZX3LFMkNO0lNyrOZ-WwJxK",
+  "text": "Zalni bezab bo'ldinglarmi? Ertaga oxirgi qo'ng'iroq, direktor hammasini tekshiradi."
+ },
+ {
+  "id": "5912f7d4",
+  "who": "guard",
+  "via": "voice",
+  "voice": "voice_2QZX3LFMkNO0lNyrOZ-WwJxK",
+  "text": "Sumkangni sinfda qoldiribsan. Ertaga lentangsiz chiqasanmi? Mana, 202-xonaning kaliti. Olib, keyin uyga ket."
+ },
+ {
+  "id": "9f1a06c5",
+  "who": "guard",
+  "via": "voice",
+  "voice": "voice_2QZX3LFMkNO0lNyrOZ-WwJxK",
+  "text": "Dilnoza qizim ham zaldan chiqmadi shekilli. Ko'rsang, pastga tushsin, deb ayt."
+ },
+ {
+  "id": "e390bac2",
+  "who": "guard",
+  "via": "voice",
+  "voice": "voice_2QZX3LFMkNO0lNyrOZ-WwJxK",
+  "text": "Bir gapni eslab qol: ikkinchi qavatda g'alati narsa ko'rsang, orqaga qayt. Hammasi joyida bo'lsa, oldinga yur. Bu eski qorovullarning gapi."
+ },
+ {
+  "id": "8f855d34",
+  "who": "guard",
+  "via": "voice",
+  "voice": "voice_2QZX3LFMkNO0lNyrOZ-WwJxK",
+  "text": "Ko'rsang, o'zing bilasan. Devordagi raqam sakkizga yetsa, xonang o'sha yerda bo'ladi."
+ },
+ {
+  "id": "7ce10072",
+  "who": "guard",
+  "via": "voice",
+  "voice": "voice_2QZX3LFMkNO0lNyrOZ-WwJxK",
+  "text": "Zina eshikdan chiqqanda o'ng qo'lda. Men shu yerdaman, kerak bo'lsa interkomdan aytaman."
+ },
+ {
+  "id": "64e91d43",
+  "who": "friend",
+  "via": "phone",
+  "voice": "voice_M-p5iz9z_kPWNm_C0cFqbC6X",
+  "text": "Allo! Hali maktabdamisan? Dilnoza siz bilan emasmi? Telefonini olmayapti."
+ },
+ {
+  "id": "8621e162",
+  "who": "friend",
+  "via": "phone",
+  "voice": "voice_M-p5iz9z_kPWNm_C0cFqbC6X",
+  "text": "Tezroq chiq, ertaga erta turasan. Oxirgi qo'ng'iroq, kechikma! Soat 07:30 da maktab oldida."
+ },
+ {
+  "id": "0a2bf797",
+  "who": "friend",
+  "via": "phone",
+  "voice": "voice_M-p5iz9z_kPWNm_C0cFqbC6X",
+  "text": "Aytgancha, bolalar ikkinchi qavat kechasi g'alati bo'ladi deyishyapti..."
+ },
+ {
+  "id": "2d0cb408",
+  "who": "friend",
+  "via": "phone",
+  "voice": "voice_M-p5iz9z_kPWNm_C0cFqbC6X",
+  "text": "...eshityapsanmi? ...koridor... qayt..."
+ },
+ {
+  "id": "d7995b6d",
+  "who": "guard",
+  "via": "intercom",
+  "voice": "voice_2QZX3LFMkNO0lNyrOZ-WwJxK",
+  "text": "Sumkangni topdingmi? Dilnozani ko'rmadingmi?"
+ },
+ {
+  "id": "c2321769",
+  "who": "guard",
+  "via": "intercom",
+  "voice": "voice_2QZX3LFMkNO0lNyrOZ-WwJxK",
+  "text": "Kuler bulduryapti, eshityapsanmi? Men uni kechqurun o'chirib qo'ygandim."
+ },
+ {
+  "id": "4b409a2a",
+  "who": "guard",
+  "via": "intercom",
+  "voice": "voice_2QZX3LFMkNO0lNyrOZ-WwJxK",
+  "text": "Soat nechi bo'ldi? Mening soatim to'xtab qolibdi."
+ },
+ {
+  "id": "f23ce6f2",
+  "who": "guard",
+  "via": "intercom",
+  "voice": "voice_2QZX3LFMkNO0lNyrOZ-WwJxK",
+  "text": "Sen kimsan o'zi? Men bugun maktabda hech kimni qoldirmagandim."
+ },
+ {
+  "id": "6958d607",
+  "who": "unknown",
+  "via": "intercom",
+  "voice": "voice_3602ec76-5393-43b6-9e0d-784328cb77ba",
+  "text": "...qo'ng'iroq... yana... chalinadi..."
+ },
+ {
+  "id": "4a66a341",
+  "who": "guard",
+  "via": "intercom",
+  "voice": "voice_2QZX3LFMkNO0lNyrOZ-WwJxK",
+  "text": "Nimadir o'zgarganini sezmadingmi? Unda orqaga qaytish kerak edi."
+ },
+ {
+  "id": "6a4e323d",
+  "who": "guard",
+  "via": "intercom",
+  "voice": "voice_2QZX3LFMkNO0lNyrOZ-WwJxK",
+  "text": "Yana boshidan. Yaxshilab qara."
+ },
+ {
+  "id": "1c4ac71f",
+  "who": "mom",
+  "via": "voice",
+  "voice": "voice_gKYNSZvQDIrNsUYaaAgseK8A",
+  "text": "Nonushta qil, kechikasan!"
+ },
+ {
+  "id": "6e0b307a",
+  "who": "mom",
+  "via": "voice",
+  "voice": "voice_gKYNSZvQDIrNsUYaaAgseK8A",
+  "text": "Choy damladim. Oxirgi qo'ng'iroqqa och borma!"
+ },
+ {
+  "id": "d30664ef",
+  "who": "guard",
+  "via": "voice",
+  "voice": "voice_2QZX3LFMkNO0lNyrOZ-WwJxK",
+  "text": "Assalomu alaykum, bitiruvchi! Bugun katta kun."
+ },
+ {
+  "id": "940bfd94",
+  "who": "guard",
+  "via": "voice",
+  "voice": "voice_2QZX3LFMkNO0lNyrOZ-WwJxK",
+  "text": "Kechasi? Kechasi maktabda hech kim qolmagan. O'zim qulflab ketganman."
+ },
+ {
+  "id": "32d9a795",
+  "who": "guard",
+  "via": "voice",
+  "voice": "voice_2QZX3LFMkNO0lNyrOZ-WwJxK",
+  "text": "Assalomu alaykum, bitiruvchi! Bugun katta..."
+ },
+ {
+  "id": "2fc757c8",
+  "who": "guard",
+  "via": "voice",
+  "voice": "voice_2QZX3LFMkNO0lNyrOZ-WwJxK",
+  "text": "...Ha. Qayerdan bilding?"
+ },
+ {
+  "id": "00e01864",
+  "who": "teacher",
+  "via": "intercom",
+  "voice": "voice_2785aabd-21b5-4cc7-9845-2230186ef7d9",
+  "text": "11-B o'quvchilari, sinf soati 202-xonada."
+ },
+ {
+  "id": "04c589da",
+  "who": "teacher",
+  "via": "voice",
+  "voice": "voice_2785aabd-21b5-4cc7-9845-2230186ef7d9",
+  "text": "Keldingmi? Bugun oxirgi qo'ng'iroqni sen chalasan, tayyormisan?"
+ },
+ {
+  "id": "1d195c63",
+  "who": "teacher",
+  "via": "voice",
+  "voice": "voice_2785aabd-21b5-4cc7-9845-2230186ef7d9",
+  "text": "Jurnal stolda, davomatni tekshirib qo'y. Men zalga tushib kelaman."
+ },
+ {
+  "id": "0cb9a526",
+  "who": "teacher",
+  "via": "voice",
+  "voice": "voice_2785aabd-21b5-4cc7-9845-2230186ef7d9",
+  "text": "Keldingmi? Bugun oxirgi qo'ng'iroqni..."
+ },
+ {
+  "id": "46b430d0",
+  "who": "teacher",
+  "via": "voice",
+  "voice": "voice_2785aabd-21b5-4cc7-9845-2230186ef7d9",
+  "text": "...Mayli. Bugun negadir hamma gapimni oldindan bilasan."
+ },
+ {
+  "id": "426b7a37",
+  "who": "guard",
+  "via": "voice",
+  "voice": "voice_2QZX3LFMkNO0lNyrOZ-WwJxK",
+  "text": "Hozir ota-onalar kelyapti, bolam, gaplashishga vaqtim yo'q. Tanaffusda kel."
+ },
+ {
+  "id": "0d2f4142",
+  "who": "guard",
+  "via": "voice",
+  "voice": "voice_2QZX3LFMkNO0lNyrOZ-WwJxK",
+  "text": "Bor. Kecha kechqurun ikkinchi qavatda jiringlab yotgan ekan. Kimniki o'zi?"
+ },
+ {
+  "id": "082f0084",
+  "who": "guard",
+  "via": "voice",
+  "voice": "voice_2QZX3LFMkNO0lNyrOZ-WwJxK",
+  "text": "Seniki? Ekranida boshqa rasm turibdi-ku. Yo'q, bolam, egasiga beraman."
+ },
+ {
+  "id": "25cd77f4",
+  "who": "guard",
+  "via": "voice",
+  "voice": "voice_2QZX3LFMkNO0lNyrOZ-WwJxK",
+  "text": "Karimova... Bunaqa o'quvchi esimda yo'q. Lekin g'ilofida D.K. deb yozilgan ekan."
+ },
+ {
+  "id": "cf7c7517",
+  "who": "guard",
+  "via": "voice",
+  "voice": "voice_2QZX3LFMkNO0lNyrOZ-WwJxK",
+  "text": "Mayli, ol. Egasini topsang, berib qo'y."
+ },
+ {
+  "id": "c3eba49b",
+  "who": "guard",
+  "via": "voice",
+  "voice": "voice_2QZX3LFMkNO0lNyrOZ-WwJxK",
+  "text": "Unda bilganingda kelasan."
+ },
+ {
+  "id": "7a6d0d4e",
+  "who": "guard",
+  "via": "voice",
+  "voice": "voice_2QZX3LFMkNO0lNyrOZ-WwJxK",
+  "text": "Yaxshi, bor, marosimga kechikma."
+ },
+ {
+  "id": "2fac3506",
+  "who": "guard",
+  "via": "voice",
+  "voice": "voice_2QZX3LFMkNO0lNyrOZ-WwJxK",
+  "text": "Telefonni egasiga berdingmi? Bugun hamma shoshib yuribdi."
+ }
+]

@@ -102,10 +102,91 @@ export class NavbatchiAudio {
       }),
     );
     if (!this.ctx) return;
+    // every spoken line is small: have them all ready, so the first word of a scene isn't lost
+    void this.voiceIndex().then((ids) => Promise.all([...ids].map((id) => this.loadVoice(id))));
     // recorded room: electrical hum of the tubes and the building's air vent replace most of the synth drone
     this.startLoop('hum', 0.5);
     this.startLoop('vent', 0.3);
     this.setHum(this.humLevel);
+  }
+
+  // ---------------------------------------------------------------- spoken lines (VoiceLab recordings)
+  private voiceIds: Set<string> | null = null;
+  private voiceBufs = new Map<string, AudioBuffer>();
+  private voiceSrc: AudioBufferSourceNode | null = null;
+
+  /** Which lines have a recording (public/audio/voice/index.json, written when the files are added). */
+  private async voiceIndex(): Promise<Set<string>> {
+    if (this.voiceIds) return this.voiceIds;
+    this.voiceIds = new Set();
+    try {
+      const r = await fetch((import.meta.env.BASE_URL || '/') + 'audio/voice/index.json');
+      if (r.ok) for (const id of (await r.json()) as string[]) this.voiceIds.add(id);
+    } catch {
+      /* no recordings yet */
+    }
+    return this.voiceIds;
+  }
+
+  /** Load the recording for a line ahead of time; resolves to its length in seconds, or null. */
+  async loadVoice(id: string): Promise<number | null> {
+    const ctx = this.ctx;
+    if (!ctx) return null;
+    const hit = this.voiceBufs.get(id);
+    if (hit) return hit.duration;
+    if (!(await this.voiceIndex()).has(id)) return null;
+    try {
+      const r = await fetch((import.meta.env.BASE_URL || '/') + `audio/voice/${id}.mp3`);
+      if (!r.ok) return null;
+      const buf = await ctx.decodeAudioData(await r.arrayBuffer());
+      this.voiceBufs.set(id, buf);
+      return buf.duration;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Length of a loaded recording, or null. */
+  voiceLength(id: string): number | null {
+    return this.voiceBufs.get(id)?.duration ?? null;
+  }
+
+  /** Speak a line: in the room, or thin through the phone or the school's speakers. */
+  speak(id: string, via: 'voice' | 'phone' | 'intercom'): boolean {
+    const ctx = this.ctx;
+    const buf = this.voiceBufs.get(id);
+    this.stopVoice();
+    if (!ctx || !buf || !this.master) return false;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const g = ctx.createGain();
+    g.gain.value = via === 'voice' ? 1.0 : 0.85;
+    let node: AudioNode = src;
+    if (via !== 'voice') {
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = via === 'phone' ? 320 : 260;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = via === 'phone' ? 3400 : 4200;
+      node.connect(hp);
+      hp.connect(lp);
+      node = lp;
+    }
+    node.connect(g);
+    g.connect(this.master);
+    src.start();
+    this.voiceSrc = src;
+    return true;
+  }
+
+  stopVoice(): void {
+    try {
+      this.voiceSrc?.stop();
+    } catch {
+      /* already ended */
+    }
+    this.voiceSrc = null;
   }
 
   has(n: SampleName): boolean {
