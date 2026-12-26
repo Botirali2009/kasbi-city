@@ -2,7 +2,7 @@
  * Script of chapter 1 "Kechki navbatchi" (24 May, night before the last bell).
  * Lines are timed; the game plays one sequence at a time and shows lines as subtitles.
  */
-export type Speaker = 'guard' | 'friend' | 'me' | 'unknown' | 'mom' | 'teacher';
+export type Speaker = 'guard' | 'friend' | 'me' | 'unknown' | 'mom' | 'teacher' | 'tursunoy' | 'dmom' | 'dilnoza';
 export type Via = 'voice' | 'intercom' | 'phone' | 'thought';
 
 export interface Line {
@@ -21,6 +21,10 @@ export type PhoneState =
   | { mode: 'sms'; who: Speaker; text: string; time: string }
   | { mode: 'list'; title: string; members: string[]; time: string }
   | { mode: 'photo'; image: string; time: string }
+  /** Chapter 2: a morning text you can answer; `replies` are the chips under it, `answer` her reply once you've sent one. */
+  | { mode: 'thread'; who: Speaker; time: string; msgs: { me: boolean; text: string; time?: string }[]; replies?: string[] }
+  /** Chapter 2: her locked phone, asking for a four-digit code. */
+  | { mode: 'lock'; time: string; entered: string; wrong: number }
   | null;
 
 export const NAMES: Record<Speaker, string> = {
@@ -30,6 +34,9 @@ export const NAMES: Record<Speaker, string> = {
   unknown: "Noma'lum raqam",
   mom: 'Oyim',
   teacher: 'Gulnora opa',
+  tursunoy: 'Tursunoy opa',
+  dmom: 'Oyijonim',
+  dilnoza: 'Dilnoza',
 };
 
 export const lineDur = (l: Line) => l.dur ?? Math.min(6.5, 1.6 + l.text.length * 0.055);

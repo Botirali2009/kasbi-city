@@ -19,7 +19,7 @@ import {
   type LoopState,
 } from './anomalies';
 import { NavbatchiAudio } from './audio';
-import { createGuard, createPlayerBody, createWoman, type Person, type PlayerBody } from './people';
+import { createGuard, createPlayerBody, createWoman, makeHerPhone, type Person, type PlayerBody } from './people';
 import { buildGuardRoom, ROOM_ORIGIN, type GuardRoomHandle } from './guardRoom';
 import {
   H_BELL,
@@ -39,8 +39,45 @@ import {
   H_TEACHER_2,
   H_UNKNOWN,
   H_WAKE_THOUGHT,
+  H_ALL_FOUND,
+  H_ANSWER_NAME,
+  H_ANSWER_WHO,
+  H_BREAK,
+  H_DPHONE_CHAT,
+  H_DPHONE_CODE,
+  H_DPHONE_LOCKED,
+  H_DPHONE_THOUGHT,
+  H_GUARD_ASK,
+  H_GUARD_BOX,
+  H_GUARD_BUSY,
+  H_GUARD_BYE,
+  H_GUARD_DONE,
+  H_GUARD_DUNNO,
+  H_GUARD_GIVE,
+  H_GUARD_LATER,
+  H_GUARD_LIE,
+  H_GUARD_MINE,
+  H_GUARD_NAME,
+  H_GUARD_NOTHING,
+  H_LOCKER_AGAIN,
+  H_LOCKER_FIRST,
+  H_MUSEUM_UNTIL,
+  H_REPLY_NAME,
+  H_REPLY_WHO,
+  H_REVEAL_THOUGHT,
+  H_SHELF,
+  H_TURSUNOY_BELL,
+  H_TURSUNOY_BELL_AGAIN,
+  H_TURSUNOY_BYE,
+  H_TURSUNOY_HI,
+  H_TURSUNOY_LATER,
+  H_TURSUNOY_LEGEND,
+  H_TURSUNOY_LEGEND_2,
+  H_TURSUNOY_THINGS,
+  H_TURSUNOY_WHAT,
+  H_UNKNOWN_KNOWN,
 } from './halqaStory';
-import { journalImage, journalThumb, makeJournalCover } from './canvasArt';
+import { chatThumb, journalImage, journalThumb, makeJournalCover, makeJournalSpread, scarfLabelImage, scarfThumb, shelfImage, shelfThumb } from './canvasArt';
 import { BAG_LINES, CLASS_LIST, CLUE_THOUGHTS, LIST_THOUGHT, NOTE_THOUGHT, NOTEBOOK_THOUGHT } from './story';
 import { BY_COUNT, CALL, INTRO, lineDur, ON_MISTAKE, UNKNOWN_SMS, MORNING_SMS, MORNING_THOUGHT, type Line, type PhoneState } from './story';
 
@@ -83,13 +120,22 @@ export interface GameCallbacks {
   onClues?: (found: string[], thumbs: Record<string, string>) => void;
   /** Chapter 2: the game clock (HH:MM), null hides it. */
   onClock?: (text: string | null) => void;
-  /** Chapter 2: something within reach can be used (E or the on-screen button). */
-  onPrompt?: (on: boolean) => void;
+  /** Chapter 2: something within reach can be used (E or the on-screen button): read, look at, or talk to. */
+  onPrompt?: (kind: PromptKind | null) => void;
+  /** Chapter 2: what you can say now (null hides the choices). Keys 1..n or a tap pick one. */
+  onChoices?: (opts: string[] | null) => void;
+  /** Chapter 2: you carry her phone from the lost-property box (tap it, or Q, to look at it). */
+  onItem?: (has: boolean) => void;
   /** Where the phone in your hand shows its screen (px in the game view), null while it is lowered. */
   onPhoneRect?: (r: { x: number; y: number; w: number; h: number } | null) => void;
   /** The player's body and hand have loaded: from now on the phone is held in the hand. */
   onHand?: () => void;
 }
+
+export type PromptKind = 'read' | 'look' | 'talk';
+
+/** The four traces that, together, tell what happened to her. */
+const H_KEY_CLUES = ['journal', 'dphone', 'museum', 'unknown'];
 
 interface Timed {
   at: number;
@@ -207,7 +253,41 @@ export class NavbatchiGame {
   private hIntercomSaid = false;
   private hJournalOpen = false;
   private hJournalToday = false;
-  private hPrompt = false;
+  private hPrompt: PromptKind | null = null;
+  /** What the prompt is for: 'journal', 'locker', 'guard', 'tursunoy' or 'shelf'. */
+  private hTarget: string | null = null;
+  /** A scene with a person or a thing is running: no other prompt until it ends. */
+  private hBusy = false;
+  private hChoiceFn: ((i: number) => void) | null = null;
+  private hChoiceN = 0;
+  /** How many mornings the unknown number has written (kept across loops, like the notebook). */
+  private hSmsSeen = 0;
+  /** The morning text waits for your answer (or for you to put the phone down). */
+  private hSmsWait = false;
+  private hThread: { me: boolean; text: string; time?: string }[] = [];
+  private hHasDPhone = false;
+  private hDPhone: 'lock' | 'chat' | null = null;
+  private hCode = '';
+  private hCodeWrong = 0;
+  private hLockHinted = false;
+  private hGuardGave = false;
+  private hTursunoySaid = false;
+  private hTursunoyGone = 0;
+  private hLockerT = -1;
+  private hAllSaid = false;
+  private giveItem: 'key' | 'dphone' = 'key';
+  private herPhone: THREE.Object3D | null = null;
+  private tursunoy: Person | null = null;
+  private lockerPos = new THREE.Vector3();
+  private hImgs: Record<string, string> = {};
+  private hScene: string | null = null;
+  /** Debug only (tests): run game time faster than real time. */
+  timeScale = 1;
+  /** The class journal on the desk, and the open copy you hold up to read (attached to the camera). */
+  private journalDesk: THREE.Object3D | null = null;
+  private journalHeld: THREE.Group | null = null;
+  private journalK = 0;
+  private journalWant = 0;
   private hClockText = '';
   private hFast = false;
   private hNotebook: string[] = [];
@@ -304,6 +384,13 @@ export class NavbatchiGame {
     this.buildHome();
     this.thumbs = clueThumbs();
     this.thumbs.journal = journalThumb();
+    this.thumbs.scarf = scarfThumb();
+    this.thumbs.dphone = chatThumb('dphone');
+    this.thumbs.museum = shelfThumb();
+    this.thumbs.unknown = chatThumb('unknown');
+    this.lockerPos.set((DOOR_X[1] + DOOR_X[2]) / 2 + 0.2, 1.4, W / 2 - 0.45);
+    this.herPhone = makeHerPhone();
+    this.scene.add(this.herPhone);
     this.buildMarker(container);
     // soft reflections for metal, glass and plastic
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -359,6 +446,14 @@ export class NavbatchiGame {
       .then((p) => {
         if (this.disposed) return;
         this.teacher = p;
+        p.root.visible = false;
+        this.scene.add(p.root);
+      })
+      .catch(() => undefined);
+    void createWoman('tursunoy')
+      .then((p) => {
+        if (this.disposed) return;
+        this.tursunoy = p;
         p.root.visible = false;
         this.scene.add(p.root);
       })
@@ -571,8 +666,21 @@ export class NavbatchiGame {
     if (e.code === 'Escape' && this.phase === 'playing') this.setPhase('paused');
     if ((e.code === 'Space' || e.code === 'Enter') && this.phase === 'playing') this.skipLine();
     if (e.code === 'KeyE' && this.phase === 'playing') {
-      if (this.chapter === 2) this.interact();
-      else this.answerPhone();
+      if (this.chapter === 2) {
+        if (this.hSmsWait && this.hThreadReplies().length) this.dismissSms();
+        else this.interact();
+      } else this.answerPhone();
+    }
+    if (this.chapter === 2 && this.phase === 'playing') {
+      const d = /^(Digit|Numpad)(\d)$/.exec(e.code)?.[2];
+      if (d !== undefined) {
+        const n = Number(d);
+        if (this.hDPhone === 'lock') this.phoneDigit(d);
+        else if (this.hChoiceFn && n >= 1 && n <= this.hChoiceN) this.choose(n - 1);
+        else if (this.hSmsWait && n >= 1) this.smsReply(n - 1);
+      }
+      if (e.code === 'Backspace') this.phoneBack();
+      if (e.code === 'KeyQ') this.openHerPhone();
     }
   };
   private onKeyUp = (e: KeyboardEvent) => this.keys.delete(e.code);
@@ -667,7 +775,7 @@ export class NavbatchiGame {
   private loop = (now: number) => {
     if (this.disposed) return;
     this.raf = requestAnimationFrame(this.loop);
-    const dt = Math.min(0.05, (now - this.last) / 1000);
+    const dt = Math.min(0.05, (now - this.last) / 1000) * this.timeScale;
     this.last = now;
     this.time += dt;
     this.gameClock += dt;
@@ -1001,6 +1109,7 @@ export class NavbatchiGame {
     this.lineT = 0;
     if (this.guard) this.guard.talking = l?.who === 'guard' && l.via === 'voice';
     if (l?.act === 'give' && this.guard) {
+      this.giveItem = this.chapter === 2 ? 'dphone' : 'key';
       this.guard.play('Give', 0.3, true);
       this.guardGiveUntil = this.time + 1.8;
       this.keyT = 0;
@@ -1042,6 +1151,7 @@ export class NavbatchiGame {
       l.intensity = l.userData.base * (day ? 2.3 : 1);
     });
     if (this.guard) this.guard.root.visible = pro;
+    this.room.museum.setOpen(day);
   }
 
   private beginIntro() {
@@ -1087,7 +1197,7 @@ export class NavbatchiGame {
 
   /** The guard holds the key out in his palm, then it comes to you and shows up on screen. */
   private updateKeyHandover(dt: number) {
-    const key = this.guardKey;
+    const key = this.giveItem === 'dphone' ? this.herPhone : this.guardKey;
     if (!key) return;
     if (this.keyT < 0) {
       key.visible = false;
@@ -1115,8 +1225,13 @@ export class NavbatchiGame {
       this.keyT = -1;
       key.visible = false;
       this.audio.play('intercom_click', { vol: 0.35, rate: 2.2 });
-      this.hasKey = true;
-      this.cb.onKey?.(true);
+      if (this.giveItem === 'dphone') {
+        this.hHasDPhone = true;
+        this.cb.onItem?.(true);
+      } else {
+        this.hasKey = true;
+        this.cb.onKey?.(true);
+      }
     }
   }
 
@@ -1224,6 +1339,7 @@ export class NavbatchiGame {
       book.position.set(tx - 0.2, 0.8, tz - 0.02);
       book.rotation.y = Math.PI + 0.15;
       g.add(book);
+      this.journalDesk = book;
       this.journalPos.set(tx - 0.2, 0.8, tz - 0.02);
     }
     // your backpack on the first desk by the door
@@ -1464,6 +1580,12 @@ export class NavbatchiGame {
       this.hNotebook = [];
     }
     if (!this.hNotebook.includes('dil_note')) this.hNotebook.unshift('dil_note');
+    try {
+      this.hSmsSeen = Number(localStorage.getItem('kn_halqa_sms') ?? '0') || 0;
+      this.hAllSaid = localStorage.getItem('kn_halqa_all') === '1';
+    } catch {
+      this.hSmsSeen = 0;
+    }
     if (!this.hJournalImg) this.hJournalImg = journalImage();
     this.audio.unlock();
     this.startTime = performance.now();
@@ -1479,28 +1601,445 @@ export class NavbatchiGame {
     this.hFast = on;
   }
 
-  /** Use what is within reach: for now, the class journal on the teacher's desk. */
+  /** Use what is within reach: the journal, her locker, the guard, Tursunoy opa or the empty shelf. */
   interact(): void {
-    if (this.chapter !== 2 || !this.hPrompt || this.hJournalOpen) return;
+    if (this.chapter !== 2 || !this.hPrompt || this.hBusy || this.hJournalOpen) return;
+    const t = this.hTarget;
+    this.setPrompt(null);
+    if (t === 'locker') return this.hLocker();
+    if (t === 'guard') return this.hTalkGuard();
+    if (t === 'tursunoy') return this.hTalkTursunoy();
+    if (t === 'shelf') return this.hLookShelf();
+    // pick the journal up from the desk and open it in front of you
     this.hJournalOpen = true;
     this.hJournalToday = true;
-    this.audio.play('intercom_click', { vol: 0.2, rate: 0.6 });
-    this.cb.onPhone?.({ mode: 'photo', image: this.hJournalImg, time: this.hFmt(this.hClock) });
+    this.inputLocked = true;
+    this.journalWant = 1;
+    this.audio.play('intercom_click', { vol: 0.25, rate: 0.55 });
     const first = !this.hNotebook.includes('journal');
+    const lines = first ? H_JOURNAL_FIRST : H_JOURNAL_AGAIN;
     if (first) {
-      this.hNotebook.push('journal');
-      try {
-        localStorage.setItem('kn_halqa_notebook', JSON.stringify(this.hNotebook));
-      } catch {
-        /* private mode */
-      }
-      this.cb.onClues?.(this.hNotebook.slice(), this.thumbs);
+      // a quick photo of the page with your phone: a flash and the shutter
+      this.after(0.9 + lineDur(lines[0]) + 0.8, () => {
+        this.audio.play('intercom_click', { vol: 0.35, rate: 3.2 });
+        this.cb.onFade(0.55, 'white');
+        this.after(0.12, () => this.cb.onFade(0, 'white'));
+        this.hAddClue('journal');
+      });
     }
-    this.say(first ? H_JOURNAL_FIRST : H_JOURNAL_AGAIN, () => {
-      this.cb.onPhone?.(null);
-      this.hJournalOpen = false;
+    this.after(0.9, () =>
+      this.say(lines, () => {
+        this.journalWant = 0;
+        this.audio.play('intercom_click', { vol: 0.2, rate: 0.5 });
+        this.after(0.7, () => {
+          this.hJournalOpen = false;
+          this.inputLocked = false;
+          this.hCheckAll();
+        });
+      }),
+    );
+  }
+
+  /** The open journal rises into view, or goes back down to the desk. */
+  private hUpdateJournal(dt: number) {
+    if (this.journalWant === 0 && this.journalK === 0) return;
+    if (!this.journalHeld) {
+      const { left, right } = makeJournalSpread();
+      const g = new THREE.Group();
+      const pw = 0.19, ph = 0.253;
+      const coverM = new THREE.MeshStandardMaterial({ color: 0x1f4a3a, roughness: 0.7 });
+      for (const [tex, sx] of [
+        [left, -1],
+        [right, 1],
+      ] as const) {
+        const half = new THREE.Group();
+        const page = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85 }));
+        page.position.x = (sx * pw) / 2;
+        const board = new THREE.Mesh(new THREE.BoxGeometry(pw + 0.01, ph + 0.012, 0.004), coverM);
+        board.position.set((sx * (pw + 0.01)) / 2, 0, -0.004);
+        half.add(page, board);
+        half.rotation.y = -sx * 0.16;
+        g.add(half);
+      }
+      g.traverse((o) => ((o as THREE.Mesh).renderOrder = 12));
+      g.visible = false;
+      this.camera.add(g);
+      this.journalHeld = g;
+    }
+    const g = this.journalHeld;
+    const speed = 1 / 0.6;
+    this.journalK = this.journalWant ? Math.min(1, this.journalK + dt * speed) : Math.max(0, this.journalK - dt * speed);
+    const k = this.journalK;
+    const e = k * k * (3 - 2 * k);
+    // far enough that both pages fit across a tall phone screen
+    const fov = THREE.MathUtils.degToRad(this.camera.fov);
+    const fitW = 0.43 / (2 * Math.tan(fov / 2) * this.camera.aspect);
+    const dist = Math.max(0.31, fitW);
+    // held a little above the subtitles
+    const y = this.camera.aspect < 0.8 ? -0.005 : 0.022;
+    g.position.set(0.12 * (1 - e), y - 0.42 * (1 - e), -dist - 0.05 * (1 - e));
+    g.rotation.set(-0.2 - 0.9 * (1 - e), 0.25 * (1 - e), 0.15 * (1 - e));
+    g.visible = k > 0.01;
+    if (this.journalDesk) this.journalDesk.visible = k < 0.05;
+  }
+
+  // ---------------------------------------------------------------- chapter 2: the investigation paths
+  private setPrompt(kind: PromptKind | null, target: string | null = null) {
+    if (kind === this.hPrompt && target === this.hTarget) return;
+    this.hPrompt = kind;
+    this.hTarget = target;
+    this.cb.onPrompt?.(kind);
+  }
+
+  /** Offer what you can say; `fn` gets the index picked (keys 1..n or a tap). */
+  private ask(opts: string[], fn: (i: number) => void) {
+    this.hChoiceFn = fn;
+    this.hChoiceN = opts.length;
+    this.cb.onChoices?.(opts);
+  }
+
+  /** Pick one of the choices on screen. */
+  choose(i: number): void {
+    const fn = this.hChoiceFn;
+    if (!fn || i < 0 || i >= this.hChoiceN) return;
+    this.hChoiceFn = null;
+    this.hChoiceN = 0;
+    this.cb.onChoices?.(null);
+    this.audio.play('intercom_click', { vol: 0.12, rate: 1.8 });
+    fn(i);
+  }
+
+  private hSave() {
+    try {
+      localStorage.setItem('kn_halqa_notebook', JSON.stringify(this.hNotebook));
+      localStorage.setItem('kn_halqa_sms', String(this.hSmsSeen));
+    } catch {
+      /* private mode */
+    }
+  }
+
+  /** A new trace in the phone notebook: kept through every loop. */
+  private hAddClue(id: string) {
+    if (this.hNotebook.includes(id)) return;
+    this.hNotebook.push(id);
+    this.hSave();
+    this.cb.onClues?.(this.hNotebook.slice(), this.thumbs);
+    this.audio.play('intercom_click', { vol: 0.3, rate: 2.4 });
+  }
+
+  /** Once all four traces are in the notebook, you put them together (once). */
+  private hCheckAll() {
+    if (this.hAllSaid || !H_KEY_CLUES.every((c) => this.hNotebook.includes(c))) return;
+    this.hAllSaid = true;
+    try {
+      localStorage.setItem('kn_halqa_all', '1');
+    } catch {
+      /* private mode */
+    }
+    this.after(0.6, () => this.say(H_ALL_FOUND));
+  }
+
+  private hImg(id: 'scarf' | 'shelf'): string {
+    this.hImgs[id] ??= id === 'scarf' ? scarfLabelImage() : shelfImage();
+    return this.hImgs[id];
+  }
+
+  private me(text: string): Line {
+    return { who: 'me', via: 'voice', text };
+  }
+
+  /** Things within reach this moment: the nearest one gets the on-screen prompt. */
+  private hUpdatePrompt() {
+    if (this.inputLocked || this.hBusy || this.hJournalOpen || this.hChoiceFn || this.phase !== 'playing') {
+      this.setPrompt(null);
+      return;
+    }
+    let best: { kind: PromptKind; id: string; d: number } | null = null;
+    const consider = (id: string, kind: PromptKind, x: number, z: number, r: number) => {
+      const d = Math.hypot(this.px - x, this.pz - z);
+      if (d < r && (!best || d < best.d)) best = { kind, id, d };
+    };
+    if (this.area === 'corridor') {
+      if (this.hDoorOpen) consider('journal', 'read', this.journalPos.x, this.journalPos.z, 1.5);
+      if (this.pz < W / 2) consider('locker', 'look', this.lockerPos.x, this.lockerPos.z, 1.35);
+    }
+    if (this.area === 'prologue') {
+      const g = this.guard;
+      if (g && this.hGuardSaid && this.guardState === 'room') consider('guard', 'talk', g.root.position.x, g.root.position.z, 2.4);
+      const t = this.tursunoy;
+      // only from inside the museum, not through its wall
+      const inMuseum = this.pz < ROOM_ORIGIN.z - 1.75;
+      if (t?.root.visible && this.hTursunoyGone === 0 && inMuseum) consider('tursunoy', 'talk', t.root.position.x, t.root.position.z, 2.2);
+      const sh = this.room.museum.shelf;
+      consider('shelf', 'look', sh.x, sh.z + 0.6, 1.1);
+    }
+    const b = best as { kind: PromptKind; id: string } | null;
+    this.setPrompt(b?.kind ?? null, b?.id ?? null);
+  }
+
+  // ---- her locker on the 2nd floor: the scarf and the date on its label
+  private hLocker() {
+    this.hBusy = true;
+    this.inputLocked = true;
+    const first = !this.hNotebook.includes('scarf');
+    const lk = this.m0.clues.locker;
+    if (!lk.visible) {
+      lk.visible = true;
+      this.hLockerT = 0;
+      this.audio.play('lock', { vol: 0.35, rate: 1.3 });
+    }
+    this.after(0.9, () => {
+      this.cb.onPhone?.({ mode: 'photo', image: this.hImg('scarf'), time: this.hFmt(this.hClock) });
+      if (first) this.hAddClue('scarf');
+      this.say(first ? H_LOCKER_FIRST : H_LOCKER_AGAIN, () => {
+        this.cb.onPhone?.(null);
+        this.hBusy = false;
+        this.inputLocked = false;
+      });
     });
   }
+
+  private hUpdateLocker(dt: number) {
+    if (this.hLockerT < 0) return;
+    this.hLockerT += dt;
+    const k = Math.min(1, this.hLockerT / 0.8);
+    const piv = this.m0.clues.locker.children[2];
+    if (piv) piv.rotation.y = -1.75 * (1 - Math.pow(1 - k, 3));
+    if (k >= 1) this.hLockerT = -1;
+  }
+
+  // ---- the guard: his lost-property box opens at the 09:40 break
+  private hTalkGuard() {
+    const g = this.guard;
+    if (!g) return;
+    this.hBusy = true;
+    this.inputLocked = true;
+    this.guardState = 'talk';
+    const end = () => {
+      this.guardState = 'room';
+      g.lookAt(null);
+      this.hBusy = false;
+      this.inputLocked = false;
+    };
+    if (this.hGuardGave) return this.say(H_GUARD_DONE, end);
+    if (this.hClock < H_BREAK) return this.say(H_GUARD_BUSY, end);
+    const opts = [H_GUARD_ASK, H_GUARD_NOTHING];
+    this.ask(opts, (i) => {
+      if (i === 1) return this.say([this.me(H_GUARD_NOTHING), ...H_GUARD_BYE], end);
+      this.say([this.me(H_GUARD_ASK), ...H_GUARD_BOX], () => {
+        const who = [H_GUARD_MINE];
+        if (this.hNotebook.includes('journal')) who.push(H_GUARD_NAME);
+        who.push(H_GUARD_DUNNO);
+        this.ask(who, (j) => {
+          const pick = who[j];
+          if (pick === H_GUARD_NAME) {
+            this.hGuardGave = true;
+            this.say([this.me(pick), ...H_GUARD_GIVE], end);
+          } else this.say([this.me(pick), ...(pick === H_GUARD_MINE ? H_GUARD_LIE : H_GUARD_LATER)], end);
+        });
+      });
+    });
+  }
+
+  // ---- her phone: the date on the scarf opens it
+  /** Take out her phone, or put it away (the on-screen phone or Q). */
+  openHerPhone(): void {
+    if (this.chapter !== 2 || this.phase !== 'playing' || !this.hHasDPhone) return;
+    if (this.hDPhone) return this.closeHerPhone();
+    if (this.hBusy || this.hJournalOpen || this.hChoiceFn || this.hSmsWait) return;
+    this.hBusy = true;
+    this.inputLocked = true;
+    this.setPrompt(null);
+    this.audio.play('intercom_click', { vol: 0.2, rate: 1.4 });
+    if (this.hNotebook.includes('dphone')) {
+      this.hDPhone = 'chat';
+      this.cb.onPhone?.({ mode: 'thread', who: 'dmom', time: this.hFmt(this.hClock), msgs: H_DPHONE_CHAT });
+      return;
+    }
+    this.hDPhone = 'lock';
+    this.hCode = '';
+    this.hLockView();
+    if (!this.hNotebook.includes('scarf') && !this.hLockHinted) {
+      this.hLockHinted = true;
+      this.say([H_DPHONE_LOCKED]);
+    }
+  }
+
+  closeHerPhone(): void {
+    if (!this.hDPhone) return;
+    this.hDPhone = null;
+    this.cb.onPhone?.(null);
+    this.hBusy = false;
+    this.inputLocked = false;
+  }
+
+  private hLockView() {
+    this.cb.onPhone?.({ mode: 'lock', time: this.hFmt(this.hClock), entered: this.hCode, wrong: this.hCodeWrong });
+  }
+
+  /** A digit on her lock screen (tap or the number keys). */
+  phoneDigit(d: string): void {
+    if (this.hDPhone !== 'lock' || this.hCode.length >= 4) return;
+    this.hCode += d;
+    this.audio.play('intercom_click', { vol: 0.1, rate: 2.6 });
+    this.hLockView();
+    if (this.hCode.length < 4) return;
+    if (this.hCode === H_DPHONE_CODE) {
+      this.after(0.35, () => {
+        if (this.hDPhone !== 'lock') return;
+        this.hDPhone = 'chat';
+        this.audio.sms();
+        this.cb.onPhone?.({ mode: 'thread', who: 'dmom', time: this.hFmt(this.hClock), msgs: H_DPHONE_CHAT });
+        this.after(3.2, () =>
+          this.say(H_DPHONE_THOUGHT, () => {
+            this.hAddClue('dphone');
+            this.after(0.8, () => {
+              this.closeHerPhone();
+              this.hCheckAll();
+            });
+          }),
+        );
+      });
+    } else {
+      this.after(0.4, () => {
+        this.hCodeWrong++;
+        this.hCode = '';
+        if (this.hDPhone === 'lock') this.hLockView();
+      });
+    }
+  }
+
+  phoneBack(): void {
+    if (this.hDPhone !== 'lock' || !this.hCode) return;
+    this.hCode = this.hCode.slice(0, -1);
+    this.hLockView();
+  }
+
+  // ---- the unknown number: you can answer her morning text
+  private hThreadReplies(): string[] {
+    if (this.hNotebook.includes('unknown')) return [];
+    return this.hNotebook.includes('journal') ? [H_REPLY_WHO, H_REPLY_NAME] : [H_REPLY_WHO];
+  }
+
+  private hShowMorningText() {
+    const idx = Math.min(this.hSmsSeen, H_UNKNOWN.length - 1);
+    this.hSmsSeen++;
+    this.hSave();
+    const known = this.hNotebook.includes('unknown');
+    this.hThread = [{ me: false, text: known ? H_UNKNOWN_KNOWN : H_UNKNOWN[idx], time: '07:01' }];
+    const replies = this.hThreadReplies();
+    this.cb.onPhone?.({ mode: 'thread', who: 'unknown', time: '07:01', msgs: this.hThread.slice(), replies });
+    this.hSmsWait = replies.length > 0;
+  }
+
+  /** Answer the unknown number with one of the chips under her text. */
+  smsReply(i: number): void {
+    const replies = this.hThreadReplies();
+    if (!this.hSmsWait || i < 0 || i >= replies.length) return;
+    const pick = replies[i];
+    this.hThread.push({ me: true, text: pick });
+    this.cb.onPhone?.({ mode: 'thread', who: 'unknown', time: '07:01', msgs: this.hThread.slice() });
+    this.audio.play('intercom_click', { vol: 0.15, rate: 2 });
+    const name = pick === H_REPLY_NAME;
+    this.after(2.2, () => {
+      this.audio.sms();
+      this.hThread.push({ me: false, text: name ? H_ANSWER_NAME : H_ANSWER_WHO, time: '07:02' });
+      this.cb.onPhone?.({ mode: 'thread', who: 'unknown', time: '07:02', msgs: this.hThread.slice() });
+      if (name) {
+        this.hAddClue('unknown');
+        this.after(2.6, () =>
+          this.say([H_REVEAL_THOUGHT], () => {
+            this.hSmsWait = false;
+            this.hCheckAll();
+          }),
+        );
+      } else this.after(3.2, () => (this.hSmsWait = false));
+    });
+  }
+
+  /** The phone's close button: put her phone away, or the morning text. */
+  phoneClose(): void {
+    if (this.hDPhone) this.closeHerPhone();
+    else this.dismissSms();
+  }
+
+  /** Put the morning text away without answering. */
+  dismissSms(): void {
+    if (!this.hSmsWait || this.hThread.length > 1) return;
+    this.hSmsWait = false;
+  }
+
+  // ---- Tursunoy opa in the museum, until the rehearsal at 09:15
+  private hTalkTursunoy() {
+    const t = this.tursunoy;
+    if (!t) return;
+    this.hBusy = true;
+    this.hScene = 'tursunoy';
+    this.inputLocked = true;
+    const end = () => {
+      this.hScene = null;
+      this.hBusy = false;
+      this.inputLocked = false;
+    };
+    const menu = () => {
+      const opts = [H_TURSUNOY_WHAT];
+      const heard = this.hSmsSeen >= 3 || this.hNotebook.includes('museum');
+      if (heard) opts.push(this.hNotebook.includes('museum') ? H_TURSUNOY_BELL_AGAIN : H_TURSUNOY_BELL);
+      opts.push(H_TURSUNOY_LATER);
+      this.ask(opts, (i) => {
+        const pick = opts[i];
+        if (pick === H_TURSUNOY_WHAT) return this.say([this.me(pick), ...H_TURSUNOY_THINGS], end);
+        if (pick === H_TURSUNOY_LATER) return this.say([this.me(pick), ...H_TURSUNOY_BYE], end);
+        if (pick === H_TURSUNOY_BELL_AGAIN) return this.say([this.me(pick), ...H_TURSUNOY_LEGEND_2], end);
+        const last = H_TURSUNOY_LEGEND[H_TURSUNOY_LEGEND.length - 1];
+        this.say([this.me(pick), ...H_TURSUNOY_LEGEND.slice(0, -1)], () => {
+          this.cb.onPhone?.({ mode: 'photo', image: this.hImg('shelf'), time: this.hFmt(this.hClock) });
+          this.hAddClue('museum');
+          this.say([last], () => {
+            this.cb.onPhone?.(null);
+            end();
+            this.hCheckAll();
+          });
+        });
+      });
+    };
+    if (!this.hTursunoySaid) {
+      this.hTursunoySaid = true;
+      this.say(H_TURSUNOY_HI, menu);
+    } else menu();
+  }
+
+  private hLookShelf() {
+    this.hBusy = true;
+    this.inputLocked = true;
+    this.cb.onPhone?.({ mode: 'photo', image: this.hImg('shelf'), time: this.hFmt(this.hClock) });
+    this.say(H_SHELF, () => {
+      this.cb.onPhone?.(null);
+      this.hBusy = false;
+      this.inputLocked = false;
+    });
+  }
+
+  private hUpdateTursunoy(dt: number) {
+    const t = this.tursunoy;
+    if (!t) return;
+    const here = this.chapter === 2 && this.area === 'prologue';
+    // she leaves for the rehearsal at 09:15, once she isn't talking to you
+    if (here && this.hClock >= H_MUSEUM_UNTIL && this.hTursunoyGone === 0 && this.hScene !== 'tursunoy') this.hTursunoyGone = 0.001;
+    if (this.hTursunoyGone > 0 && this.hTursunoyGone < 1) {
+      this.hTursunoyGone = Math.min(1, this.hTursunoyGone + dt / 1.2);
+      t.setOpacity(1 - this.hTursunoyGone);
+    }
+    t.root.visible = here && this.hTursunoyGone < 1;
+    if (!t.root.visible) return;
+    const cam = this.camera.position;
+    const close = Math.hypot(cam.x - t.root.position.x, cam.z - t.root.position.z) < 4.5;
+    t.lookAt(close ? new THREE.Vector3(cam.x, cam.y, cam.z) : null);
+    t.talking = this.curLine?.who === 'tursunoy';
+    t.play(t.talking ? 'Talk' : 'Idle', 0.4);
+    t.update(dt);
+  }
+
 
   private hFmt(sec: number): string {
     const m = Math.floor(sec / 60);
@@ -1556,9 +2095,44 @@ export class NavbatchiGame {
     this.vx = this.vz = 0;
     this.cb.onClues?.(this.hNotebook.slice(), this.thumbs);
     this.cb.onClock?.(this.hFmt(H_START));
-    if (this.hPrompt) {
-      this.hPrompt = false;
-      this.cb.onPrompt?.(false);
+    this.setPrompt(null);
+    // what you held or opened yesterday is gone; what you learned stays in the notebook
+    this.hBusy = false;
+    this.hScene = null;
+    this.hChoiceFn = null;
+    this.hChoiceN = 0;
+    this.cb.onChoices?.(null);
+    this.hSmsWait = false;
+    this.hThread = [];
+    this.hHasDPhone = false;
+    this.hDPhone = null;
+    this.hCode = '';
+    this.cb.onItem?.(false);
+    this.hGuardGave = false;
+    this.hTursunoySaid = false;
+    this.hTursunoyGone = 0;
+    this.giveItem = 'key';
+    this.keyT = -1;
+    if (this.herPhone) this.herPhone.visible = false;
+    this.hLockerT = -1;
+    this.journalWant = 0;
+    this.journalK = 0;
+    if (this.journalHeld) this.journalHeld.visible = false;
+    if (this.journalDesk) this.journalDesk.visible = true;
+    {
+      const lk = this.m0.clues.locker;
+      lk.visible = false;
+      const piv = lk.children[2];
+      if (piv) piv.rotation.y = -1.75;
+    }
+    const tu = this.tursunoy;
+    if (tu) {
+      const sp = this.room.museum.spot;
+      tu.root.position.set(sp.x, 0, sp.z);
+      tu.root.rotation.y = sp.rotY;
+      tu.setOpacity(1);
+      tu.play('Idle', 0.01);
+      tu.lookAt(null);
     }
     const g = this.guard;
     if (g) {
@@ -1582,10 +2156,11 @@ export class NavbatchiGame {
     this.hBellT = 0;
     this.inputLocked = true;
     this.say(H_BELL);
-    if (this.hPrompt) {
-      this.hPrompt = false;
-      this.cb.onPrompt?.(false);
-    }
+    this.setPrompt(null);
+    this.hChoiceFn = null;
+    this.cb.onChoices?.(null);
+    if (this.hDPhone) this.closeHerPhone();
+    this.inputLocked = true;
   }
 
   /** Your own body under the camera, and the arm that raises the phone. */
@@ -1612,8 +2187,11 @@ export class NavbatchiGame {
     pb.arm.visible = e > 0.01;
     if (pb.arm.visible) pb.pose();
     // on a tall phone screen hold it a little higher, clear of the subtitles
-    const lift = this.camera.aspect < 0.8 ? 0.022 : 0;
-    pb.arm.position.set(0, lift - 0.32 * (1 - e), 0.04 * (1 - e));
+    // on a tall phone screen hold it a little higher and further off, so the hand holding it shows too
+    const tall = this.camera.aspect < 0.8;
+    const lift = tall ? 0.026 : 0;
+    const back = tall ? -0.075 : 0;
+    pb.arm.position.set(0, lift - 0.32 * (1 - e), back + 0.04 * (1 - e));
     pb.arm.rotation.x = 0;
     // tell the screen where the phone's display is, once it is up
     let key = '';
@@ -1701,7 +2279,8 @@ export class NavbatchiGame {
     // ---- waking up at 07:00
     if (this.hWakeT >= 0 && this.phase === 'playing') {
       const prev = this.hWakeT;
-      this.hWakeT += dt;
+      // her morning text waits on the screen until you answer it or put it away
+      if (!this.hSmsWait) this.hWakeT += dt;
       const t = this.hWakeT;
       this.updateWakeUp(t);
       if (at(t, prev, 0.5)) this.alarm = this.audio.alarm();
@@ -1719,7 +2298,7 @@ export class NavbatchiGame {
       if (at(t, prev, 7.6)) this.say([H_WAKE_THOUGHT(this.hDay)]);
       if (at(t, prev, 12.6)) {
         this.audio.sms();
-        this.cb.onPhone?.({ mode: 'sms', who: 'unknown', text: H_UNKNOWN[Math.min(this.hDay, H_UNKNOWN.length) - 1], time: '07:01' });
+        this.hShowMorningText();
       }
       if (at(t, prev, 17.2)) {
         this.cb.onPhone?.(null);
@@ -1785,17 +2364,11 @@ export class NavbatchiGame {
       this.hClockText = txt;
       this.cb.onClock?.(txt);
     }
-    // ---- the journal within reach
-    const near =
-      this.area === 'corridor' &&
-      this.hDoorOpen &&
-      !this.inputLocked &&
-      !this.hJournalOpen &&
-      Math.hypot(this.px - this.journalPos.x, this.pz - this.journalPos.z) < 1.5;
-    if (near !== this.hPrompt) {
-      this.hPrompt = near;
-      this.cb.onPrompt?.(near);
-    }
+    // ---- things and people within reach
+    this.hUpdatePrompt();
+    this.hUpdateLocker(dt);
+    this.hUpdateTursunoy(dt);
+    this.hUpdateJournal(dt);
     // ---- 10:45: the bell should ring and makes no sound; the day goes white and starts again
     if (this.hBellT >= 0) {
       this.hBellT += dt;
