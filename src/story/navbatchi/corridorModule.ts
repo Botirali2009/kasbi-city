@@ -301,7 +301,7 @@ function buildClues(group: THREE.Group, mats: SharedMaterials): ClueProps {
   chalk.visible = false;
   group.add(chalk);
 
-  // warm lamp light spilling from room 203 (its door stands ajar)
+  // warm lamp light under the shut door of room 203
   const musicGlow = new THREE.Group();
   {
     const c = document.createElement('canvas');
@@ -313,6 +313,15 @@ function buildClues(group: THREE.Group, mats: SharedMaterials): ClueProps {
     gr.addColorStop(1, 'rgba(255,200,130,0)');
     x.fillStyle = gr;
     x.fillRect(0, 0, 128, 64);
+    // soft sides, so the light on the floor has no hard edges
+    x.globalCompositeOperation = 'destination-in';
+    const side = x.createLinearGradient(0, 0, 128, 0);
+    side.addColorStop(0, 'rgba(0,0,0,0)');
+    side.addColorStop(0.3, 'rgba(0,0,0,1)');
+    side.addColorStop(0.7, 'rgba(0,0,0,1)');
+    side.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = side;
+    x.fillRect(0, 0, 128, 64);
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
     const spill = new THREE.Mesh(
@@ -320,13 +329,15 @@ function buildClues(group: THREE.Group, mats: SharedMaterials): ClueProps {
       new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
     );
     spill.rotation.x = -Math.PI / 2;
-    spill.position.set(DOOR_X[2] + 0.1, 0.006, hw - 0.5);
-    const inner = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 2.14), new THREE.MeshBasicMaterial({ color: 0x6a4a2c }));
-    inner.position.set(DOOR_X[2], 1.07, hw + 0.012);
-    inner.rotation.y = Math.PI;
-    const l = new THREE.PointLight(0xffc98a, 1.6, 4.5, 2);
-    l.position.set(DOOR_X[2] + 0.2, 0.9, hw - 0.3);
-    musicGlow.add(spill, inner, l);
+    spill.scale.set(1, 0.55, 1);
+    spill.position.set(DOOR_X[2], 0.006, hw - 0.3);
+    // a thin bright line in the gap under the shut door
+    const gap = new THREE.Mesh(new THREE.PlaneGeometry(0.98, 0.012), new THREE.MeshBasicMaterial({ color: 0xffcf96 }));
+    gap.position.set(DOOR_X[2], 0.006, hw - 0.066);
+    gap.rotation.y = Math.PI;
+    const l = new THREE.PointLight(0xffc98a, 0.9, 2.4, 2);
+    l.position.set(DOOR_X[2], 0.08, hw - 0.25);
+    musicGlow.add(spill, gap, l);
   }
   musicGlow.visible = false;
   group.add(musicGlow);
@@ -527,6 +538,7 @@ export function buildModule(mats: SharedMaterials, props: PropMaterials, live: b
 
   // ---------- classroom doors on the north wall ----------
   const doors: DoorHandle[] = [];
+  const voidMat = new THREE.MeshStandardMaterial({ color: 0x0a0b0d, roughness: 1, side: THREE.BackSide });
   const makeDoor = (x: number, num: string): DoorHandle => {
     const z = hw;
     const frameL = box(0.08, 2.2, 0.1, mats.frame, x - 0.54, 1.1, z - 0.03);
@@ -550,10 +562,9 @@ export function buildModule(mats: SharedMaterials, props: PropMaterials, live: b
     const lockPlate = box(0.03, 0.08, 0.006, mats.metal, 0.9, 0.92, -0.028);
     const beading = box(0.42, 0.56, 0.01, mats.darkWood, 0.5, 1.6, -0.024);
     pivot.add(leaf, beading, win, handle, rose, neck, kick, lockPlate);
-    // dark void behind the door when it opens
-    const voidM = new THREE.Mesh(new THREE.PlaneGeometry(1.0, 2.14), mats.figure);
-    voidM.position.set(x, 1.07, z + 0.02);
-    voidM.rotation.y = Math.PI;
+    // the dark classroom behind the door: a room-sized hollow, so an open leaf swings into darkness, not into a wall
+    const voidM = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.9, 1.6), voidMat);
+    voidM.position.set(x, 1.45, z + 0.12 + 0.8);
     group.add(pivot, voidM);
     const plate = makeRoomPlate();
     plate.set(num);

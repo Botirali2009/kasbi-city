@@ -151,7 +151,7 @@ export const CLUES: Clue[] = [
     id: 'clue_music',
     from: 3,
     apply: (m, _x, st) => {
-      m.doors[2].pivot.rotation.y = -0.32;
+      // the door stays shut: lamp light under it and the music box behind it
       m.clues.musicGlow.visible = true;
       st.musicBox = true;
     },
