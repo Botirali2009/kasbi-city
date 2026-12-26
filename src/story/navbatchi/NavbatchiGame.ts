@@ -1020,15 +1020,17 @@ export class NavbatchiGame {
       return;
     }
     // After a mistake (or at the start) show one normal loop so the player can relearn the corridor.
-    let next: Anomaly | null = !correct || this.count === 0 ? null : Math.random() < 0.62 ? this.bag.next() : null;
-    // her traces come in order: the next one not yet found, once its count is reached
+    // About two loops in three change something. From the third correct loop on most changes are small ones,
+    // and from the sixth only small ones, so the end of the night asks for a careful look.
+    const subtle = this.count >= 6 || (this.count >= 3 && Math.random() < 0.7);
+    let next: Anomaly | null =
+      !correct || this.count === 0 ? null : Math.random() < 0.66 ? (subtle ? this.bag.nextSubtle() : this.bag.next()) : null;
+    // Her traces turn up now and then among the other changes, in any order and never on a schedule.
+    // Finding all five (for the notebook in 202) takes a longer, more careful night.
     if (correct && this.count > 0) {
       const open = CLUES.filter((c) => c.from <= this.count && !this.found.includes(c.id) && c.id !== this.anomaly?.id);
       const clue = open.length ? open[Math.floor(Math.random() * open.length)] : undefined;
-      // never let the last corridors run out before every trace had its chance
-      const left = CLUES.filter((c) => !this.found.includes(c.id)).length;
-      // her traces turn up now and then among the other changes, not on a fixed schedule
-      if (clue && (Math.random() < 0.35 || left >= TARGET - this.count)) next = clue;
+      if (clue && Math.random() < 0.3) next = clue;
     }
     this.setAnomaly(next);
     this.updateSigns();

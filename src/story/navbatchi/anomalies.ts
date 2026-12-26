@@ -274,7 +274,24 @@ export class AnomalyBag {
     this.last = a.id;
     return a;
   }
+
+  /** Later in the night the changes get small: only the quiet ones, so the last loops need a careful look. */
+  nextSubtle(): Anomaly {
+    for (let i = 0; i < ANOMALIES.length * 2; i++) {
+      const a = this.next();
+      if (SUBTLE.has(a.id)) return a;
+    }
+    return this.next();
+  }
 }
+
+/** The changes you can walk past without noticing. */
+export const SUBTLE = new Set([
+  'clock_backward', 'room_number', 'portrait_watches', 'light_flicker', 'extinguisher_color', 'footprints', 'echo_steps',
+  'cctv_watch', 'cctv_led', 'cctv_dome_gone', 'plant_gone', 'plant_small', 'switch_high', 'switch_low', 'switch_gone',
+  'locker_top', 'bin_extra', 'bin_gone', 'bin_moved', 'cabinet_gone', 'yard_figure', 'exit_upside_down', 'radiator_gone',
+  'clock_stopped', 'clock_fast', 'clock_tilted', 'plates_swapped', 'portrait_tilted', 'bench_turned', 'cooler_gone', 'one_light_off',
+]);
 
 export const tmpV = new THREE.Vector3();
 export const BENCH_BASE_X = (DOOR_X[3] + DOOR_X[4]) / 2;
