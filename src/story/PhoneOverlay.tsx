@@ -30,28 +30,54 @@ export default function PhoneOverlay({
   onAnswer,
   centered,
   date = '24-may',
+  screenRect,
 }: {
   state: PhoneState;
   portrait: string | null;
   onAnswer?: () => void;
   centered?: boolean;
   date?: string;
+  /** Where the 3D phone in the player's hand shows its screen (px): the content is drawn there, without a frame. */
+  screenRect?: { x: number; y: number; w: number; h: number } | null;
 }) {
   const show = state !== null;
   const s = state;
+  const inHand = !!screenRect;
   return (
     <div
-      className={`pointer-events-none absolute z-30 transition-all duration-500 ease-out ${
-        centered ? 'left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2' : 'right-3 top-20 origin-top-right scale-[0.72] md:right-8 md:top-auto md:bottom-24 md:scale-100'
-      } ${show ? 'opacity-100' : centered ? 'opacity-0' : 'translate-y-8 opacity-0'}`}
+      className={`pointer-events-none absolute z-30 ${inHand ? 'transition-opacity duration-300' : 'transition-all duration-500 ease-out'} ${
+        inHand ? '' : centered ? 'left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2' : 'right-3 top-20 origin-top-right scale-[0.72] md:right-8 md:top-auto md:bottom-24 md:scale-100'
+      } ${show ? 'opacity-100' : centered || inHand ? 'opacity-0' : 'translate-y-8 opacity-0'}`}
+      style={
+        screenRect
+          ? {
+              left: screenRect.x,
+              top: screenRect.y,
+              width: 218,
+              height: 456,
+              transform: `scale(${screenRect.w / 218}, ${screenRect.h / 456})`,
+              transformOrigin: 'top left',
+            }
+          : undefined
+      }
     >
-      <div className="relative h-[470px] w-[232px] rounded-[40px] border-[7px] border-[#16181d] bg-[#16181d] shadow-[0_30px_80px_rgba(0,0,0,0.65)]">
+      <div
+        className={
+          inHand
+            ? 'relative h-[456px] w-[218px]'
+            : 'relative h-[470px] w-[232px] rounded-[40px] border-[7px] border-[#16181d] bg-[#16181d] shadow-[0_30px_80px_rgba(0,0,0,0.65)]'
+        }
+      >
         {/* side buttons */}
-        <div className="absolute -left-[10px] top-24 h-10 w-[3px] rounded bg-[#2a2d34]" />
-        <div className="absolute -left-[10px] top-36 h-14 w-[3px] rounded bg-[#2a2d34]" />
-        <div className="absolute -right-[10px] top-32 h-16 w-[3px] rounded bg-[#2a2d34]" />
+        {!inHand && (
+          <>
+            <div className="absolute -left-[10px] top-24 h-10 w-[3px] rounded bg-[#2a2d34]" />
+            <div className="absolute -left-[10px] top-36 h-14 w-[3px] rounded bg-[#2a2d34]" />
+            <div className="absolute -right-[10px] top-32 h-16 w-[3px] rounded bg-[#2a2d34]" />
+          </>
+        )}
         <div
-          className="relative h-full w-full overflow-hidden rounded-[33px] text-white"
+          className={`relative h-full w-full overflow-hidden text-white ${inHand ? 'rounded-[18px]' : 'rounded-[33px]'}`}
           style={{
             background:
               s?.mode === 'sms'

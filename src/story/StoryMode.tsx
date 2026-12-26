@@ -92,6 +92,8 @@ function NavbatchiScreen({ onExit }: { onExit: () => void }) {
   const [hClock, setHClock] = useState<string | null>(null);
   const [prompt, setPrompt] = useState(false);
   const [title2, setTitle2] = useState(false);
+  const [hand, setHand] = useState(false);
+  const [phoneRect, setPhoneRect] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const [clues, setClues] = useState<{ found: string[]; thumbs: Record<string, string> }>({ found: [], thumbs: {} });
 
   useEffect(() => {
@@ -118,6 +120,8 @@ function NavbatchiScreen({ onExit }: { onExit: () => void }) {
       onKey: setHasKey,
       onClues: (found, thumbs) => setClues({ found, thumbs }),
       onClock: setHClock,
+      onPhoneRect: setPhoneRect,
+      onHand: () => setHand(true),
       onPrompt: setPrompt,
     });
     game.current = g;
@@ -165,11 +169,12 @@ function NavbatchiScreen({ onExit }: { onExit: () => void }) {
       {(phase === 'playing' || phase === 'finale') && (
         <>
           <PhoneOverlay
-            state={phone}
+            state={hand && !phoneRect ? null : phone}
             portrait={portrait}
             onAnswer={() => game.current?.answerPhone()}
             centered={!!hClock}
             date={hClock ? '25-may' : undefined}
+            screenRect={hand ? phoneRect : null}
           />
           <Subtitle line={line} onSkip={() => game.current?.skipLine()} />
           {hasKey && <KeyBadge />}
@@ -272,7 +277,7 @@ function NavbatchiScreen({ onExit }: { onExit: () => void }) {
 
       {phase === 'finished' && epi >= 2 && epi < 6 && (
         <div className="absolute inset-0 bg-black/25">
-          <PhoneOverlay state={phone ?? lastPhone} portrait={portrait} centered date="25-may" />
+          <PhoneOverlay state={hand && !phoneRect ? null : (phone ?? lastPhone)} portrait={portrait} centered date="25-may" screenRect={hand ? phoneRect : null} />
           <Subtitle line={line} light />
         </div>
       )}

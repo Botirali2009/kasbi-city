@@ -19,7 +19,7 @@ import {
   type LoopState,
 } from './anomalies';
 import { NavbatchiAudio } from './audio';
-import { createGuard, type Person } from './people';
+import { createGuard, createPlayerBody, createWoman, type Person, type PlayerBody } from './people';
 import { buildGuardRoom, ROOM_ORIGIN, type GuardRoomHandle } from './guardRoom';
 import {
   H_BELL,
@@ -31,9 +31,12 @@ import {
   H_JOURNAL_AGAIN,
   H_JOURNAL_FIRST,
   H_MOM,
+  H_MOM_2,
   H_RATE,
   H_SCHOOL,
   H_START,
+  H_TEACHER_1,
+  H_TEACHER_2,
   H_UNKNOWN,
   H_WAKE_THOUGHT,
 } from './halqaStory';
@@ -82,6 +85,10 @@ export interface GameCallbacks {
   onClock?: (text: string | null) => void;
   /** Chapter 2: something within reach can be used (E or the on-screen button). */
   onPrompt?: (on: boolean) => void;
+  /** Where the phone in your hand shows its screen (px in the game view), null while it is lowered. */
+  onPhoneRect?: (r: { x: number; y: number; w: number; h: number } | null) => void;
+  /** The player's body and hand have loaded: from now on the phone is held in the hand. */
+  onHand?: () => void;
 }
 
 interface Timed {
@@ -208,6 +215,16 @@ export class NavbatchiGame {
   private journalPos = new THREE.Vector3();
   private finalObstacles: Rect[] = [];
   private homeObstacles: Rect[] = [];
+  private teacher: Person | null = null;
+  private guardGiveUntil = 0;
+  private player: PlayerBody | null = null;
+  private phoneUp = false;
+  private phoneRaise = 0;
+  private phoneRectKey = '';
+  private mom: Person | null = null;
+  private hTeacherSaid = false;
+  private hTeacherT = -1;
+  private hMomT = -1;
   private finalGlow!: THREE.Group;
   private finalLight!: THREE.PointLight;
   private finalInside!: THREE.Mesh;
@@ -242,11 +259,19 @@ export class NavbatchiGame {
 
   constructor(container: HTMLElement, cb: GameCallbacks) {
     this.container = container;
-    this.cb = cb;
+    // the phone in your hand goes up whenever something is on its screen
+    this.cb = {
+      ...cb,
+      onPhone: (p) => {
+        this.phoneUp = p !== null;
+        cb.onPhone?.(p);
+      },
+    };
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, IS_TOUCH ? 1.25 : 1.5));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.localClippingEnabled = true;
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
@@ -312,6 +337,38 @@ export class NavbatchiGame {
         this.scene.add(key);
         person.root.visible = false;
         this.scene.add(person.root);
+      })
+      .catch(() => undefined);
+
+    this.scene.add(this.camera);
+    void createPlayerBody()
+      .then((pb) => {
+        if (this.disposed) return;
+        this.player = pb;
+        pb.body.root.visible = false;
+        this.scene.add(pb.body.root);
+        this.camera.add(pb.arm);
+        this.camera.updateMatrixWorld(true);
+        pb.pose();
+        pb.arm.visible = false;
+        if (this.chapter === 2) pb.setOutfit('shirt');
+        this.cb.onHand?.();
+      })
+      .catch(() => undefined);
+    void createWoman('teacher')
+      .then((p) => {
+        if (this.disposed) return;
+        this.teacher = p;
+        p.root.visible = false;
+        this.scene.add(p.root);
+      })
+      .catch(() => undefined);
+    void createWoman('mom')
+      .then((p) => {
+        if (this.disposed) return;
+        this.mom = p;
+        p.root.visible = false;
+        this.scene.add(p.root);
       })
       .catch(() => undefined);
 
@@ -626,6 +683,7 @@ export class NavbatchiGame {
     this.updateWorld(dt);
     if (this.phase === 'playing') this.updateFinalDoor(dt);
     this.applyCamera();
+    this.updatePlayerBody(dt);
     this.updateMarker();
 
     if (this.usePostFx && this.phase !== 'loading') this.ensurePostFx();
@@ -683,6 +741,8 @@ export class NavbatchiGame {
     const inRoom = x > dx - 3.2 + 0.25 + r && x < dx + 3.2 - 0.25 - r && z > hw + 0.15 && z < hw + 6.6 - 0.2 - r;
     if (!inDoor && !inRoom) return false;
     for (const o of this.finalObstacles) if (x > o.minX - r && x < o.maxX + r && z > o.minZ - r && z < o.maxZ + r) return false;
+    const t = this.teacher;
+    if (t?.root.visible && Math.hypot(x - t.root.position.x, z - t.root.position.z) < 0.25 + r) return false;
     return true;
   }
 
@@ -941,7 +1001,8 @@ export class NavbatchiGame {
     this.lineT = 0;
     if (this.guard) this.guard.talking = l?.who === 'guard' && l.via === 'voice';
     if (l?.act === 'give' && this.guard) {
-      this.guard.play('Interact', 0.3, true);
+      this.guard.play('Give', 0.3, true);
+      this.guardGiveUntil = this.time + 1.8;
       this.keyT = 0;
       this.audio.play('intercom_click', { vol: 0.25, rate: 1.6, delay: 0.7 });
       this.after(1.8, () => this.guard?.play('Idle', 0.5));
@@ -985,6 +1046,7 @@ export class NavbatchiGame {
 
   private beginIntro() {
     this.introDone = true;
+    this.player?.setOutfit('hoodie');
     this.gameClock = 22 * 3600 + 4 * 60;
     this.setArea('prologue');
     this.px = this.room.start.x;
@@ -1448,6 +1510,7 @@ export class NavbatchiGame {
   /** A new loop: everything back as it was at 07:00, only your phone notebook stays. */
   private hBeginDay() {
     this.hDay++;
+    this.player?.setOutfit('shirt');
     this.resetStory();
     this.resetFinalDoor();
     this.finalState = 'none';
@@ -1456,6 +1519,25 @@ export class NavbatchiGame {
     this.hIntercomSaid = false;
     this.hJournalOpen = false;
     this.hJournalToday = false;
+    this.hTeacherSaid = false;
+    this.hTeacherT = -1;
+    this.hMomT = -1;
+    if (this.teacher) {
+      const tp = this.teacherSpot();
+      this.teacher.root.position.set(tp.x, 0, tp.z);
+      this.teacher.root.rotation.y = Math.PI;
+      this.teacher.setOpacity(1);
+      this.teacher.play('Idle', 0.01);
+      this.teacher.lookAt(null);
+    }
+    if (this.mom) {
+      // in the doorway, calling you to breakfast
+      const o = this.home.position;
+      this.mom.root.position.set(o.x - 0.05, 0, o.z + 1.55);
+      this.mom.root.rotation.y = Math.PI + 0.35;
+      this.mom.setOpacity(1);
+      this.mom.play('Idle', 0.01);
+    }
     this.hBellT = -1;
     this.hTravelT = -1;
     this.upstairsT = -1;
@@ -1506,8 +1588,116 @@ export class NavbatchiGame {
     }
   }
 
+  /** Your own body under the camera, and the arm that raises the phone. */
+  private updatePlayerBody(dt: number) {
+    const pb = this.player;
+    if (!pb) return;
+    const active = this.phase === 'playing' || this.phase === 'paused' || this.phase === 'finale';
+    const waking = this.area === 'home' && (this.phase === 'finished' || this.hWakeT >= 0);
+    const b = pb.body;
+    b.root.visible = active && !waking;
+    if (b.root.visible) {
+      // stand a little behind the eye, so looking down shows legs and feet, not the inside of the chest
+      const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
+      b.root.position.set(this.px - fx * 0.2, 0, this.pz - fz * 0.2);
+      b.root.rotation.y = this.yaw + Math.PI;
+      const sp = Math.hypot(this.vx, this.vz);
+      b.play(sp > 0.4 ? 'Walk' : 'Idle', 0.25);
+      b.update(dt);
+    }
+    const want = this.phoneUp ? 1 : 0;
+    this.phoneRaise += (want - this.phoneRaise) * (1 - Math.exp(-9 * dt));
+    if (Math.abs(want - this.phoneRaise) < 0.002) this.phoneRaise = want;
+    const e = this.phoneRaise;
+    pb.arm.visible = e > 0.01;
+    if (pb.arm.visible) pb.pose();
+    // on a tall phone screen hold it a little higher, clear of the subtitles
+    const lift = this.camera.aspect < 0.8 ? 0.022 : 0;
+    pb.arm.position.set(0, lift - 0.32 * (1 - e), 0.04 * (1 - e));
+    pb.arm.rotation.x = 0;
+    // tell the screen where the phone's display is, once it is up
+    let key = '';
+    let rect: { x: number; y: number; w: number; h: number } | null = null;
+    if (e > 0.97) {
+      this.camera.updateMatrixWorld(true);
+      const w = this.container.clientWidth, h = this.container.clientHeight;
+      const pts = pb.screenWorld().map((p) => {
+        const v = p.clone().project(this.camera);
+        return { x: (v.x * 0.5 + 0.5) * w, y: (-v.y * 0.5 + 0.5) * h };
+      });
+      const x0 = Math.min(...pts.map((p) => p.x)), x1 = Math.max(...pts.map((p) => p.x));
+      const y0 = Math.min(...pts.map((p) => p.y)), y1 = Math.max(...pts.map((p) => p.y));
+      rect = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+      key = [x0, y0, x1, y1].map((n) => Math.round(n)).join(',');
+    }
+    if (key !== this.phoneRectKey) {
+      this.phoneRectKey = key;
+      this.cb.onPhoneRect?.(rect);
+    }
+  }
+
+  private teacherSpot(): { x: number; z: number } {
+    return { x: DOOR_X[1] + 3.2 - 1.05, z: W / 2 + 6.6 - 0.62 };
+  }
+
+  private updateWomen(dt: number) {
+    const cam = this.camera.position;
+    const t = this.teacher;
+    if (t) {
+      t.root.visible = this.chapter === 2 && this.area === 'corridor' && this.hDoorOpen;
+      if (t.root.visible) {
+        const close = Math.hypot(cam.x - t.root.position.x, cam.z - t.root.position.z) < 5.5;
+        t.lookAt(close ? new THREE.Vector3(cam.x, cam.y, cam.z) : null);
+        t.talking = this.curLine?.who === 'teacher' && this.curLine.via === 'voice';
+        if (this.hTeacherT < 0) t.play(t.talking ? 'Talk' : 'Idle', 0.4);
+        // after her lines she goes down to the hall: walks to the door and is gone
+        if (this.hTeacherT >= 0) {
+          this.hTeacherT += dt;
+          const tp = this.teacherSpot();
+          const door = new THREE.Vector3(DOOR_X[1], 0, W / 2 + 0.2);
+          const k = Math.min(1, this.hTeacherT / 6);
+          t.play('Walk', 0.3);
+          const from = new THREE.Vector3(tp.x, 0, tp.z);
+          const mid = new THREE.Vector3(DOOR_X[1] + 2.2, 0, W / 2 + 1.2);
+          const pos = k < 0.5 ? from.clone().lerp(mid, k * 2) : mid.clone().lerp(door, (k - 0.5) * 2);
+          const dir = pos.clone().sub(t.root.position);
+          if (dir.lengthSq() > 1e-6) t.root.rotation.y = Math.atan2(dir.x, dir.z);
+          t.root.position.copy(pos);
+          t.setOpacity(k > 0.85 ? Math.max(0, 1 - (k - 0.85) / 0.15) : 1);
+          if (k >= 1) {
+            this.hTeacherT = -1;
+            t.root.position.set(0, -50, 0);
+          }
+        }
+      }
+      t.update(dt);
+    }
+    const m = this.mom;
+    if (m) {
+      m.root.visible = this.chapter === 2 && this.area === 'home' && this.hMomT >= 0;
+      if (m.root.visible) {
+        this.hMomT += dt;
+        m.talking = this.curLine?.who === 'mom';
+        m.play(m.talking ? 'Talk' : 'Idle', 0.4);
+        m.lookAt(new THREE.Vector3(cam.x, cam.y, cam.z));
+        // she calls you, then goes back to the kitchen
+        if (this.hMomT > 3.6) m.setOpacity(Math.max(0, 1 - (this.hMomT - 3.6) / 0.8));
+        if (this.hMomT > 4.4) this.hMomT = -1;
+      }
+      m.update(dt);
+    }
+  }
+
   private updateHalqa(dt: number) {
     const at = (t: number, prev: number, x: number) => prev < x && t >= x;
+    this.updateWomen(dt);
+    // ---- Gulnora opa speaks as you step into 202, then leaves for the hall
+    if (this.area === 'corridor' && this.hDoorOpen && !this.hTeacherSaid && this.pz > W / 2 + 0.6 && !this.inputLocked) {
+      this.hTeacherSaid = true;
+      this.say(this.hDay > 1 ? H_TEACHER_2 : H_TEACHER_1, () => {
+        this.hTeacherT = 0;
+      });
+    }
     // ---- waking up at 07:00
     if (this.hWakeT >= 0 && this.phase === 'playing') {
       const prev = this.hWakeT;
@@ -1542,6 +1732,9 @@ export class NavbatchiGame {
         this.pitch = 0;
         this.homeEyeY = EYE;
         this.wakeFade = 'white';
+        // mum looks in at the door on her way back to the kitchen
+        this.hMomT = 0;
+        this.say([H_MOM_2]);
       }
     }
     // ---- out of the door: fade, then the school entrance at 07:50
@@ -1902,6 +2095,8 @@ export class NavbatchiGame {
   private updateGuard(dt: number) {
     const g = this.guard!;
     const cam = this.camera.position;
+    // he gestures while he speaks
+    if (this.time > this.guardGiveUntil) g.play(g.talking ? 'Talk' : 'Idle', 0.5);
     if (this.guardState === 'talk') {
       g.lookAt(new THREE.Vector3(cam.x, cam.y, cam.z));
       const want = Math.atan2(cam.x - g.root.position.x, cam.z - g.root.position.z);
