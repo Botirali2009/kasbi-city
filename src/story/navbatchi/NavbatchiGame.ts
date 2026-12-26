@@ -216,6 +216,7 @@ export class NavbatchiGame {
   private finalObstacles: Rect[] = [];
   private homeObstacles: Rect[] = [];
   private teacher: Person | null = null;
+  private guardGiveUntil = 0;
   private player: PlayerBody | null = null;
   private phoneUp = false;
   private phoneRaise = 0;
@@ -270,6 +271,7 @@ export class NavbatchiGame {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, IS_TOUCH ? 1.25 : 1.5));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.localClippingEnabled = true;
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
@@ -999,7 +1001,8 @@ export class NavbatchiGame {
     this.lineT = 0;
     if (this.guard) this.guard.talking = l?.who === 'guard' && l.via === 'voice';
     if (l?.act === 'give' && this.guard) {
-      this.guard.play('Interact', 0.3, true);
+      this.guard.play('Give', 0.3, true);
+      this.guardGiveUntil = this.time + 1.8;
       this.keyT = 0;
       this.audio.play('intercom_click', { vol: 0.25, rate: 1.6, delay: 0.7 });
       this.after(1.8, () => this.guard?.play('Idle', 0.5));
@@ -1607,10 +1610,11 @@ export class NavbatchiGame {
     if (Math.abs(want - this.phoneRaise) < 0.002) this.phoneRaise = want;
     const e = this.phoneRaise;
     pb.arm.visible = e > 0.01;
+    if (pb.arm.visible) pb.pose();
     // on a tall phone screen hold it a little higher, clear of the subtitles
     const lift = this.camera.aspect < 0.8 ? 0.022 : 0;
     pb.arm.position.set(0, lift - 0.32 * (1 - e), 0.04 * (1 - e));
-    pb.arm.rotation.x = -0.5 * (1 - e);
+    pb.arm.rotation.x = 0;
     // tell the screen where the phone's display is, once it is up
     let key = '';
     let rect: { x: number; y: number; w: number; h: number } | null = null;
@@ -1645,6 +1649,7 @@ export class NavbatchiGame {
         const close = Math.hypot(cam.x - t.root.position.x, cam.z - t.root.position.z) < 5.5;
         t.lookAt(close ? new THREE.Vector3(cam.x, cam.y, cam.z) : null);
         t.talking = this.curLine?.who === 'teacher' && this.curLine.via === 'voice';
+        if (this.hTeacherT < 0) t.play(t.talking ? 'Talk' : 'Idle', 0.4);
         // after her lines she goes down to the hall: walks to the door and is gone
         if (this.hTeacherT >= 0) {
           this.hTeacherT += dt;
@@ -1673,6 +1678,7 @@ export class NavbatchiGame {
       if (m.root.visible) {
         this.hMomT += dt;
         m.talking = this.curLine?.who === 'mom';
+        m.play(m.talking ? 'Talk' : 'Idle', 0.4);
         m.lookAt(new THREE.Vector3(cam.x, cam.y, cam.z));
         // she calls you, then goes back to the kitchen
         if (this.hMomT > 3.6) m.setOpacity(Math.max(0, 1 - (this.hMomT - 3.6) / 0.8));
@@ -2089,6 +2095,8 @@ export class NavbatchiGame {
   private updateGuard(dt: number) {
     const g = this.guard!;
     const cam = this.camera.position;
+    // he gestures while he speaks
+    if (this.time > this.guardGiveUntil) g.play(g.talking ? 'Talk' : 'Idle', 0.5);
     if (this.guardState === 'talk') {
       g.lookAt(new THREE.Vector3(cam.x, cam.y, cam.z));
       const want = Math.atan2(cam.x - g.root.position.x, cam.z - g.root.position.z);
