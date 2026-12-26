@@ -31,3 +31,8 @@ All of these are CC0 1.0 (public domain); credit is optional, given here with th
 - Phone ring, vibration, alarm, intercom click, static, switch, door lock and phone sounds: Wyzowl "sfx-kit" and Soundza "SoundKit", CC0.
 - Collected through the "free-sfx-library" (Robj1925), which lists each source and licence.
 - Music box tune in room 203: notes cut from Soundza "SoundKit" glockenspiel chime (CC0), arranged for this game.
+
+
+## Maktabdagi odamlar (public/models/npc)
+
+O'quvchilar, o'qituvchilar, qorovul va farrosh: Microsoft Rocketbox avatarlari (MIT litsenziya, `public/models/npc/ROCKETBOX-LICENSE.txt`), https://github.com/microsoft/Microsoft-Rocketbox. Modellar: Business_Male_06, Male_Adult_08, Female_Adult_15, Female_Adult_02 (o'quvchilar; ikki ko'ylak maktab formasi uchun oq rangga bo'yalgan), Business_Female_02/04, Business_Male_02/04 (o'qituvchilar), Security_Male_01, Gardener_Male_01. Harakatlar ham Rocketbox to'plamidan (yurish, turish, partada va stulda o'tirish, gapirish, tinglash, qo'l silkitish, tushuntirish). FBX dan GLB ga o'tkazilgan, teksturalar 1024 px, meshopt bilan siqilgan.
