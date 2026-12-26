@@ -315,6 +315,36 @@ export async function createGuard(): Promise<{ person: Person; torch: THREE.Spot
   return { person, torch, key: keyGroup, hand: wristR };
 }
 
+/**
+ * Women of chapter 2 (Quaternius "Ultimate Animated Character Pack", CC0): class teacher Gulnora opa
+ * and the player's mother, both from the same model, recoloured, scaled to a real height.
+ */
+export async function createWoman(kind: 'teacher' | 'mom'): Promise<Person> {
+  const { scene, clips } = await loadPerson('Casual2_Female.glb');
+  const model = SkeletonUtils.clone(scene);
+  smoothShading(model);
+  if (kind === 'teacher') {
+    setColor(model, 'Shirt', 0x2c4a73, 0.8); // navy blouse
+    setColor(model, 'Pants', 0x26262c, 0.85); // dark skirt-suit
+    setColor(model, 'Belt', 0x15151a, 0.6);
+    setColor(model, 'Hair', 0x241914, 0.9);
+    setColor(model, 'Skin', 0xd6a888, 0.75);
+  } else {
+    setColor(model, 'Shirt', 0x8c4a5e, 0.9); // plum house dress
+    setColor(model, 'Pants', 0x6e3c4c, 0.9);
+    setColor(model, 'Belt', 0x6e3c4c, 0.9);
+    setColor(model, 'Hair', 0x1d1512, 0.9);
+    setColor(model, 'Skin', 0xcf9d7e, 0.75);
+  }
+  model.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(model);
+  const h = box.max.y - box.min.y;
+  if (h > 0.01) model.scale.multiplyScalar((kind === 'teacher' ? 1.64 : 1.6) / h);
+  const person = new Person(model, clips);
+  person.play('Idle', 0.01);
+  return person;
+}
+
 /** Sardor: the classmate on the phone. Returns a small portrait (data URL) for the call screen. */
 export async function renderPortrait(file = 'Casual_Hoodie.glb', size = 256): Promise<string | null> {
   try {
@@ -351,4 +381,211 @@ export async function renderPortrait(file = 'Casual_Hoodie.glb', size = 256): Pr
   } catch {
     return null;
   }
+}
+
+/** Rotate `bone` so that a point now at `from` (world) moves to lie along the direction to `to`. */
+function aimBone(bone: THREE.Object3D, from: THREE.Vector3, to: THREE.Vector3) {
+  const pivot = new THREE.Vector3();
+  bone.getWorldPosition(pivot);
+  const d0 = from.clone().sub(pivot).normalize();
+  const d1 = to.clone().sub(pivot).normalize();
+  if (d0.lengthSq() < 1e-8 || d1.lengthSq() < 1e-8) return;
+  const qw = new THREE.Quaternion().setFromUnitVectors(d0, d1);
+  const parentQ = new THREE.Quaternion();
+  bone.parent!.getWorldQuaternion(parentQ);
+  const boneQ = new THREE.Quaternion();
+  bone.getWorldQuaternion(boneQ);
+  // new world rotation = qw * boneQ; local = parent^-1 * that
+  bone.quaternion.copy(parentQ.invert().multiply(qw.multiply(boneQ)));
+  bone.updateMatrixWorld(true);
+}
+
+export interface PlayerBody {
+  /** Full body under the camera (head hidden): legs and feet when you look down. */
+  body: Person;
+  /** First-person right arm holding the phone; parent it to the camera. */
+  arm: THREE.Group;
+  /** World positions of the phone screen's corners (TL, TR, BR, BL), to place the on-screen phone content. */
+  screenWorld: () => THREE.Vector3[];
+  /** Re-solve the grip (call after the arm group moved). */
+  pose: () => void;
+  setOutfit: (o: 'hoodie' | 'shirt') => void;
+}
+
+/**
+ * The player's own body: the same Quaternius man as Sardor, in his own colours. One copy walks under the
+ * camera with its head hidden; a second, attached to the camera, is only a right arm that raises the phone.
+ */
+export async function createPlayerBody(): Promise<PlayerBody> {
+  const { scene, clips } = await loadPerson('Casual_Hoodie.glb');
+  const prep = (m: THREE.Object3D) => {
+    smoothShading(m);
+    setColor(m, 'Skin', 0xd9ad8c, 0.75);
+    setColor(m, 'Purple', 0x2f3540, 0.9); // dark grey hoodie
+    setColor(m, 'LightBlue', 0x232a38, 0.9); // dark jeans
+    setColor(m, 'Hair', 0x1a1410, 0.9);
+    m.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(m);
+    const h = box.max.y - box.min.y;
+    if (h > 0.01) m.scale.multiplyScalar(1.74 / h);
+    m.updateMatrixWorld(true);
+  };
+  const recolour = (m: THREE.Object3D, o: 'hoodie' | 'shirt') => {
+    m.traverse((c) => {
+      const mesh = c as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const mat of mats) if (mat.name === 'Purple') (mat as THREE.MeshStandardMaterial).color.setHex(o === 'shirt' ? 0xf3f1ea : 0x2f3540);
+    });
+  };
+
+  // ---- walking body
+  const bodyModel = SkeletonUtils.clone(scene);
+  prep(bodyModel);
+  bodyModel.traverse((o) => {
+    if (o.name === 'Casual_Head') o.visible = false;
+  });
+  const body = new Person(bodyModel, clips);
+  body.play('Idle', 0.01);
+
+  // ---- arm in front of the camera
+  const armModel = SkeletonUtils.clone(scene);
+  prep(armModel);
+  const bones: Record<string, THREE.Object3D> = {};
+  armModel.traverse((o) => {
+    bones[o.name] = o;
+    if (o.name === 'Casual_Head' || o.name === 'Casual_Legs' || o.name === 'Casual_Feet') o.visible = false;
+    const m = o as THREE.Mesh;
+    if (m.isMesh) {
+      m.frustumCulled = false;
+      m.renderOrder = 10;
+    }
+  });
+  // fold the left arm away
+  bones['ShoulderL']?.scale.setScalar(0.001);
+  const arm = new THREE.Group();
+  const holder = new THREE.Group();
+  holder.rotation.y = Math.PI; // faces the way the camera looks; his right is +x
+  holder.add(armModel);
+  arm.add(holder);
+  // put his right shoulder below, right of and a little behind the eye
+  const sh = new THREE.Vector3();
+  armModel.updateMatrixWorld(true);
+  holder.updateMatrixWorld(true);
+  bones['UpperArmR'].getWorldPosition(sh);
+  holder.position.set(0.17 - sh.x, -0.24 - sh.y, 0.1 - sh.z);
+
+  // the phone, upright in front of you
+  const phone = new THREE.Group();
+  const bodyM = new THREE.MeshStandardMaterial({ color: 0x15171c, roughness: 0.35, metalness: 0.5 });
+  const shell = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.148, 0.008), bodyM);
+  const glass = new THREE.Mesh(new THREE.PlaneGeometry(0.066, 0.141), new THREE.MeshBasicMaterial({ color: 0x0b0e16 }));
+  glass.position.z = 0.0042;
+  phone.add(shell, glass);
+  phone.position.set(0.012, -0.012, -0.2);
+  phone.rotation.set(0.06, -0.08, 0);
+  phone.traverse((o) => ((o as THREE.Mesh).renderOrder = 11));
+  arm.add(phone);
+  const corners = [
+    new THREE.Vector3(-0.033, 0.0705, 0.0043),
+    new THREE.Vector3(0.033, 0.0705, 0.0043),
+    new THREE.Vector3(0.033, -0.0705, 0.0043),
+    new THREE.Vector3(-0.033, -0.0705, 0.0043),
+  ];
+  const screenCorners = corners.map(() => new THREE.Vector3());
+  const screenWorld = () => {
+    phone.updateWorldMatrix(true, false);
+    corners.forEach((c, i) => screenCorners[i].copy(c).applyMatrix4(phone.matrixWorld));
+    return screenCorners;
+  };
+
+  const pose = () => {
+    arm.updateMatrixWorld(true);
+    const up = bones['UpperArmR'], lo = bones['LowerArmR'], wr = bones['WristR'];
+    if (!up || !lo || !wr) return;
+    // wrist below the phone's lower right corner, hand behind it
+    const target = phone.localToWorld(new THREE.Vector3(0.028, -0.085, -0.03));
+    const S = new THREE.Vector3(), E = new THREE.Vector3(), Wp = new THREE.Vector3();
+    up.getWorldPosition(S);
+    lo.getWorldPosition(E);
+    wr.getWorldPosition(Wp);
+    const a = S.distanceTo(E), b = E.distanceTo(Wp);
+    const toT = target.clone().sub(S);
+    const d = THREE.MathUtils.clamp(toT.length(), Math.abs(a - b) + 1e-3, a + b - 1e-3);
+    const u = toT.normalize();
+    // elbow drops down and out to the right
+    const pole = arm.localToWorld(new THREE.Vector3(0.45, -0.7, 0.1)).sub(arm.localToWorld(new THREE.Vector3()));
+    const n = pole.sub(u.clone().multiplyScalar(pole.dot(u))).normalize();
+    const cosA = (a * a + d * d - b * b) / (2 * a * d);
+    const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
+    const elbow = S.clone().add(u.clone().multiplyScalar(a * cosA)).add(n.multiplyScalar(a * sinA));
+    aimBone(up, E, elbow);
+    lo.getWorldPosition(E);
+    wr.getWorldPosition(Wp);
+    aimBone(lo, Wp, target);
+    // fingers point up along the back of the phone
+    // the finger roots all start at the palm's centre, so take directions from the middle joints
+    const knuckle = new THREE.Vector3();
+    bones['Middle3R']?.getWorldPosition(knuckle);
+    aimBone(wr, knuckle, phone.localToWorld(new THREE.Vector3(-0.012, 0.03, -0.012)));
+    // roll the hand so the palm faces the phone (towards the camera)
+    const ip = new THREE.Vector3(), pp = new THREE.Vector3(), wp = new THREE.Vector3(), mp = new THREE.Vector3();
+    bones['Index3R']?.getWorldPosition(ip);
+    bones['Pinky3R']?.getWorldPosition(pp);
+    wr.getWorldPosition(wp);
+    bones['Middle3R']?.getWorldPosition(mp);
+    const f = mp.clone().sub(wp).normalize();
+    const side = ip.clone().sub(pp).normalize();
+    const palm = new THREE.Vector3().crossVectors(side, f).normalize();
+    const want = phone.localToWorld(new THREE.Vector3(0, 0, 1)).sub(phone.localToWorld(new THREE.Vector3())).normalize();
+    const pr = palm.clone().sub(f.clone().multiplyScalar(palm.dot(f))).normalize();
+    const wr2 = want.clone().sub(f.clone().multiplyScalar(want.dot(f))).normalize();
+    let ang = Math.acos(THREE.MathUtils.clamp(pr.dot(wr2), -1, 1));
+    if (new THREE.Vector3().crossVectors(pr, wr2).dot(f) < 0) ang = -ang;
+    const qRoll = new THREE.Quaternion().setFromAxisAngle(f, ang);
+    const pq = new THREE.Quaternion();
+    wr.parent!.getWorldQuaternion(pq);
+    const wq = new THREE.Quaternion();
+    wr.getWorldQuaternion(wq);
+    wr.quaternion.copy(pq.invert().multiply(qRoll.multiply(wq)));
+    wr.updateMatrixWorld(true);
+    // curl the fingers round the phone's edge, the thumb along its side
+    for (const fname of ['Index', 'Middle', 'Ring', 'Pinky']) {
+      for (let j = 1; j <= 3; j++) {
+        const bn = bones[`${fname}${j}R`];
+        const child = bones[`${fname}${j + 1}R`];
+        if (!bn || !child) continue;
+        const bp = new THREE.Vector3(), cp = new THREE.Vector3();
+        bn.getWorldPosition(bp);
+        child.getWorldPosition(cp);
+        const dir = cp.clone().sub(bp);
+        const len = dir.length();
+        const tgt = bp.clone().add(dir.normalize().multiplyScalar(len * 0.8)).add(want.clone().multiplyScalar(-len * 0.55));
+        aimBone(bn, cp, tgt);
+      }
+    }
+    // thumb lies along the right edge of the screen
+    const thumbPath: [string, string, THREE.Vector3][] = [
+      ['Thumb1R', 'Thumb2R', new THREE.Vector3(0.041, -0.05, 0.004)],
+      ['Thumb2R', 'Thumb3R', new THREE.Vector3(0.037, -0.022, 0.007)],
+    ];
+    for (const [bn, cn, local] of thumbPath) {
+      const bb = bones[bn], cc = bones[cn];
+      if (!bb || !cc) continue;
+      const cp = new THREE.Vector3();
+      cc.getWorldPosition(cp);
+      aimBone(bb, cp, phone.localToWorld(local.clone()));
+    }
+  };
+
+  return {
+    body,
+    arm,
+    screenWorld,
+    pose,
+    setOutfit: (o) => {
+      recolour(bodyModel, o);
+      recolour(armModel, o);
+    },
+  };
 }

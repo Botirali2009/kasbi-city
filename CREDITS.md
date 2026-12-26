@@ -19,7 +19,8 @@ CC-BY modellar uchun muallif nomi o'yin ichida ham ko'rsatilishi kerak.
 
 All of these are CC0 1.0 (public domain); credit is optional, given here with thanks.
 
-- People (night guard, classmate): "Ultimate Modular Men" by Quaternius (quaternius.com), CC0. Files: `public/models/story/Worker.glb`, `Casual_Hoodie.glb` (animations trimmed, meshopt-compressed; guard recoloured with a cap and torch added in code).
+- People (night guard, classmate, the player's own body and hand): "Ultimate Modular Men" by Quaternius (quaternius.com), CC0. Files: `public/models/story/Worker.glb`, `Casual_Hoodie.glb` (animations trimmed, meshopt-compressed; guard recoloured with a cap and torch added in code; player recoloured, arm posed in code).
+- People (class teacher, mother): "Ultimate Animated Character Pack" by Quaternius (quaternius.com), CC0. File: `public/models/story/Casual2_Female.glb` (recoloured in code).
 - Footsteps, door creak, door open/close: Kenney "Impact Sounds" and "RPG Audio" (kenney.nl), CC0.
 - Electric hum of the corridor: NazdyNate, "Electromagnetic Sounds" micro pack, CC0.
 - Building air vent: "Fans and Drones" pack by Ben (bb), CC0.

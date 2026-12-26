@@ -12,6 +12,7 @@ export const H_RATE = 12.5;
 export const H_FAST = 10;
 
 export const H_MOM: Line = { who: 'mom', via: 'voice', text: 'Nonushta qil, kechikasan!', dur: 2.6 };
+export const H_MOM_2: Line = { who: 'mom', via: 'voice', text: "Choy damladim. Oxirgi qo'ng'iroqqa och borma!", dur: 3.2 };
 
 /** First thought after Sardor's text, by day of the loop. */
 export const H_WAKE_THOUGHT = (day: number): Line =>
@@ -42,8 +43,20 @@ export const H_GUARD_2: Line[] = [
   { who: 'guard', via: 'voice', text: '...Ha. Qayerdan bilding?' },
 ];
 
-export const H_INTERCOM: Line[] = [
-  { who: 'teacher', via: 'intercom', text: "11-B, sinf soati 202-xonada. Jurnalni stolga qo'ydim, men zaldaman." },
+export const H_INTERCOM: Line[] = [{ who: 'teacher', via: 'intercom', text: "11-B o'quvchilari, sinf soati 202-xonada." }];
+
+/** Gulnora opa in 202, at her desk. */
+export const H_TEACHER_1: Line[] = [
+  { who: 'teacher', via: 'voice', text: "Keldingmi? Bugun oxirgi qo'ng'iroqni sen chalasan, tayyormisan?" },
+  { who: 'me', via: 'voice', text: 'Ha, opa.' },
+  { who: 'teacher', via: 'voice', text: "Jurnal stolda, davomatni tekshirib qo'y. Men zalga tushib kelaman." },
+];
+
+/** From the second loop: you answer before she asks. */
+export const H_TEACHER_2: Line[] = [
+  { who: 'teacher', via: 'voice', text: "Keldingmi? Bugun oxirgi qo'ng'iroqni..." },
+  { who: 'me', via: 'voice', text: "...men chalaman, tayyorman. Jurnalni ham tekshiraman, siz zalga tushavering." },
+  { who: 'teacher', via: 'voice', text: '...Mayli. Bugun negadir hamma gapimni oldindan bilasan.' },
 ];
 
 export const H_JOURNAL_FIRST: Line[] = [
