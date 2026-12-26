@@ -154,11 +154,12 @@ export function makeCounterSign(): { texture: THREE.CanvasTexture; set: (n: numb
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.beginPath();
-      ctx.moveTo(540, 248);
-      ctx.lineTo(880, 248);
-      ctx.moveTo(770, 140);
-      ctx.lineTo(890, 248);
-      ctx.lineTo(770, 356);
+      // the way on is to the left of whoever reads the board, at both bends
+      ctx.moveTo(900, 248);
+      ctx.lineTo(560, 248);
+      ctx.moveTo(670, 140);
+      ctx.lineTo(550, 248);
+      ctx.lineTo(670, 356);
       ctx.stroke();
       ctx.shadowBlur = 0;
     } else {
@@ -1213,6 +1214,28 @@ export function clueThumbs(): Record<string, string> {
     drawCallScreen(ctx, 64, 120, 'Sardor');
     ctx.restore();
   });
+  out.dil_note = mk((ctx) => {
+    ctx.fillStyle = '#20242b';
+    ctx.fillRect(0, 0, S, S);
+    ctx.save();
+    ctx.translate(S / 2, S / 2);
+    ctx.rotate(-0.08);
+    ctx.fillStyle = '#f6f1e4';
+    ctx.fillRect(-62, -44, 124, 88);
+    ctx.strokeStyle = 'rgba(0,0,0,0.12)';
+    ctx.beginPath();
+    ctx.moveTo(0, -44);
+    ctx.lineTo(0, 44);
+    ctx.stroke();
+    ctx.fillStyle = '#25336b';
+    ctx.font = 'italic 600 19px "Segoe Print", cursive';
+    ctx.textAlign = 'center';
+    ctx.fillText('Iltimos,', 0, -6);
+    ctx.fillText('chalma.', 0, 18);
+    ctx.font = 'italic 500 13px "Segoe Print", cursive';
+    ctx.fillText('D.', 44, 38);
+    ctx.restore();
+  });
   out.notebook = mk((ctx) => {
     ctx.fillStyle = '#f4efe0';
     ctx.fillRect(0, 0, S, S);
@@ -1230,4 +1253,115 @@ export function clueThumbs(): Record<string, string> {
     ctx.fillText('chalinmasin', 14, 102);
   });
   return out;
+}
+
+/** 11-B attendance page in the class journal: row 4 is blank, with a rubbed-out name still showing. */
+export const JOURNAL_NAMES = ['Aziza', 'Bekzod', 'Javohir', '', 'Kamola', 'Madina', 'Nodir', 'Sardor', 'Shahzoda', 'Siz', 'Umid'];
+
+function drawJournalPage(ctx: CanvasRenderingContext2D, w: number, h: number) {
+  const s = w / 480;
+  ctx.save();
+  ctx.scale(s, s);
+  ctx.fillStyle = '#f5f0e2';
+  ctx.fillRect(0, 0, 480, 640);
+  // paper grain
+  for (let i = 0; i < 1400; i++) {
+    ctx.fillStyle = `rgba(120,100,70,${Math.random() * 0.05})`;
+    ctx.fillRect(Math.random() * 480, Math.random() * 640, 1.5, 1.5);
+  }
+  ctx.fillStyle = '#2c3a5c';
+  ctx.font = '600 26px Georgia, serif';
+  ctx.fillText('11-B · Davomat', 34, 58);
+  ctx.font = '400 17px Georgia, serif';
+  ctx.fillStyle = '#5b6680';
+  ctx.fillText('25-may', 370, 58);
+  const top = 96, rowH = 46;
+  ctx.strokeStyle = '#9fb2cc';
+  ctx.lineWidth = 1.4;
+  for (let i = 0; i <= 11; i++) {
+    ctx.beginPath();
+    ctx.moveTo(24, top + i * rowH);
+    ctx.lineTo(456, top + i * rowH);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = '#d98f8f';
+  ctx.beginPath();
+  ctx.moveTo(70, top - 10);
+  ctx.lineTo(70, top + 11 * rowH);
+  ctx.stroke();
+  // date columns with ticks
+  for (let c = 0; c < 4; c++) {
+    const x = 300 + c * 40;
+    ctx.strokeStyle = '#c7d3e3';
+    ctx.beginPath();
+    ctx.moveTo(x, top);
+    ctx.lineTo(x, top + 11 * rowH);
+    ctx.stroke();
+  }
+  JOURNAL_NAMES.forEach((n, i) => {
+    const y = top + i * rowH + 31;
+    ctx.fillStyle = '#5b6680';
+    ctx.font = '400 17px Georgia, serif';
+    ctx.fillText(String(i + 1), 38, y);
+    if (n) {
+      ctx.fillStyle = '#24315a';
+      ctx.font = 'italic 600 22px "Segoe Print", cursive';
+      ctx.fillText(n, 84, y);
+      ctx.fillStyle = '#3b6fb0';
+      ctx.font = '600 18px Georgia, serif';
+      for (let c = 0; c < 3; c++) ctx.fillText('+', 312 + c * 40, y);
+    } else {
+      // the erased name: a smudge of rubbed paper with a faint trace of the letters
+      ctx.fillStyle = 'rgba(210,198,170,0.55)';
+      ctx.beginPath();
+      ctx.ellipse(150, y - 8, 82, 15, -0.02, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(70,80,110,0.16)';
+      ctx.font = 'italic 600 22px "Segoe Print", cursive';
+      ctx.fillText('Dilnoza', 84, y);
+      for (let k = 0; k < 40; k++) {
+        ctx.fillStyle = `rgba(245,240,226,${0.5 + Math.random() * 0.4})`;
+        ctx.fillRect(80 + Math.random() * 130, y - 22 + Math.random() * 26, 3 + Math.random() * 8, 1.5);
+      }
+    }
+  });
+  ctx.restore();
+}
+
+export function journalImage(): string {
+  const [c, ctx] = canvas(480, 640);
+  drawJournalPage(ctx, 480, 640);
+  return c.toDataURL('image/jpeg', 0.88);
+}
+
+export function journalThumb(): string {
+  const [c, ctx] = canvas(160, 160);
+  ctx.save();
+  ctx.translate(-90, -150);
+  ctx.scale(1.4, 1.4);
+  drawJournalPage(ctx, 480, 640);
+  ctx.restore();
+  return c.toDataURL('image/jpeg', 0.85);
+}
+
+/** Dark-green cover of the class journal with its label. */
+export function makeJournalCover(): THREE.CanvasTexture {
+  const [c, ctx] = canvas(256, 340);
+  ctx.fillStyle = '#1f4a3a';
+  ctx.fillRect(0, 0, 256, 340);
+  ctx.strokeStyle = '#d8c07a';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(14, 14, 228, 312);
+  ctx.fillStyle = '#efe2b4';
+  ctx.fillRect(48, 110, 160, 92);
+  ctx.fillStyle = '#1f2e44';
+  ctx.font = '600 22px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('SINF', 128, 146);
+  ctx.fillText('JURNALI', 128, 172);
+  ctx.font = '600 20px Georgia, serif';
+  ctx.fillText('11-B', 128, 196);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlarmClock, Clock, Lock, LogOut, Pause, Play, Repeat, RotateCcw, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
+import { BookOpen, Check, ChevronRight, Clock, FastForward, Lock, LogOut, Pause, Play, Repeat, RotateCcw, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
 import { IS_TOUCH, NavbatchiGame, type FinishStats, type GamePhase } from './navbatchi/NavbatchiGame';
 import { renderPortrait } from './navbatchi/people';
 import type { Line, PhoneState } from './navbatchi/story';
@@ -54,10 +54,10 @@ function KeyBadge() {
 }
 
 /** Pictures of her traces you've found: five slots, filled in the order found. */
-function ClueGallery({ found, thumbs, top }: { found: string[]; thumbs: Record<string, string>; top: boolean }) {
+function ClueGallery({ found, thumbs, top, slots = 5 }: { found: string[]; thumbs: Record<string, string>; top: boolean; slots?: number }) {
   return (
     <div className={`pointer-events-none absolute left-4 z-20 flex gap-1.5 ${top ? 'top-[76px]' : 'top-4'}`}>
-      {Array.from({ length: 5 }, (_, i) => {
+      {Array.from({ length: Math.max(slots, found.length) }, (_, i) => {
         const id = found[i];
         return (
           <div
@@ -88,6 +88,10 @@ function NavbatchiScreen({ onExit }: { onExit: () => void }) {
   const [epi, setEpi] = useState(0);
   const [portrait, setPortrait] = useState<string | null>(null);
   const [hasKey, setHasKey] = useState(false);
+  const [next, setNext] = useState(false);
+  const [hClock, setHClock] = useState<string | null>(null);
+  const [prompt, setPrompt] = useState(false);
+  const [title2, setTitle2] = useState(false);
   const [clues, setClues] = useState<{ found: string[]; thumbs: Record<string, string> }>({ found: [], thumbs: {} });
 
   useEffect(() => {
@@ -113,6 +117,8 @@ function NavbatchiScreen({ onExit }: { onExit: () => void }) {
       onEpilogue: setEpi,
       onKey: setHasKey,
       onClues: (found, thumbs) => setClues({ found, thumbs }),
+      onClock: setHClock,
+      onPrompt: setPrompt,
     });
     game.current = g;
     if (window.location.hash.includes('debug')) (window as unknown as { __kn: NavbatchiGame }).__kn = g;
@@ -158,11 +164,54 @@ function NavbatchiScreen({ onExit }: { onExit: () => void }) {
 
       {(phase === 'playing' || phase === 'finale') && (
         <>
-          <PhoneOverlay state={phone} portrait={portrait} onAnswer={() => game.current?.answerPhone()} />
+          <PhoneOverlay
+            state={phone}
+            portrait={portrait}
+            onAnswer={() => game.current?.answerPhone()}
+            centered={!!hClock}
+            date={hClock ? '25-may' : undefined}
+          />
           <Subtitle line={line} onSkip={() => game.current?.skipLine()} />
           {hasKey && <KeyBadge />}
-          {clues.found.length > 0 && <ClueGallery found={clues.found} thumbs={clues.thumbs} top={hasKey} />}
+          {clues.found.length > 0 && <ClueGallery found={clues.found} thumbs={clues.thumbs} top={hasKey} slots={hClock ? 0 : 5} />}
+          {hClock && (
+            <div className={`pointer-events-none absolute top-4 z-20 flex items-center gap-1.5 rounded-full bg-black/40 px-3 py-1.5 text-white/90 backdrop-blur ${IS_TOUCH ? 'right-[68px]' : 'right-4'}`}>
+              <Clock className="h-4 w-4" />
+              <span className="font-mono text-[15px] tabular-nums tracking-wide">{hClock}</span>
+            </div>
+          )}
+          {hClock && phase === 'playing' && (
+            <button
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                game.current?.setFast(true);
+              }}
+              onPointerUp={() => game.current?.setFast(false)}
+              onPointerLeave={() => game.current?.setFast(false)}
+              onPointerCancel={() => game.current?.setFast(false)}
+              className={`absolute z-20 flex h-12 w-12 items-center justify-center rounded-full border border-white/25 bg-black/35 text-white/85 active:bg-white/25 ${IS_TOUCH ? 'right-4 top-[72px]' : 'right-4 top-16'}`}
+            >
+              <FastForward className="h-5 w-5" />
+            </button>
+          )}
+          {prompt && (
+            <button
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => game.current?.interact()}
+              className="absolute left-1/2 top-[58%] z-30 flex h-16 w-16 -translate-x-1/2 items-center justify-center rounded-full border border-white/40 bg-black/45 text-white backdrop-blur animate-[kn-fade_0.25s_ease-out]"
+            >
+              <BookOpen className="h-7 w-7" />
+            </button>
+          )}
         </>
+      )}
+
+      {title2 && (
+        <div className="pointer-events-none absolute inset-0 z-50 flex flex-col items-center justify-center bg-black text-center animate-[kn-fade_0.4s_ease-out]">
+          <div className="text-xs uppercase tracking-[0.4em] text-white/45">Oxirgi qo'ng'iroq · 2</div>
+          <h2 className="mt-3 text-4xl font-semibold tracking-tight md:text-5xl">Halqa</h2>
+          <div className="mt-3 text-sm tracking-[0.3em] text-white/50">25-MAY</div>
+        </div>
       )}
 
       {(phase === 'loading' || phase === 'ready') && !started && (
@@ -221,64 +270,81 @@ function NavbatchiScreen({ onExit }: { onExit: () => void }) {
         </div>
       )}
 
-      {phase === 'finished' && epi >= 1 && epi < 6 && (
-        <div
-          className="absolute inset-0 overflow-hidden"
-          style={{ background: 'linear-gradient(180deg,#f7efe0 0%,#efe2cb 55%,#e2d0b2 100%)' }}
-        >
-          {/* morning sun through the curtains */}
-          <div
-            className="absolute -top-20 right-[-10%] h-[140%] w-[70%] rotate-[18deg] opacity-60"
-            style={{ background: 'repeating-linear-gradient(90deg, rgba(255,236,190,0.55) 0 60px, rgba(255,236,190,0) 60px 140px)', filter: 'blur(18px)' }}
-          />
-          <div
-            className={`absolute inset-x-0 top-[14%] flex flex-col items-center text-neutral-800 transition-all duration-700 ${
-              epi === 1 ? 'opacity-100' : 'opacity-0 -translate-y-6'
-            }`}
-          >
-            <AlarmClock className={`h-12 w-12 ${epi === 1 ? 'animate-bounce' : ''}`} />
-            <div className="mt-4 text-6xl font-semibold tracking-tight md:text-7xl">07:30</div>
-            <div className="mt-2 text-sm uppercase tracking-[0.4em] text-neutral-500">25-may</div>
-          </div>
-          <PhoneOverlay state={epi >= 2 ? phone ?? lastPhone : null} portrait={portrait} centered date="25-may" />
+      {phase === 'finished' && epi >= 2 && epi < 6 && (
+        <div className="absolute inset-0 bg-black/25">
+          <PhoneOverlay state={phone ?? lastPhone} portrait={portrait} centered date="25-may" />
           <Subtitle line={line} light />
         </div>
       )}
 
       {phase === 'finished' && stats && epi >= 6 && (
-        <div className="absolute inset-0 flex flex-col items-center justify-center px-6 text-center text-neutral-900">
-          <div className="text-xs uppercase tracking-[0.4em] text-neutral-500">25-may · 07:30</div>
-          <h2 className="mt-3 text-4xl font-semibold tracking-tight">Qo'ng'iroq chalindi</h2>
-          <div className="mt-8 flex gap-8 text-lg">
-            <span className="flex items-center gap-2">
-              <Clock className="h-5 w-5" /> {fmt(stats.seconds)}
-            </span>
-            <span className="flex items-center gap-2">
-              <Repeat className="h-5 w-5" /> {stats.loops}
-            </span>
-            <span className="flex items-center gap-2">
-              <X className="h-5 w-5" /> {stats.mistakes}
-            </span>
-          </div>
-          <div className="mt-10 flex gap-4">
-            <button
-              onClick={() => {
-                setStats(null);
-                setEpi(0);
-                setLastPhone(null);
-                game.current?.restart();
-              }}
-              className="flex h-14 w-14 items-center justify-center rounded-full bg-neutral-900 text-white"
-            >
-              <RotateCcw className="h-6 w-6" />
-            </button>
-            <button
-              onClick={onExit}
-              className="flex h-14 w-14 items-center justify-center rounded-full border border-neutral-900/30"
-            >
-              <LogOut className="h-6 w-6" />
-            </button>
-          </div>
+        <div className="absolute inset-0 flex flex-col items-center justify-center bg-[#07080a] px-6 text-center text-white">
+          {!next ? (
+            <>
+              <div className="text-xs uppercase tracking-[0.4em] text-white/40">Oxirgi qo'ng'iroq · 1</div>
+              <h2 className="mt-3 text-4xl font-semibold tracking-tight md:text-5xl">Kechki navbatchi</h2>
+              <div className="mt-3 flex items-center gap-2 text-white/60">
+                <Check className="h-4 w-4" />
+                <span className="text-sm uppercase tracking-[0.3em]">1-bob tugadi</span>
+              </div>
+              <div className="mt-6 flex gap-6 text-sm text-white/45">
+                <span className="flex items-center gap-1.5">
+                  <Clock className="h-4 w-4" /> {fmt(stats.seconds)}
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <Repeat className="h-4 w-4" /> {stats.loops}
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <X className="h-4 w-4" /> {stats.mistakes}
+                </span>
+              </div>
+              <button
+                onClick={() => {
+                  setNext(false);
+                  setStats(null);
+                  setEpi(0);
+                  setLastPhone(null);
+                  setTitle2(true);
+                  window.setTimeout(() => {
+                    setTitle2(false);
+                    game.current?.startHalqa();
+                  }, 2600);
+                }}
+                className="mt-10 flex h-16 w-16 items-center justify-center rounded-full bg-white text-black transition hover:bg-white/85"
+              >
+                <ChevronRight className="h-7 w-7" />
+              </button>
+              <div className="mt-8 flex gap-4">
+                <button
+                  onClick={() => {
+                    setStats(null);
+                    setNext(false);
+                    setEpi(0);
+                    setLastPhone(null);
+                    game.current?.restart();
+                  }}
+                  className="flex h-12 w-12 items-center justify-center rounded-full border border-white/25 text-white/80"
+                >
+                  <RotateCcw className="h-5 w-5" />
+                </button>
+                <button onClick={onExit} className="flex h-12 w-12 items-center justify-center rounded-full border border-white/25 text-white/80">
+                  <LogOut className="h-5 w-5" />
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="text-xs uppercase tracking-[0.4em] text-white/40">Oxirgi qo'ng'iroq · 2</div>
+              <h2 className="mt-3 text-4xl font-semibold tracking-tight md:text-5xl">Halqa</h2>
+              <div className="mt-4 flex items-center gap-2 text-white/50">
+                <Lock className="h-4 w-4" />
+                <span className="text-sm uppercase tracking-[0.3em]">Tez orada</span>
+              </div>
+              <button onClick={onExit} className="mt-10 flex h-14 w-14 items-center justify-center rounded-full border border-white/25 text-white/80">
+                <LogOut className="h-6 w-6" />
+              </button>
+            </>
+          )}
         </div>
       )}
     </div>
