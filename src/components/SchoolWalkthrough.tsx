@@ -66,6 +66,7 @@ import {
 } from 'lucide-react';
 import { SPOTS } from '../engine/constants';
 import { SchoolEngine } from '../engine/schoolEngine';
+import { gameClock } from '../sim/gameClock';
 import { formatSom } from '../sim/economy';
 import { NEEDS_CONFIG } from '../sim/needs';
 import {
@@ -453,7 +454,7 @@ export default function SchoolWalkthrough() {
     });
     engineRef.current = engine;
     // Test hook for automated screenshots only: needs ?kcdebug in the address.
-    if (window.location.search.includes('kcdebug')) Object.assign(window, { __kc: engine, __kcSpots: SPOTS, __THREE: THREE_DEBUG });
+    if (window.location.search.includes('kcdebug')) Object.assign(window, { __kc: engine, __kcSpots: SPOTS, __THREE: THREE_DEBUG, __kcClock: gameClock });
 
     return () => {
       engine.dispose();

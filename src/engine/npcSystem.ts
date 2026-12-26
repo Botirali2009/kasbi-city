@@ -4,6 +4,7 @@ import type { CollisionBox, StudentChairSpec, TeacherStationSpec } from './geome
 import type { QualityPreset, RoomInfo } from '../types/scene';
 import { FACE_ASSET_BUDGET, getActiveClassmateFaces } from '../sim/faces';
 import type { SchedulePhase } from '../sim/schedule';
+import { createNpcAvatarLoader, setAvatarState, type NpcAvatarRig, type NpcAvatarState } from './npcAvatars';
 
 export type NpcRole = 'student' | 'teacher' | 'guard' | 'janitor';
 
@@ -73,6 +74,11 @@ interface NpcActor {
   distFrameSkip: number;
   transitionQueue: Array<{ x: number; y: number; z: number }>;
   pendingPhase: Exclude<SchedulePhase, 'tun'> | null;
+  /** Realistic avatar replacing the block body once loaded. */
+  avatar: NpcAvatarRig | null;
+  avatarHeight: number;
+  lastX: number;
+  lastZ: number;
 }
 
 export interface NpcWorldData {
@@ -108,6 +114,7 @@ export interface NpcSystemHandle {
     player?: NpcPlayerContext,
   ) => void;
   dispose: () => void;
+  snapToPlaces: () => void;
 }
 
 const NPC_RADIUS = 0.34;
@@ -798,6 +805,17 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
       greetTimer: 0,
       waveTimer: 0,
       lastGreetDay: -1,
+      avatar: null,
+      avatarHeight:
+        role === 'student'
+          ? (isFemale ? 1.58 : 1.66) + (idx % 3) * 0.025
+          : role === 'teacher'
+            ? (isFemale ? 1.66 : 1.76)
+            : role === 'guard'
+              ? 1.80
+              : 1.74,
+      lastX: 0,
+      lastZ: 0,
       recoilTimer: 0,
       recoilDirX: 0,
       recoilDirZ: 0,
@@ -925,6 +943,99 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
     ertalab: { kind: 'sweep', graph: janitorCorridorGraph, startNodeId: 'jc_w', speed: 0.58 },
     'maktabdan keyin': { kind: 'sweep', graph: janitorCorridorGraph, startNodeId: 'jc_m2', speed: 0.62 },
   });
+
+  // --- Realistic avatars (Rocketbox), streamed in after the school has loaded ---
+  let avatarShadows = false;
+  const avatarLoader = createNpcAvatarLoader(() => avatarShadows);
+  const STUDENT_M = ['student_m1', 'student_m2'];
+  const STUDENT_F = ['student_f1', 'student_f2'];
+  const TEACHER_M = ['teacher_m1', 'teacher_m2'];
+  const TEACHER_F = ['teacher_f1', 'teacher_f2'];
+  let mCount = 0;
+  let fCount = 0;
+  let tmCount = 0;
+  let tfCount = 0;
+  for (const a of actors) {
+    const female = a.role === 'student' ? a.id % 2 === 1 : a.role === 'teacher' ? a.id % 2 === 0 : false;
+    const model =
+      a.role === 'guard'
+        ? 'guard'
+        : a.role === 'janitor'
+          ? 'janitor'
+          : a.role === 'teacher'
+            ? female
+              ? TEACHER_F[tfCount++ % TEACHER_F.length]
+              : TEACHER_M[tmCount++ % TEACHER_M.length]
+            : female
+              ? STUDENT_F[fCount++ % STUDENT_F.length]
+              : STUDENT_M[mCount++ % STUDENT_M.length];
+    avatarLoader.request({
+      model,
+      female,
+      onReady: (rig) => {
+        if (disposed) return;
+        // Final height = avatarHeight; the actor root already carries its own scale.
+        rig.object.scale.setScalar(a.avatarHeight / (rig.modelHeight * a.scale));
+        a.root.add(rig.object);
+        a.avatar = rig;
+        a.bodyGroup.visible = false;
+        a.lastX = a.root.position.x;
+        a.lastZ = a.root.position.z;
+        setAvatarState(rig, 'idle');
+      },
+    });
+  }
+
+  const avatarStateFor = (a: NpcActor, speed: number): { state: NpcAvatarState; timeScale: number } => {
+    const act = a.active;
+    if (a.transitionQueue.length > 0 || speed > 0.25) {
+      if (act.kind === 'sweep' && speed < 0.25) return { state: 'dust', timeScale: 1 };
+      // The walk clip covers about 1.3 m/s; match the feet to the ground speed.
+      return { state: 'walk', timeScale: THREE.MathUtils.clamp(speed / 1.3, 0.55, 1.8) };
+    }
+    if (a.waveTimer > 0) return { state: 'wave', timeScale: 1 };
+    switch (act.kind) {
+      case 'sitDesk':
+        return { state: 'sitTable', timeScale: 1 };
+      case 'sitBench':
+        return { state: 'sitChair', timeScale: 1 };
+      case 'teach':
+        return { state: 'present', timeScale: 1 };
+      case 'chat':
+        return { state: a.id % 2 === 0 ? 'talk' : 'listen', timeScale: 1 };
+      case 'guard':
+        return { state: 'look', timeScale: 0.8 };
+      case 'sweep':
+        return { state: 'dust', timeScale: 1 };
+      default:
+        return { state: 'idle', timeScale: 1 };
+    }
+  };
+
+  const updateAvatars = (dt: number, quality: QualityPreset) => {
+    avatarShadows = quality !== 'low';
+    for (const a of actors) {
+      const rig = a.avatar;
+      if (!rig) continue;
+      const dx = a.root.position.x - a.lastX;
+      const dz = a.root.position.z - a.lastZ;
+      a.lastX = a.root.position.x;
+      a.lastZ = a.root.position.z;
+      if (!a.root.visible || dt <= 0) continue;
+      const speed = Math.hypot(dx, dz) / dt;
+      // The block body moved itself down for sitting; the avatar's sit clips do that on their own.
+      a.bodyGroup.position.set(0, 0, 0);
+      const { state, timeScale } = avatarStateFor(a, speed > 4 ? 0 : speed);
+      setAvatarState(rig, state, timeScale);
+      rig.pendingDt += dt;
+      // Far people animate at a lower rate to save phones' CPU.
+      const far = a.distFrameSkip > 1;
+      if (!far || frameCounter % 3 === 0) {
+        rig.mixer.update(rig.pendingDt);
+        rig.pendingDt = 0;
+      }
+    }
+  };
 
   const chooseNextNode = (a: NpcActor, graph: Record<string, GraphNode>): string => {
     const cur = graph[a.currentNodeId];
@@ -1749,12 +1860,16 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
       a.bodyGroup.rotation.z = s * 0.018;
     }
 
+    if (player) updateAvatars(clampedDt, player.quality);
+    else updateAvatars(clampedDt, 'medium');
+
     // Keep unused variable warning away if linter checks it
     void frameCounter;
   };
 
   const dispose = (): void => {
     disposed = true;
+    avatarLoader.dispose();
     allGeos.forEach((g) => g.dispose());
     allMats.forEach((m) => m.dispose());
     extraMats.forEach((m) => m.dispose());
@@ -1766,7 +1881,16 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
     guardGreetTex.dispose();
   };
 
-  return { group, setVisible, getAnchor, update, dispose };
+  /** Put everyone straight at their place for the current phase (used for screenshots and tests). */
+  const snapToPlaces = (): void => {
+    for (const a of actors) {
+      a.transitionQueue.length = 0;
+      const ph = a.pendingPhase ?? a.appliedPhase;
+      if (ph) applyActivity(a, ph, true);
+    }
+  };
+
+  return { group, setVisible, getAnchor, update, dispose, snapToPlaces };
 }
 
 function sameFloorAnyTeacher(player: NpcPlayerContext, actors: NpcActor[]): boolean {
