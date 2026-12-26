@@ -1,0 +1,54 @@
+# Adds VoiceLab recordings of the story's lines to the repo.
+# Push public/audio/voice/incoming.json to the "voices" branch: a JSON list of
+# {"id": "<8 hex, see scripts/voice-lines.mjs>", "url": "<signed https://media.voicelab.uz/... link>"}.
+# The links last a few minutes, so push right after making them. Each file goes to public/audio/voice/<id>.mp3,
+# index.json lists every recording, and incoming.json is removed again.
+name: Story voices
+on:
+  push:
+    branches: [voices]
+    paths: ['public/audio/voice/incoming.json']
+permissions:
+  contents: write
+concurrency: story-voices
+jobs:
+  add:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the recordings
+        run: |
+          sudo apt-get -qq install -y ffmpeg > /dev/null
+          node - <<'JS'
+          const fs = require('fs');
+          const { execFileSync } = require('child_process');
+          const dir = 'public/audio/voice';
+          const items = JSON.parse(fs.readFileSync(`${dir}/incoming.json`, 'utf8'));
+          let bad = 0;
+          for (const { id, url } of items) {
+            try {
+              if (!/^[0-9a-f]{8}$/.test(id)) throw new Error('bad id');
+              const u = new URL(url);
+              if (u.protocol !== 'https:' || !/(^|\.)voicelab\.uz$/.test(u.hostname)) throw new Error('not a VoiceLab link');
+              const raw = `/tmp/${id}.src`;
+              execFileSync('curl', ['-fsSL', '--retry', '2', '--max-time', '60', '-o', raw, url]);
+              // mono, levelled loudness, small mp3
+              execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', raw, '-ac', '1', '-ar', '44100', '-af', 'loudnorm=I=-18:TP=-2', '-b:a', '80k', `${dir}/${id}.mp3`]);
+              console.log('added', id);
+            } catch (e) {
+              bad++;
+              console.log('FAILED', id, String(e.message).slice(0, 200));
+            }
+          }
+          fs.rmSync(`${dir}/incoming.json`);
+          const ids = fs.readdirSync(dir).filter((f) => /^[0-9a-f]{8}\.mp3$/.test(f)).map((f) => f.slice(0, 8)).sort();
+          fs.writeFileSync(`${dir}/index.json`, JSON.stringify(ids) + '\n');
+          console.log(`${ids.length} recordings, ${bad} failed`);
+          JS
+      - name: Commit
+        run: |
+          git config user.name "kasbi-city voices"
+          git config user.email "actions@users.noreply.github.com"
+          git add -A public/audio/voice
+          git diff --cached --quiet || git commit -m "Story voices: add recordings"
+          git push origin HEAD:voices
