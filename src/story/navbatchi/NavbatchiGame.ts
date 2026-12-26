@@ -1136,8 +1136,25 @@ export class NavbatchiGame {
     this.lineOnDone = onDone ?? null;
     // fetch the recordings of the coming lines while the first one plays
     for (const l of this.lines) if (isVoiced(l)) void this.audio.loadVoice(voiceId(l));
+    // a recording that isn't decoded yet (the very first line of the game) is worth a short wait,
+    // so the line is heard and not only read
+    const first = this.lines[0];
+    if (first && isVoiced(first) && this.audio.voiceLength(voiceId(first)) === null && this.audio.ready) {
+      const token = ++this.sayToken;
+      let started = false;
+      const go = () => {
+        if (started || token !== this.sayToken) return;
+        started = true;
+        this.nextLine();
+      };
+      void this.audio.loadVoice(voiceId(first)).then(go);
+      this.after(1.5, go);
+      return;
+    }
+    this.sayToken++;
     this.nextLine();
   }
+  private sayToken = 0;
 
   private nextLine() {
     if (this.curLine?.via === 'intercom' && this.lines[0]?.via !== 'intercom') this.audio.intercom(false);
@@ -1226,6 +1243,7 @@ export class NavbatchiGame {
     this.backDoor.visible = true;
     this.resetFinalDoor();
     this.found = [];
+    this.clueSaid.clear();
     this.fullEnding = false;
     this.cb.onClues?.([], this.thumbs);
     this.keyT = -1;
@@ -1647,6 +1665,7 @@ export class NavbatchiGame {
     this.audio.unlock();
     this.startTime = performance.now();
     this.found = [];
+    this.clueSaid.clear();
     this.wakeFade = 'black';
     this.requestLock();
     this.setPhase('playing');
@@ -2792,7 +2811,35 @@ export class NavbatchiGame {
     this.found.push(id);
     this.audio.play('intercom_click', { vol: 0.3, rate: 2.6 });
     this.cb.onClues?.(this.found.slice(), this.thumbs);
+    // the thought came when you saw it; don't say it again in the next corridor
+    if (this.clueSaid.has(id)) return null;
     return CLUE_THOUGHTS[id] ?? null;
+  }
+
+  /** Her traces: you think about one the moment you look at it, not after you have turned back. */
+  private clueSaid = new Set<string>();
+  private clueTmp = new THREE.Vector3();
+  private updateClueSight() {
+    const a = this.anomaly;
+    if (!a || !a.id.startsWith('clue_') || this.clueSaid.has(a.id) || this.found.includes(a.id)) return;
+    if (this.curLine || this.callActive || this.phoneRinging || this.area !== 'corridor') return;
+    const c = this.m0.clues;
+    const p = this.clueTmp;
+    if (a.id === 'clue_music') this.m0.group.localToWorld(p.copy(CLUE_POS.music));
+    else if (a.id === 'clue_phone') this.m0.group.localToWorld(p.copy(CLUE_POS.phone));
+    else (a.id === 'clue_photo' ? c.photo : a.id === 'clue_locker' ? c.locker : c.chalk).getWorldPosition(p);
+    const dx = p.x - this.px;
+    const dz = p.z - this.pz;
+    const dist = Math.hypot(dx, dz);
+    if (dist > 4.5) return;
+    // in front of you: within ~35 degrees of where you look
+    const fx = -Math.sin(this.yaw);
+    const fz = -Math.cos(this.yaw);
+    if ((dx * fx + dz * fz) / Math.max(0.001, dist) < 0.82 && dist > 1.4) return;
+    const line = CLUE_THOUGHTS[a.id];
+    if (!line) return;
+    this.clueSaid.add(a.id);
+    this.say([line]);
   }
 
   private storyOnLoop(correct: boolean, clueLine: Line | null = null) {
@@ -2821,6 +2868,7 @@ export class NavbatchiGame {
   }
 
   private updateStory(dt: number) {
+    if (this.chapter === 1 && this.phase === 'playing') this.updateClueSight();
     // timers
     if (this.timers.length) {
       const due = this.timers.filter((t) => t.at <= this.time);

@@ -45,6 +45,11 @@ export class NavbatchiAudio {
     if (this.ctx.state === 'suspended') void this.ctx.resume();
   }
 
+  /** The sound system has started (after the first click). */
+  get ready(): boolean {
+    return !!this.ctx;
+  }
+
   setMuted(m: boolean): void {
     this.muted = m;
     if (this.master && this.ctx) this.master.gain.setTargetAtTime(m ? 0 : 0.9, this.ctx.currentTime, 0.05);
