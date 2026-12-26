@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { ModuleHandle, SharedMaterials } from './corridorModule';
+import { CLUE_POS, type ModuleHandle, type SharedMaterials } from './corridorModule';
 import { DOOR_X, LC } from './layout';
 
 /** Per-loop flags read by the game's update loop. */
@@ -18,6 +18,10 @@ export interface LoopState {
   /** Clue sounds: the music box in room 203, the phone on the floor. */
   musicBox: boolean;
   floorPhone: boolean;
+  /** The corner camera turns to follow you. */
+  camWatch: boolean;
+  /** Someone stands in the yard below, looking up at the windows. */
+  yardFigure: boolean;
 }
 
 export function normalLoopState(): LoopState {
@@ -35,6 +39,8 @@ export function normalLoopState(): LoopState {
     lightsOff: [],
     musicBox: false,
     floorPhone: false,
+    camWatch: false,
+    yardFigure: false,
   };
 }
 
@@ -65,12 +71,41 @@ export function resetModule(m: ModuleHandle, mats: SharedMaterials): void {
     p.emissive.setHex(NORMAL_LIGHT);
     p.emissiveIntensity = 1.5;
   });
+  const s = m.small;
+  s.plants.forEach((p) => {
+    p.visible = true;
+    p.scale.setScalar(1);
+  });
+  s.switches.forEach((w) => {
+    w.visible = true;
+    w.position.y = 1.35;
+  });
+  s.radiators.forEach((r) => (r.visible = true));
+  s.exitSigns.forEach((e) => (e.rotation.z = 0));
+  s.dome.visible = true;
+  s.camHead.rotation.copy(s.camHead.userData.base as THREE.Euler);
+  s.camLed.emissiveIntensity = 0.25;
+  s.lockerTop.visible = false;
+  s.extraBin.visible = false;
+  s.clock.rotation.z = 0;
+  s.cabinet.visible = true;
+  m.bench.rotation.y = 0;
+  m.bin.visible = true;
+  m.bin.position.x = DOOR_X[0] - 1.1;
+  m.cooler.group.visible = true;
+  m.extinguisherBody.color.setHex(0xb21d17);
   const c = m.clues;
   c.photo.material = c.photoNormal;
   c.locker.visible = false;
   c.chalk.visible = false;
   c.musicGlow.visible = false;
   c.phone.visible = false;
+  // her traces turn up in a different spot each time
+  c.musicGlow.position.x = 0;
+  CLUE_POS.music.x = DOOR_X[2];
+  c.chalk.position.copy(c.chalk.userData.base as THREE.Vector3);
+  c.chalk.scale.setScalar(1);
+  c.locker.children[2].rotation.y = -1.75;
 }
 
 export interface Anomaly {
@@ -123,7 +158,7 @@ export const ANOMALIES: Anomaly[] = [
   { id: 'window_day', apply: (m, mats) => (m.windows[2].material = mats.dayGlass) },
   { id: 'board_eyes', apply: (m, mats) => m.boardPapers.forEach((p) => (p.material = mats.scaryPaper)) },
   { id: 'handprints', apply: (m) => (m.handprints.visible = true) },
-  { id: 'extinguisher_blue', apply: (m) => m.extinguisherBody.color.setHex(0x1f56c4) },
+  { id: 'extinguisher_color', apply: (m) => m.extinguisherBody.color.setHex(pick([0x1f56c4, 0xd9b21c, 0x2e8a3c, 0x222222])) },
   { id: 'footprints', apply: (m) => (m.footprints.visible = true) },
   { id: 'door_shadow', apply: (m) => (m.doorShadow.visible = true) },
   {
@@ -134,6 +169,39 @@ export const ANOMALIES: Anomaly[] = [
     },
   },
   { id: 'bell_rings', apply: (_m, _x, st) => (st.bellOnce = true) },
+
+  // ---- small ones: easy to walk past
+  { id: 'cctv_watch', apply: (_m, _x, st) => (st.camWatch = true) },
+  { id: 'cctv_led', apply: (m) => (m.small.camLed.emissiveIntensity = 6) },
+  { id: 'cctv_dome_gone', apply: (m) => (m.small.dome.visible = false) },
+  { id: 'plant_gone', apply: (m) => (pick(m.small.plants).visible = false) },
+  { id: 'plant_small', apply: (m) => pick(m.small.plants).scale.setScalar(0.6) },
+  { id: 'switch_high', apply: (m) => (pick(m.small.switches).position.y = 1.9) },
+  { id: 'switch_low', apply: (m) => (pick(m.small.switches).position.y = 0.55) },
+  { id: 'switch_gone', apply: (m) => (pick(m.small.switches).visible = false) },
+  { id: 'locker_top', apply: (m) => (m.small.lockerTop.visible = true) },
+  { id: 'bin_extra', apply: (m) => (m.small.extraBin.visible = true) },
+  { id: 'bin_gone', apply: (m) => (m.bin.visible = false) },
+  { id: 'bin_moved', apply: (m) => (m.bin.position.x = DOOR_X[0] + 1.25) },
+  { id: 'cabinet_gone', apply: (m) => (m.small.cabinet.visible = false) },
+  { id: 'yard_figure', apply: (_m, _x, st) => (st.yardFigure = true) },
+  { id: 'exit_upside_down', apply: (m) => (pick(m.small.exitSigns).rotation.z = Math.PI) },
+  { id: 'radiator_gone', apply: (m) => (pick(m.small.radiators).visible = false) },
+  { id: 'clock_stopped', apply: (_m, _x, st) => (st.clockDir = 0) },
+  { id: 'clock_fast', apply: (_m, _x, st) => (st.clockDir = 45) },
+  { id: 'clock_tilted', apply: (m) => (m.small.clock.rotation.z = pick([-0.4, 0.4])) },
+  {
+    id: 'plates_swapped',
+    apply: (m) => {
+      const i = 1 + Math.floor(Math.random() * 3);
+      m.doors[i].plate.set(m.doors[i + 1].number);
+      m.doors[i + 1].plate.set(m.doors[i].number);
+    },
+  },
+  { id: 'portrait_tilted', apply: (m) => (m.portrait.rotation.z = pick([-0.14, 0.14])) },
+  { id: 'bench_turned', apply: (m) => (m.bench.rotation.y = pick([-0.3, 0.3])) },
+  { id: 'cooler_gone', apply: (m) => (m.cooler.group.visible = false) },
+  { id: 'one_light_off', apply: (_m, _x, st) => (st.lightsOff = [1 + Math.floor(Math.random() * 3)]) },
 ];
 
 /**
@@ -146,21 +214,47 @@ export interface Clue extends Anomaly {
 
 export const CLUES: Clue[] = [
   { id: 'clue_photo', from: 1, apply: (m) => (m.clues.photo.material = m.clues.photoBlur) },
-  { id: 'clue_locker', from: 2, apply: (m) => (m.clues.locker.visible = true) },
+  {
+    id: 'clue_locker',
+    from: 1,
+    apply: (m) => {
+      m.clues.locker.visible = true;
+      // the door stands only a little open: the blue scarf shows in the gap
+      m.clues.locker.children[2].rotation.y = pick([-0.45, -0.6, -0.8]);
+    },
+  },
   {
     id: 'clue_music',
-    from: 3,
+    from: 1,
     apply: (m, _x, st) => {
-      // the door stays shut: lamp light under it and the music box behind it
+      // a shut door with lamp light under it and the music box behind it: 203, 204 or 205
+      const i = pick([2, 3, 4]);
+      m.clues.musicGlow.position.x = DOOR_X[i] - DOOR_X[2];
+      CLUE_POS.music.x = DOOR_X[i];
       m.clues.musicGlow.visible = true;
       st.musicBox = true;
     },
   },
-  { id: 'clue_chalk', from: 5, apply: (m) => (m.clues.chalk.visible = true) },
+  {
+    id: 'clue_chalk',
+    from: 1,
+    apply: (m) => {
+      const ch = m.clues.chalk;
+      // smaller, lower, a little to one side: written by hand, not a poster
+      ch.scale.setScalar(0.62);
+      ch.position.x += (Math.random() - 0.5) * 0.9;
+      ch.position.y = 1.05 + Math.random() * 0.45;
+      ch.visible = true;
+    },
+  },
   {
     id: 'clue_phone',
-    from: 6,
+    from: 1,
     apply: (m, _x, st) => {
+      // anywhere on the floor along the corridor
+      CLUE_POS.phone.set(3 + Math.random() * 24, 0.05, (Math.random() - 0.5) * 1.6);
+      m.clues.phone.position.copy(CLUE_POS.phone).setY(0.005);
+      m.clues.phone.rotation.y = Math.random() * Math.PI * 2;
       m.clues.phone.visible = true;
       st.floorPhone = true;
     },

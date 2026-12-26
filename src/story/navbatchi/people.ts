@@ -250,6 +250,7 @@ export async function createGuard(): Promise<{ person: Person; torch: THREE.Spot
   const badge = new THREE.Mesh(new THREE.CircleGeometry(0.018, 16), badgeMat);
   badge.position.set(0, 0.005, 0.117);
   cap.add(crown, top, band, peak, badge);
+  cap.scale.setScalar(0.94);
   // torch: a proper police-style flashlight, worn on the belt (he is indoors, at his desk)
   const torchGroup = new THREE.Group();
   const alu = new THREE.MeshStandardMaterial({ color: 0x1b1c1f, roughness: 0.35, metalness: 0.7 });
@@ -326,7 +327,7 @@ export async function createGuard(): Promise<{ person: Person; torch: THREE.Spot
   const hb = new THREE.Box3().setFromObject(model);
   const hp = new THREE.Vector3();
   (head as THREE.Object3D | null)?.getWorldPosition(hp);
-  attachAt(head, cap, new THREE.Vector3(hp.x, hb.max.y - 0.035, hp.z + 0.005), new THREE.Euler(-0.08, 0, 0));
+  attachAt(head, cap, new THREE.Vector3(hp.x, hb.max.y - 0.062, hp.z + 0.005), new THREE.Euler(-0.08, 0, 0));
   // on the left hip (the side you see from the door), head down, tilted slightly forward
   attachAt(hips, torchGroup, new THREE.Vector3(0.2, 0.92, 0.06), new THREE.Euler(Math.PI + 0.15, 0, 0.12));
   // the key isn't parented to the hand: the game holds it at the palm each frame, so it is always in view

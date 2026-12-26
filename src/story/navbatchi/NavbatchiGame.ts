@@ -1020,13 +1020,15 @@ export class NavbatchiGame {
       return;
     }
     // After a mistake (or at the start) show one normal loop so the player can relearn the corridor.
-    let next: Anomaly | null = !correct || this.count === 0 ? null : Math.random() < 0.6 ? this.bag.next() : null;
+    let next: Anomaly | null = !correct || this.count === 0 ? null : Math.random() < 0.62 ? this.bag.next() : null;
     // her traces come in order: the next one not yet found, once its count is reached
     if (correct && this.count > 0) {
-      const clue = CLUES.find((c) => c.from <= this.count && !this.found.includes(c.id) && c.id !== this.anomaly?.id);
+      const open = CLUES.filter((c) => c.from <= this.count && !this.found.includes(c.id) && c.id !== this.anomaly?.id);
+      const clue = open.length ? open[Math.floor(Math.random() * open.length)] : undefined;
       // never let the last corridors run out before every trace had its chance
       const left = CLUES.filter((c) => !this.found.includes(c.id)).length;
-      if (clue && (Math.random() < 0.7 || left >= TARGET - this.count)) next = clue;
+      // her traces turn up now and then among the other changes, not on a fixed schedule
+      if (clue && (Math.random() < 0.35 || left >= TARGET - this.count)) next = clue;
     }
     this.setAnomaly(next);
     this.updateSigns();
@@ -1037,6 +1039,7 @@ export class NavbatchiGame {
     this.st = normalLoopState();
     this.anomaly = a;
     a?.apply(this.m0, this.mats, this.st);
+    this.exteriorH.figure.visible = this.st.yardFigure;
     this.bellDone = false;
     this.creakDone = false;
     this.echoQueue = [];
@@ -3002,6 +3005,20 @@ export class NavbatchiGame {
     else {
       const secs = this.gameClock + this.time * (st.clockDir - 1);
       setClock(this.m0, ((secs % 43200) + 43200) % 43200);
+    }
+
+    if (st.camWatch) {
+      // the corner camera turns after you
+      const h = this.m0.small.camHead;
+      h.getWorldPosition(this.clueTmp);
+      const dx = this.px - this.clueTmp.x;
+      const dz = this.pz - this.clueTmp.z;
+      const yaw = Math.atan2(-dx, -dz);
+      const pitch = -Math.atan2(this.clueTmp.y - EYE, Math.hypot(dx, dz));
+      let d = yaw - h.rotation.y;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      h.rotation.y += d * Math.min(1, dt * 2.5);
+      h.rotation.x += (pitch - h.rotation.x) * Math.min(1, dt * 2.5);
     }
 
     if (st.portraitWatch) {

@@ -308,6 +308,7 @@ function buildClues(group: THREE.Group, mats: SharedMaterials): ClueProps {
     new THREE.MeshBasicMaterial({ map: clueTex.chalk, transparent: true, depthWrite: false, color: 0xcfcbc0 }),
   );
   chalk.position.set((DOOR_X[2] + DOOR_X[3]) / 2, 1.62, hw - 0.006);
+  chalk.userData.base = chalk.position.clone();
   chalk.rotation.y = Math.PI;
   chalk.visible = false;
   group.add(chalk);
@@ -399,6 +400,20 @@ export interface ModuleHandle {
   clues: ClueProps;
   /** Obstacles in module-local XZ (min/max) for collision. */
   obstacles: Array<{ minX: number; maxX: number; minZ: number; maxZ: number }>;
+  /** Small fittings that the subtle anomalies change. */
+  small: {
+    plants: THREE.Object3D[];
+    switches: THREE.Object3D[];
+    radiators: THREE.Object3D[];
+    exitSigns: THREE.Object3D[];
+    dome: THREE.Object3D;
+    camHead: THREE.Object3D;
+    camLed: THREE.MeshStandardMaterial;
+    lockerTop: THREE.Object3D;
+    extraBin: THREE.Object3D;
+    clock: THREE.Object3D;
+    cabinet: THREE.Object3D;
+  };
 }
 
 /**
@@ -409,6 +424,13 @@ export function buildModule(mats: SharedMaterials, props: PropMaterials, live: b
   const group = new THREE.Group();
   const hw = W / 2;
   const obstacles: ModuleHandle['obstacles'] = [];
+  // small things the anomalies move, hide or change
+  const plants: THREE.Object3D[] = [];
+  const switches: THREE.Object3D[] = [];
+  const radiators: THREE.Object3D[] = [];
+  const exitSigns: THREE.Object3D[] = [];
+  const cctv: THREE.Object3D[] = [];
+  const lockerTop = new THREE.Group();
 
   // ---------- floors and ceilings ----------
   const addFloorCeil = (x0: number, x1: number, z0: number, z1: number) => {
@@ -627,8 +649,10 @@ export function buildModule(mats: SharedMaterials, props: PropMaterials, live: b
     const rad = buildRadiator(props);
     rad.position.set(x, 0, z);
     group.add(rad);
+    radiators.push(rad);
     obstacles.push({ minX: x - 0.6, maxX: x + 0.6, minZ: z - 1, maxZ: z + 0.24 });
   }
+
   // handprints on the second window (anomaly)
   const handprints = new THREE.Group();
   for (let i = 0; i < 3; i++) {
@@ -759,12 +783,18 @@ export function buildModule(mats: SharedMaterials, props: PropMaterials, live: b
   }
   group.add(bin);
   obstacles.push({ minX: DOOR_X[0] - 1.3, maxX: DOOR_X[0] - 0.9, minZ: hw - 0.45, maxZ: hw });
+  // a second bin that is not normally there (anomaly)
+  const extraBin = bin.clone();
+  extraBin.position.set(DOOR_X[3] + 1.0, 0, hw - 0.25);
+  extraBin.visible = false;
+  group.add(extraBin);
 
   // ---------- potted plant at the start of the corridor (point-symmetric pair) ----------
   const plantAt = (x: number, z: number) => {
     const pl = buildPlant(props);
     pl.position.set(x, 0, z);
     group.add(pl);
+    plants.push(pl);
     obstacles.push({ minX: x - 0.25, maxX: x + 0.25, minZ: z - 0.25, maxZ: z + 0.25 });
   };
   plantAt(1.0, -hw + 0.35);
@@ -803,6 +833,15 @@ export function buildModule(mats: SharedMaterials, props: PropMaterials, live: b
     lk.position.set(lx, 0, hw);
     lk.rotation.y = Math.PI;
     group.add(lk);
+    // a cardboard box and a ball left on top of the lockers (anomaly)
+    const card = new THREE.MeshStandardMaterial({ color: 0x9c7a4e, roughness: 0.95 });
+    const crate = box(0.5, 0.32, 0.36, card, lx - 0.5, 1.89 + 0.16, hw - 0.22);
+    crate.rotation.y = 0.12;
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.12, 20, 14), new THREE.MeshStandardMaterial({ color: 0xc8551d, roughness: 0.7 }));
+    ball.position.set(lx + 0.55, 1.89 + 0.12, hw - 0.2);
+    lockerTop.add(crate, ball);
+    lockerTop.visible = false;
+    group.add(lockerTop);
     obstacles.push({ minX: lx - 1.25, maxX: lx + 1.25, minZ: hw - 0.48, maxZ: hw });
   }
 
@@ -812,10 +851,34 @@ export function buildModule(mats: SharedMaterials, props: PropMaterials, live: b
     sw.position.set(dx - 0.75, 1.35, hw);
     sw.rotation.y = Math.PI;
     group.add(sw);
+    switches.push(sw);
   }
   const cam = buildCctv(props);
   cam.position.set(LC / 2 + 0.8, H, -hw + 0.5);
   group.add(cam);
+  // a bullet camera high in the far corner, looking down the corridor towards the end bend
+  const camHead = new THREE.Group();
+  const camLed = new THREE.MeshStandardMaterial({ color: 0x220000, emissive: 0xff2010, emissiveIntensity: 0.25 });
+  {
+    const mount = new THREE.Group();
+    mount.position.set(LC - 1.4, H, hw - 0.12);
+    mount.add(box(0.05, 0.16, 0.05, props.whitePlastic, 0, -0.08, 0));
+    camHead.position.y = -0.18;
+    const body = box(0.1, 0.09, 0.24, props.whitePlastic, 0, 0, -0.06);
+    const hood = box(0.12, 0.015, 0.26, props.whitePlastic, 0, 0.052, -0.08);
+    const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.02, 16), props.darkPlastic);
+    lens.rotation.x = Math.PI / 2;
+    lens.position.set(0, 0, -0.185);
+    const led = new THREE.Mesh(new THREE.SphereGeometry(0.008, 8, 6), camLed);
+    led.position.set(0.035, -0.03, -0.18);
+    camHead.add(body, hood, lens, led);
+    // look along the corridor towards -x (the start), tilted down a little
+    camHead.rotation.set(-0.35, Math.PI / 2, 0, 'YXZ');
+    camHead.userData.base = camHead.rotation.clone();
+    mount.add(camHead);
+    group.add(mount);
+    cctv.push(mount);
+  }
   if (!exitFace) exitFace = makeExitSignFace();
   for (const [x, ry] of [
     [0.9, Math.PI / 2],
@@ -825,6 +888,7 @@ export function buildModule(mats: SharedMaterials, props: PropMaterials, live: b
     es.position.set(x, H - 0.4, 0);
     es.rotation.y = ry;
     group.add(es);
+    exitSigns.push(es);
   }
 
   // ---------- signs and rules poster ----------
@@ -904,6 +968,16 @@ export function buildModule(mats: SharedMaterials, props: PropMaterials, live: b
     signBMesh,
     a.board,
     b.board,
+    ...plants,
+    ...switches,
+    ...radiators,
+    ...exitSigns,
+    ...cctv,
+    cam,
+    lockerTop,
+    extraBin,
+    clock,
+    cab.group,
   ]);
   const clues = buildClues(group, mats);
 
@@ -929,5 +1003,6 @@ export function buildModule(mats: SharedMaterials, props: PropMaterials, live: b
     signBoards: { a: a.board, b: b.board },
     clues,
     obstacles,
+    small: { plants, switches, radiators, exitSigns, dome: cam, camHead, camLed, lockerTop, extraBin, clock, cabinet: cab.group },
   };
 }
