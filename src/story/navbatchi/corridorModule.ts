@@ -85,8 +85,19 @@ function pbrSet(name: string, colorHex: number, roughScale = 1, normalScale = 1)
   });
 }
 
-export function createExteriorMaterials(): { asphalt: THREE.MeshStandardMaterial; grass: THREE.MeshStandardMaterial } {
-  return { asphalt: pbrSet('asphalt', 0x8a8a8a, 1, 0.8), grass: pbrSet('grass', 0x5d6b48, 1, 0.8) };
+export interface ExteriorMaterials {
+  asphalt: THREE.MeshStandardMaterial;
+  grass: THREE.MeshStandardMaterial;
+  paving: THREE.MeshStandardMaterial;
+  facade: THREE.MeshStandardMaterial;
+}
+export function createExteriorMaterials(): ExteriorMaterials {
+  return {
+    asphalt: pbrSet('asphalt', 0x8a8a8a, 1, 0.8),
+    grass: pbrSet('grass', 0x5d6b48, 1, 0.8),
+    paving: pbrSet('paving', 0xb8b2a6, 1, 0.8),
+    facade: pbrSet('facade', 0xd8cdb8, 1, 0.6),
+  };
 }
 
 let exitFace: THREE.CanvasTexture | null = null;

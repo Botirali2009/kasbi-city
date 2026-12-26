@@ -4,7 +4,7 @@ import { PostFx, DEFAULT_POSTFX_TUNING } from '../../engine/postFx';
 import { buildModule, CLUE_POS, createExteriorMaterials, createSharedMaterials, type ModuleHandle, type SharedMaterials } from './corridorModule';
 import { clueThumbs, makeClassPhoto } from './canvasArt';
 import { createPropMaterials } from './props';
-import { buildExterior } from './exterior';
+import { buildExterior, type ExteriorHandle } from './exterior';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { DOOR_X, H, HP, LC, LIGHT_X, MODULE_DX, MODULE_DZ, W } from './layout';
 import {
@@ -211,6 +211,7 @@ export class NavbatchiGame {
   private homeEyeY = 0.8;
   private room!: GuardRoomHandle;
   private exterior!: THREE.Object3D;
+  private exteriorH!: ExteriorHandle;
   private backDoor!: THREE.Group;
   private upstairsT = -1;
   private guard: Person | null = null;
@@ -374,7 +375,8 @@ export class NavbatchiGame {
     this.mNext = buildModule(this.mats, props, false);
     this.mPrev = buildModule(this.mats, props, false);
     const ext = createExteriorMaterials();
-    this.exterior = buildExterior(ext.asphalt, ext.grass);
+    this.exteriorH = buildExterior(ext);
+    this.exterior = this.exteriorH.group;
     this.scene.add(this.exterior);
     this.room = buildGuardRoom(this.mats, props);
     this.room.group.visible = false;
@@ -1197,6 +1199,7 @@ export class NavbatchiGame {
     this.lights.forEach((l) => (l.visible = cor));
     if (this.home) this.home.visible = a === 'home';
     const day = this.chapter === 2;
+    this.exteriorH.setDay(day);
     this.scene.fog = a === 'home' ? null : day ? this.dayFog : this.nightFog;
     this.scene.background = new THREE.Color(day && a !== 'home' ? 0xc9d0d6 : 0x020304);
     if (this.hemi) this.hemi.intensity = day ? 1.1 : 0.5;
