@@ -371,6 +371,8 @@ export interface ModuleHandle {
   bin: THREE.Group;
   signA: { set: (n: number | 'exit') => void };
   signB: { set: (n: number | 'exit') => void };
+  /** The two number boards (start bend, end bend): only the one you walk towards is shown. */
+  signBoards: { a: THREE.Group; b: THREE.Group };
   /** The missing classmate's traces: normally hidden or plain, shown by the clue anomalies. */
   clues: ClueProps;
   /** Obstacles in module-local XZ (min/max) for collision. */
@@ -878,6 +880,8 @@ export function buildModule(mats: SharedMaterials, props: PropMaterials, live: b
     bin,
     signAMesh,
     signBMesh,
+    a.board,
+    b.board,
   ]);
   const clues = buildClues(group, mats);
 
@@ -900,6 +904,7 @@ export function buildModule(mats: SharedMaterials, props: PropMaterials, live: b
     bin,
     signA,
     signB,
+    signBoards: { a: a.board, b: b.board },
     clues,
     obstacles,
   };

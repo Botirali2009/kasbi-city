@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { PostFx, DEFAULT_POSTFX_TUNING } from '../../engine/postFx';
 import { buildModule, CLUE_POS, createExteriorMaterials, createSharedMaterials, type ModuleHandle, type SharedMaterials } from './corridorModule';
 import { clueThumbs, makeClassPhoto } from './canvasArt';
@@ -20,7 +21,7 @@ import {
 import { NavbatchiAudio } from './audio';
 import { createGuard, type Person } from './people';
 import { buildGuardRoom, type GuardRoomHandle } from './guardRoom';
-import { CLASS_LIST, CLUE_THOUGHTS, LIST_THOUGHT, NOTEBOOK_THOUGHT } from './story';
+import { BAG_LINES, CLASS_LIST, CLUE_THOUGHTS, LIST_THOUGHT, NOTE_THOUGHT, NOTEBOOK_THOUGHT } from './story';
 import { BY_COUNT, CALL, INTRO, lineDur, ON_MISTAKE, UNKNOWN_SMS, MORNING_SMS, MORNING_THOUGHT, type Line, type PhoneState } from './story';
 
 /*
@@ -129,7 +130,10 @@ export class NavbatchiGame {
   private finaleT = 0;
 
   // story
-  private area: 'prologue' | 'corridor' = 'corridor';
+  private area: 'prologue' | 'corridor' | 'home' = 'corridor';
+  private home!: THREE.Group;
+  private homePhone!: THREE.MeshBasicMaterial;
+  private homeEyeY = 0.8;
   private room!: GuardRoomHandle;
   private exterior!: THREE.Object3D;
   private backDoor!: THREE.Group;
@@ -156,6 +160,9 @@ export class NavbatchiGame {
   private finalState: 'none' | 'wait' | 'open' = 'none';
   private finalT = 0;
   private finalFromZ = 0;
+  private nightFog = new THREE.FogExp2(0x030405, 0.022);
+  private finalRoomLights: THREE.PointLight[] = [];
+  private notebookShown = false;
   private finalGlow!: THREE.Group;
   private finalLight!: THREE.PointLight;
   private finalInside!: THREE.Mesh;
@@ -195,14 +202,13 @@ export class NavbatchiGame {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, IS_TOUCH ? 1.25 : 1.5));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.0;
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
     container.appendChild(this.renderer.domElement);
 
     this.scene.background = new THREE.Color(0x020304);
-    this.scene.fog = new THREE.FogExp2(0x030405, 0.022);
+    this.scene.fog = this.nightFog;
     this.camera.rotation.order = 'YXZ';
 
     THREE.DefaultLoadingManager.onLoad = () => {
@@ -225,6 +231,7 @@ export class NavbatchiGame {
     this.m0.group.add(this.backDoor);
     this.buildFinalDoor();
     this.buildFinalRoom();
+    this.buildHome();
     this.thumbs = clueThumbs();
     this.buildMarker(container);
     // soft reflections for metal, glass and plastic
@@ -569,7 +576,8 @@ export class NavbatchiGame {
   };
 
   private applyCamera() {
-    this.camera.position.set(this.px, EYE + Math.sin(this.bob) * 0.028, this.pz);
+    const y = this.area === 'home' ? this.homeEyeY : EYE + Math.sin(this.bob) * 0.028;
+    this.camera.position.set(this.px, y, this.pz);
     this.camera.rotation.set(this.pitch, this.yaw, 0);
   }
 
@@ -755,18 +763,25 @@ export class NavbatchiGame {
     this.m0.signB.set(show(this.count));
     this.mNext.signA.set(show(fwd));
     this.mPrev.signB.set(show(back));
+    // one board per corridor: going forward you see the next corridor's start board,
+    // turning back you see the previous corridor's end board; never two at once
+    this.m0.signBoards.b.visible = false;
+    this.mNext.signBoards.b.visible = false;
+    this.mPrev.signBoards.a.visible = false;
+    this.m0.signBoards.a.visible = true;
+    this.mNext.signBoards.a.visible = true;
+    this.mPrev.signBoards.b.visible = true;
   }
 
   private beginFinale() {
     this.setPhase('finale');
     this.finaleT = 0;
-    this.audio.bell(3.2, 0.14);
   }
 
   private updateFinale(dt: number) {
     this.finaleT += dt;
     const t = this.finaleT;
-    // lights go out one by one, then fade to white
+    // corridor lights go out one by one behind you, then everything fades to dark
     const off = Math.floor(t / 0.45);
     this.lights.forEach((l, i) => {
       if (i < off) l.intensity = 0;
@@ -776,14 +791,26 @@ export class NavbatchiGame {
     });
     if (off > 0 && off <= this.lights.length && Math.abs(t - off * 0.45) < dt) this.audio.switchOff();
     if (Math.abs(t - 3.0) < dt) this.audio.thump(0.3);
-    if (t > 3.2) this.cb.onFade(Math.min(1, (t - 3.2) / 1.6), 'white');
+    // keep walking towards the light in 202 while it swells, then everything goes dark
+    const hw = W / 2;
+    this.pz = Math.min(hw + 0.85, this.pz + dt * 0.2);
+    this.pitch += (-0.8 - this.pitch) * (1 - Math.exp(-1.5 * dt));
+    const swell = 1 + Math.min(9, Math.max(0, t - 0.6) * 4);
+    this.finalRoomLights[0].intensity = 3.2 * swell;
+    this.finalRoomLights[1].intensity = 2.2 * swell;
+    this.finalLight.intensity = Math.max(this.finalLight.intensity, 2 * swell);
+    if (t > 2.8) this.cb.onFade(Math.min(1, (t - 2.8) / 1.6), 'black');
     if (t > 5.2 && this.phase === 'finale') {
       this.audio.setHum(0);
       if (document.pointerLockElement) document.exitPointerLock?.();
+      this.lines = [];
+      this.curLine = null;
+      this.cb.onLine?.(null);
       this.setPhase('finished');
       this.epiT = 0;
       this.epiStep = 0;
       this.listThought = false;
+      this.notebookShown = false;
       this.cb.onFinish({
         seconds: Math.round((performance.now() - this.startTime) / 1000),
         loops: this.loops,
@@ -838,13 +865,16 @@ export class NavbatchiGame {
     return `${h}:${String(m).padStart(2, '0')}`;
   }
 
-  private setArea(a: 'prologue' | 'corridor') {
+  private setArea(a: 'prologue' | 'corridor' | 'home') {
     this.area = a;
     const pro = a === 'prologue';
+    const cor = a === 'corridor';
     this.room.group.visible = pro;
-    this.m0.group.visible = this.mNext.group.visible = this.mPrev.group.visible = !pro;
-    this.exterior.visible = !pro;
-    this.lights.forEach((l) => (l.visible = !pro));
+    this.m0.group.visible = this.mNext.group.visible = this.mPrev.group.visible = cor;
+    this.exterior.visible = cor;
+    this.lights.forEach((l) => (l.visible = cor));
+    if (this.home) this.home.visible = a === 'home';
+    this.scene.fog = a === 'home' ? null : this.nightFog;
     if (this.guard) this.guard.root.visible = pro;
   }
 
@@ -1019,9 +1049,61 @@ export class NavbatchiGame {
       const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 0.05), new THREE.MeshStandardMaterial({ color: 0x2a4a74, roughness: 0.8 }));
       pocket.position.set(0, 0.13, -0.1);
       bag.add(body, pocket);
-      bag.position.copy(deskAt[1]);
+      bag.position.copy(deskAt[1]).add(new THREE.Vector3(0.34, 0, 0.08));
       bag.rotation.y = 0.3;
       g.add(bag);
+      // pulled out of it: the red graduate ribbon, the class teacher's note and, under it, hers
+      const paper = (lines: string[], sign: string, w: number, h: number) => {
+        const c = document.createElement('canvas');
+        c.width = 320;
+        c.height = Math.round(320 * (h / w));
+        const x = c.getContext('2d')!;
+        x.fillStyle = '#f6f1e4';
+        x.fillRect(0, 0, c.width, c.height);
+        x.strokeStyle = 'rgba(0,0,0,0.12)';
+        x.beginPath();
+        x.moveTo(c.width / 2, 0);
+        x.lineTo(c.width / 2, c.height);
+        x.stroke();
+        x.fillStyle = '#25336b';
+        x.font = 'italic 600 26px "Segoe Print", cursive';
+        lines.forEach((t, i) => x.fillText(t, 22, 52 + i * 34));
+        x.font = 'italic 500 20px "Segoe Print", cursive';
+        x.fillText(sign, c.width - 30 - x.measureText(sign).width, c.height - 22);
+        const tex = new THREE.CanvasTexture(c);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 }));
+        m.rotation.x = -Math.PI / 2;
+        return m;
+      };
+      const notes = new THREE.Group();
+      const teacher = paper(['Ertaga oxirgi', "qo'ng'iroqni", 'sen chalasan.'], 'Ustoz', 0.3, 0.21);
+      teacher.position.set(-0.05, 0.004, 0);
+      const hers = paper(['Iltimos,', 'chalma.'], 'D.', 0.19, 0.14);
+      hers.position.set(-0.24, 0.002, 0.11);
+      hers.rotation.z = 0.25;
+      const rc = document.createElement('canvas');
+      rc.width = 512;
+      rc.height = 64;
+      const rx = rc.getContext('2d')!;
+      rx.fillStyle = '#b3141c';
+      rx.fillRect(0, 0, 512, 64);
+      rx.fillStyle = '#e9c35a';
+      rx.fillRect(0, 4, 512, 3);
+      rx.fillRect(0, 57, 512, 3);
+      rx.font = '600 34px Georgia, serif';
+      rx.textAlign = 'center';
+      rx.fillText('BITIRUVCHI', 256, 44);
+      const rtex = new THREE.CanvasTexture(rc);
+      rtex.colorSpace = THREE.SRGBColorSpace;
+      const ribbon = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.078), new THREE.MeshStandardMaterial({ map: rtex, roughness: 0.55 }));
+      ribbon.rotation.x = -Math.PI / 2;
+      ribbon.rotation.z = 0.55;
+      ribbon.position.set(0.0, 0.006, -0.12);
+      notes.add(teacher, hers, ribbon);
+      notes.position.copy(deskAt[1]).add(new THREE.Vector3(-0.18, 0, -0.04));
+      notes.rotation.y = Math.PI;
+      g.add(notes);
     }
     // her desk, by the window: the notebook lies open on it in the full ending
     {
@@ -1060,9 +1142,116 @@ export class NavbatchiGame {
     const l2 = new THREE.PointLight(0xfff6e8, 2.2, 9, 1.6);
     l2.position.set(cx - 1.5, 2.6, cz + 1.5);
     g.add(l1, l2);
+    this.finalRoomLights = [l1, l2];
     g.visible = false;
     this.m0.group.add(g);
     this.finalRoom = g;
+  }
+
+  /** Your bedroom on the morning of 25 May: you wake on the pillow, sit up and reach for the phone. */
+  private buildHome() {
+    const g = new THREE.Group();
+    g.position.set(200, 0, 0);
+    const wall = new THREE.MeshStandardMaterial({ color: 0xe9dcc4, roughness: 0.85, side: THREE.BackSide });
+    const ceil = new THREE.MeshStandardMaterial({ color: 0xf6f1e6, roughness: 0.9, side: THREE.BackSide });
+    const floorM = this.mats.wood.clone();
+    floorM.side = THREE.BackSide;
+    const RW = 3.4, RD = 4.0, RH = 2.7;
+    const shell = new THREE.Mesh(new THREE.BoxGeometry(RW, RH, RD), [wall, wall, ceil, floorM, wall, wall]);
+    shell.position.y = RH / 2;
+    g.add(shell);
+    const B = (w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number) => {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+      b.position.set(x, y, z);
+      g.add(b);
+      return b;
+    };
+    // window on the east wall: morning sun behind light curtains
+    const sun = new THREE.MeshBasicMaterial({ color: 0xfff3d6 });
+    const win = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.3), sun);
+    win.position.set(RW / 2 - 0.01, 1.55, -0.4);
+    win.rotation.y = -Math.PI / 2;
+    g.add(win);
+    const curtain = new THREE.MeshStandardMaterial({ color: 0xf0e2c6, roughness: 0.9, transparent: true, opacity: 0.85, side: THREE.DoubleSide });
+    for (const dz of [-0.95, 0.15]) {
+      const cg = new THREE.PlaneGeometry(0.6, 1.9, 12, 1);
+      const pos = cg.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < pos.count; i++) pos.setZ(i, Math.sin(pos.getX(i) * 26) * 0.03);
+      cg.computeVertexNormals();
+      const c = new THREE.Mesh(cg, curtain);
+      c.position.set(RW / 2 - 0.08, 1.55, dz);
+      c.rotation.y = -Math.PI / 2;
+      g.add(c);
+    }
+    // bed along the west wall, head at the north wall
+    const frame = new THREE.MeshStandardMaterial({ color: 0x7a5a3e, roughness: 0.6 });
+    const sheet = new THREE.MeshStandardMaterial({ color: 0xf1eee6, roughness: 0.95 });
+    const blanket = new THREE.MeshStandardMaterial({ color: 0x3c5d86, roughness: 0.95 });
+    B(1.0, 0.3, 2.05, frame, -RW / 2 + 0.55, 0.15, -RD / 2 + 1.1);
+    B(0.94, 0.2, 2.0, sheet, -RW / 2 + 0.55, 0.4, -RD / 2 + 1.1);
+    B(1.0, 0.75, 0.06, frame, -RW / 2 + 0.55, 0.45, -RD / 2 + 0.06);
+    const pillow = new THREE.Mesh(new RoundedBoxGeometry(0.62, 0.14, 0.38, 3, 0.06), sheet);
+    pillow.position.set(-RW / 2 + 0.55, 0.56, -RD / 2 + 0.32);
+    g.add(pillow);
+    const bl = new THREE.Mesh(new RoundedBoxGeometry(0.98, 0.08, 1.35, 3, 0.035), blanket);
+    bl.position.set(-RW / 2 + 0.56, 0.53, -RD / 2 + 1.38);
+    g.add(bl);
+    // nightstand with a lamp and the phone (screen glows with the alarm)
+    const ns = new THREE.MeshStandardMaterial({ color: 0x8a6a4c, roughness: 0.55 });
+    B(0.42, 0.5, 0.38, ns, -RW / 2 + 1.33, 0.25, -RD / 2 + 0.3);
+    const phoneBody = B(0.075, 0.009, 0.155, new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.3, metalness: 0.5 }), -RW / 2 + 1.28, 0.505, -RD / 2 + 0.28);
+    phoneBody.rotation.y = 0.4;
+    this.homePhone = new THREE.MeshBasicMaterial({ color: 0x9fc3ff, side: THREE.DoubleSide });
+    const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.068, 0.145), this.homePhone);
+    scr.rotation.x = -Math.PI / 2;
+    scr.position.y = 0.0051;
+    phoneBody.add(scr);
+    const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.03, 18), this.mats.metal);
+    lampBase.position.set(-RW / 2 + 1.42, 0.515, -RD / 2 + 0.22);
+    const lampShade = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 0.14, 18, 1, true), new THREE.MeshStandardMaterial({ color: 0xf3e4c8, roughness: 0.9, side: THREE.DoubleSide }));
+    lampShade.position.set(-RW / 2 + 1.42, 0.78, -RD / 2 + 0.22);
+    const lampPole = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.25, 8), this.mats.metal);
+    lampPole.position.set(-RW / 2 + 1.42, 0.64, -RD / 2 + 0.22);
+    g.add(lampBase, lampShade, lampPole);
+    // desk, chair with the white shirt and graduate sash ready for today, wardrobe
+    B(1.1, 0.04, 0.55, frame, RW / 2 - 0.6, 0.74, RD / 2 - 0.4);
+    for (const lx of [-0.5, 0.5]) B(0.04, 0.72, 0.5, frame, RW / 2 - 0.6 + lx, 0.36, RD / 2 - 0.4);
+    B(0.42, 0.04, 0.42, frame, RW / 2 - 0.6, 0.46, RD / 2 - 0.95);
+    B(0.42, 0.5, 0.04, frame, RW / 2 - 0.6, 0.72, RD / 2 - 1.15);
+    const shirt = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.5, 0.04), new THREE.MeshStandardMaterial({ color: 0xfafaf6, roughness: 0.9 }));
+    shirt.position.set(RW / 2 - 0.6, 0.78, RD / 2 - 1.18);
+    const sash = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.62, 0.045), new THREE.MeshStandardMaterial({ color: 0xc9a227, roughness: 0.5 }));
+    sash.position.set(RW / 2 - 0.62, 0.78, RD / 2 - 1.19);
+    sash.rotation.z = 0.6;
+    g.add(shirt, sash);
+    B(0.9, 2.0, 0.55, new THREE.MeshStandardMaterial({ color: 0xd8c8ac, roughness: 0.7 }), -RW / 2 + 0.5, 1.0, RD / 2 - 0.3);
+    // sunlight and soft room fill
+    const sunL = new THREE.PointLight(0xffe7bd, 5, 7, 1.4);
+    sunL.position.set(RW / 2 - 0.4, 1.8, -0.4);
+    const fill = new THREE.PointLight(0xfff4e4, 2.6, 6, 1.4);
+    fill.position.set(-0.4, 2.3, 0.6);
+    g.add(sunL, fill);
+    g.visible = false;
+    this.scene.add(g);
+    this.home = g;
+  }
+
+  /** Waking up: lying with the ceiling above, then sitting up and turning to the phone on the nightstand. */
+  private updateWakeUp(t: number) {
+    if (this.area !== 'home') return;
+    const o = this.home.position;
+    const fadeIn = THREE.MathUtils.clamp((t - 0.6) / 1.6, 0, 1);
+    this.cb.onFade(1 - fadeIn, 'black');
+    const k = THREE.MathUtils.smoothstep(t, 1.8, 4.2);
+    // lying on the pillow looking up, then sitting on the edge of the bed
+    this.px = o.x - 1.7 + 0.55 + k * 0.25;
+    this.pz = o.z - 2 + 0.38 + k * 0.35;
+    this.homeEyeY = 0.72 + k * 0.42;
+    this.pitch = THREE.MathUtils.lerp(1.45, -0.82, k);
+    this.yaw = THREE.MathUtils.lerp(0.0, -0.8, k);
+    // the phone screen pulses with the alarm until it is picked up
+    const pulse = t < 5.6 ? 0.55 + 0.45 * Math.abs(Math.sin(t * 5)) : 1;
+    this.homePhone.color.setRGB(0.62 * pulse, 0.76 * pulse, 1.0 * pulse);
   }
 
   private spillTexture(): THREE.CanvasTexture {
@@ -1086,6 +1275,7 @@ export class NavbatchiGame {
     if (this.finalGlow) this.finalGlow.visible = false;
     if (this.finalInside) this.finalInside.visible = false;
     if (this.finalRoom) this.finalRoom.visible = false;
+    if (this.finalRoomLights.length) { this.finalRoomLights[0].intensity = 3.2; this.finalRoomLights[1].intensity = 2.2; }
     this.m0.doors[1].voidMesh.visible = true;
     if (this.finalLight) {
       this.finalLight.intensity = 0;
@@ -1107,13 +1297,17 @@ export class NavbatchiGame {
         this.audio.play('lock', { vol: 0.9 });
         this.hasKey = false;
         this.cb.onKey?.(false);
+        this.after(0.9, () => {
+          this.say(BAG_LINES);
+          this.cb.onClues?.([...this.found, 'dil_note'], this.thumbs);
+        });
       }
       return;
     }
     this.finalT += dt;
     const t = this.finalT;
     // face the door
-    const want = Math.atan2(-(x - this.px), -(hw - this.pz));
+    const want = Math.atan2(-(x - this.px), -(hw + 5 - this.pz));
     let d = want - this.yaw;
     d = Math.atan2(Math.sin(d), Math.cos(d));
     this.yaw += d * (1 - Math.exp(-4 * dt));
@@ -1138,7 +1332,7 @@ export class NavbatchiGame {
       const e = k * k * (3 - 2 * k);
       this.px += (x - this.px) * Math.min(1, dt * 2.5);
       this.pz = THREE.MathUtils.lerp(this.finalFromZ, hw + 0.35, e);
-      this.pitch += (0.04 - this.pitch) * (1 - Math.exp(-3 * dt));
+      this.pitch += (-0.36 - this.pitch) * (1 - Math.exp(-2 * dt));
     } else this.finalFromZ = this.pz;
     if (t > 4.2 && this.phase === 'playing') {
       this.inputLocked = false;
@@ -1401,11 +1595,17 @@ export class NavbatchiGame {
     if (this.epiT < 0) return;
     this.epiT += dt;
     const t = this.epiT;
+    this.updateWakeUp(t);
     // 1 alarm, 2 Sardor's text, 3 "I heard this yesterday", 4 the class chat without her,
-    // 5 her notebook photo (full ending only), 6 results
+    // 5 her note from the bag (then her notebook in the full ending), 6 end card
     const full = this.fullEnding;
-    const step = t > (full ? 25 : 20.5) ? 6 : full && t > 20.5 ? 5 : t > 13 ? 4 : t > 9 ? 3 : t > 4.5 ? 2 : t > 0.6 ? 1 : 0;
-    if (step === 4 && t > 16.2 && !this.listThought) {
+    const step = t > (full ? 31 : 26.5) ? 6 : t > 22 ? 5 : t > 14.5 ? 4 : t > 10.5 ? 3 : t > 5.6 ? 2 : t > 0.6 ? 1 : 0;
+    if (step === 5 && full && t > 26.5 && !this.notebookShown) {
+      this.notebookShown = true;
+      this.cb.onPhone?.({ mode: 'photo', image: this.thumbs.notebook, time: '07:03' });
+      this.cb.onLine?.(NOTEBOOK_THOUGHT);
+    }
+    if (step === 4 && t > 17.7 && !this.listThought) {
       this.listThought = true;
       this.cb.onLine?.(LIST_THOUGHT);
     }
@@ -1414,6 +1614,7 @@ export class NavbatchiGame {
     if (step === 1) {
       this.audio.morning(true);
       this.alarm = this.audio.alarm();
+      this.setArea('home');
     }
     if (step === 2) {
       try {
@@ -1423,17 +1624,17 @@ export class NavbatchiGame {
       }
       this.alarm = null;
       this.audio.sms();
-      this.cb.onPhone?.({ mode: 'sms', who: 'friend', text: MORNING_SMS, time: '07:30' });
+      this.cb.onPhone?.({ mode: 'sms', who: 'friend', text: MORNING_SMS, time: '07:00' });
     }
     if (step === 3) this.cb.onLine?.(MORNING_THOUGHT);
     if (step === 4) {
       this.cb.onLine?.(null);
       this.audio.play('intercom_click', { vol: 0.25, rate: 2 });
-      this.cb.onPhone?.({ mode: 'list', title: '11-B', members: CLASS_LIST, time: '07:31' });
+      this.cb.onPhone?.({ mode: 'list', title: '11-B', members: CLASS_LIST, time: '07:01' });
     }
     if (step === 5) {
-      this.cb.onPhone?.({ mode: 'photo', image: this.thumbs.notebook, time: '07:32' });
-      this.cb.onLine?.(NOTEBOOK_THOUGHT);
+      this.cb.onPhone?.({ mode: 'photo', image: this.thumbs.dil_note, time: '07:02' });
+      this.cb.onLine?.(NOTE_THOUGHT);
     }
     if (step === 6) {
       this.cb.onLine?.(null);

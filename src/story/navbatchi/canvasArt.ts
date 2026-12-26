@@ -154,11 +154,12 @@ export function makeCounterSign(): { texture: THREE.CanvasTexture; set: (n: numb
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.beginPath();
-      ctx.moveTo(540, 248);
-      ctx.lineTo(880, 248);
-      ctx.moveTo(770, 140);
-      ctx.lineTo(890, 248);
-      ctx.lineTo(770, 356);
+      // the way on is to the left of whoever reads the board, at both bends
+      ctx.moveTo(900, 248);
+      ctx.lineTo(560, 248);
+      ctx.moveTo(670, 140);
+      ctx.lineTo(550, 248);
+      ctx.lineTo(670, 356);
       ctx.stroke();
       ctx.shadowBlur = 0;
     } else {
@@ -1211,6 +1212,28 @@ export function clueThumbs(): Record<string, string> {
     ctx.fillRect(-36, -66, 72, 132);
     ctx.translate(-32, -60);
     drawCallScreen(ctx, 64, 120, 'Sardor');
+    ctx.restore();
+  });
+  out.dil_note = mk((ctx) => {
+    ctx.fillStyle = '#20242b';
+    ctx.fillRect(0, 0, S, S);
+    ctx.save();
+    ctx.translate(S / 2, S / 2);
+    ctx.rotate(-0.08);
+    ctx.fillStyle = '#f6f1e4';
+    ctx.fillRect(-62, -44, 124, 88);
+    ctx.strokeStyle = 'rgba(0,0,0,0.12)';
+    ctx.beginPath();
+    ctx.moveTo(0, -44);
+    ctx.lineTo(0, 44);
+    ctx.stroke();
+    ctx.fillStyle = '#25336b';
+    ctx.font = 'italic 600 19px "Segoe Print", cursive';
+    ctx.textAlign = 'center';
+    ctx.fillText('Iltimos,', 0, -6);
+    ctx.fillText('chalma.', 0, 18);
+    ctx.font = 'italic 500 13px "Segoe Print", cursive';
+    ctx.fillText('D.', 44, 38);
     ctx.restore();
   });
   out.notebook = mk((ctx) => {

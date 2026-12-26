@@ -35,7 +35,7 @@ export const lineDur = (l: Line) => l.dur ?? Math.min(6.5, 1.6 + l.text.length *
 export const INTRO: Line[] = [
   { who: 'guard', via: 'voice', text: "Hali ketmadingmi? Soat o'ndan oshdi-ku, bolam." },
   { who: 'guard', via: 'voice', text: "Zalni bezab bo'ldinglarmi? Ertaga oxirgi qo'ng'iroq, direktor hammasini tekshiradi." },
-  { who: 'guard', via: 'voice', act: 'give', text: "Sumkangni sinfda qoldiribsan. Mana, 202-xonaning kaliti. Olib, keyin uyga ket." },
+  { who: 'guard', via: 'voice', act: 'give', text: "Sumkangni sinfda qoldiribsan. Ertaga lentangsiz chiqasanmi? Mana, 202-xonaning kaliti. Olib, keyin uyga ket." },
   { who: 'guard', via: 'voice', text: "Dilnoza qizim ham zaldan chiqmadi shekilli. Ko'rsang, pastga tushsin, deb ayt." },
   { who: 'guard', via: 'voice', text: "Bir gapni eslab qol: ikkinchi qavatda g'alati narsa ko'rsang, orqaga qayt. Hammasi joyida bo'lsa, oldinga yur. Bu eski qorovullarning gapi." },
   { who: 'me', via: 'voice', text: "G'alati narsa? Masalan, nima?" },
@@ -46,14 +46,14 @@ export const INTRO: Line[] = [
 export const CALL: Line[] = [
   { who: 'friend', via: 'phone', text: "Allo! Hali maktabdamisan? Dilnoza siz bilan emasmi? Telefonini olmayapti." },
   { who: 'me', via: 'phone', text: "Ko'rmadim. Ikkinchi qavatdaman, sumkamni olib chiqaman." },
-  { who: 'friend', via: 'phone', text: "Tezroq chiq. Ertaga oxirgi qo'ng'iroq, kechikma! Soat 07:30 da maktab oldida." },
+  { who: 'friend', via: 'phone', text: "Tezroq chiq, ertaga erta turasan. Oxirgi qo'ng'iroq, kechikma! Soat 07:30 da maktab oldida." },
   { who: 'friend', via: 'phone', text: "Aytgancha, bolalar ikkinchi qavat kechasi g'alati bo'ladi deyishyapti..." },
   { who: 'friend', via: 'phone', text: "...eshityapsanmi? ...koridor... qayt...", dur: 2.6 },
 ];
 
 /** Exactly the words Sardor said last night: the player notices the morning repeats. */
-export const MORNING_SMS = "Bugun oxirgi qo'ng'iroq, kechikma! Soat 07:30 da maktab oldida.";
-export const MORNING_THOUGHT: Line = { who: 'me', via: 'thought', text: "Bu gapni... kecha ham eshitgandim." };
+export const MORNING_SMS = "Oxirgi qo'ng'iroq, kechikma! Soat 07:30 da maktab oldida.";
+export const MORNING_THOUGHT: Line = { who: 'me', via: 'thought', text: "Kecha telefonda ham aynan shu gapni aytgandi... so'zma-so'z." };
 
 /** One line after reaching each count for the first time. */
 export const BY_COUNT: Record<number, Line[] | 'sms'> = {
@@ -87,4 +87,10 @@ export const CLUE_THOUGHTS: Record<string, Line> = {
 /** The class group chat in the morning: everyone is there except her. */
 export const CLASS_LIST = ['Aziza', 'Bekzod', 'Javohir', 'Kamola', 'Madina', 'Nodir', 'Sardor', 'Shahzoda', 'Siz', 'Umid'];
 export const LIST_THOUGHT: Line = { who: 'me', via: 'thought', text: "Dilnoza... Nega uning ismi yo'q? Hech kim uni eslamaydimi?" };
+/** In 202: what was in the bag, and why it matters for the rest of the story. */
+export const BAG_LINES: Line[] = [
+  { who: 'me', via: 'thought', dur: 4.0, text: "Sumkam... Lentam ham, ustozning xati ham shu yerda: \"Ertaga oxirgi qo'ng'iroqni sen chalasan.\"" },
+  { who: 'me', via: 'thought', dur: 4.3, text: "Tagida yana bir qog'oz... \"Iltimos, chalma.\" Bu Dilnozaning qo'li." },
+];
+export const NOTE_THOUGHT: Line = { who: 'me', via: 'thought', text: "Kechagi xat... rasmini olgan ekanman. \"Iltimos, chalma.\" Nimani chalmay?" };
 export const NOTEBOOK_THOUGHT: Line = { who: 'me', via: 'thought', text: "Uning daftaridan olgan suratim... telefonimda qolibdi. Demak, bu tush emas." };
