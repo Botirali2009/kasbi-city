@@ -87,6 +87,7 @@ Kod yo'llarida papka yozilmagan bo'lsa, fayl `src/story/navbatchi/` ichida.
 ### 1. Eski qo'l qo'ng'irog'i, 1961
 
 - **Fayl:** `public/models/story/props/bell_1961.glb`
+- **Holat:** tayyor, siqilgan holda repoda (2026-12-29). Sahnaga marosim va final yozilganda ulanadi.
 - **Qayerda:** 110-muzeydagi tokcha (kecha turgan joyi), keyin marosim va final. Hikoyaning eng muhim buyumi.
 - **Kod:** `guardRoom.ts` (muzey bloki, `shelf`), `NavbatchiGame.ts` (`hLookShelf`; final sahnasi hali yozilmagan). Hozir modeli yo'q, tokcha bo'sh.
 - **O'lcham (kenglik x balandlik x chuqurlik):** 0,14 x 0,26 x 0,14 m
