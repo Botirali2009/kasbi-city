@@ -400,7 +400,7 @@ function createTeacherSwivelCushionGeo(): THREE.BufferGeometry {
  * - Real-time working 3D wall clocks updating hour/minute/second hands to live `new Date()`!
  */
 export function buildTeacherAndBoards(
-  gb: GeometryBuilder,
+  gb: Pick<GeometryBuilder, 'rooms' | 'teacherStations' | 'smartBoards' | 'liveClocks'>,
   mats: Record<string, THREE.Material>,
   initialQuality: QualityPreset,
 ): TeacherBoardsHandle {

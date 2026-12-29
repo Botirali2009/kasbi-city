@@ -56,7 +56,6 @@ export interface SharedMaterials {
   clockFace: THREE.MeshStandardMaterial;
   portrait: THREE.MeshStandardMaterial;
   figure: THREE.MeshStandardMaterial;
-  silhouette: THREE.MeshStandardMaterial;
 }
 
 const loader = new THREE.TextureLoader();
@@ -152,7 +151,6 @@ export function createSharedMaterials(): SharedMaterials {
     clockFace: new THREE.MeshStandardMaterial({ map: makeClockFace(), roughness: 0.5 }),
     portrait: new THREE.MeshStandardMaterial({ map: portraitTex, roughness: 0.7 }),
     figure: new THREE.MeshStandardMaterial({ color: 0x07080a, roughness: 1 }),
-    silhouette: new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.9 }),
   };
 }
 
@@ -358,7 +356,7 @@ function buildClues(group: THREE.Group, mats: SharedMaterials): ClueProps {
   const phone = new THREE.Group();
   const phoneScreen = new THREE.MeshBasicMaterial({ map: clueTex.call });
   {
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.009, 0.155), new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.3, metalness: 0.5 }));
+    const body = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.009, 0.155), new THREE.MeshStandardMaterial({ color: 0x5d8fd6, roughness: 0.55 }));
     const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.068, 0.145), phoneScreen);
     scr.rotation.x = -Math.PI / 2;
     scr.position.y = 0.0048;
@@ -814,16 +812,9 @@ export function buildModule(mats: SharedMaterials, props: PropMaterials, live: b
 
   // ---------- figure at the far end (anomaly) ----------
   const figure = new THREE.Group();
-  {
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 1.2, 6, 12), mats.silhouette);
-    body.position.y = 0.95;
-    body.scale.set(1, 1, 0.7);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.15, 16, 12), mats.silhouette);
-    head.position.y = 1.78;
-    figure.add(body, head);
-    figure.position.set(LC - 4.6, 0, -0.35);
-    figure.visible = false;
-  }
+  // the girl herself is loaded by the game (createShadowGirl)
+  figure.position.set(LC - 4.6, 0, -0.35);
+  figure.visible = false;
   group.add(figure);
 
   // ---------- lockers between doors 202 and 203 ----------

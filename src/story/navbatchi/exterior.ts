@@ -583,21 +583,10 @@ export function buildExterior(mats: ExteriorMaterials): ExteriorHandle {
   };
   // someone standing in the yard below, looking up at the corridor windows (an anomaly shows them)
   const figure = new THREE.Group();
-  {
-    const shirt = new THREE.MeshStandardMaterial({ color: 0x9a9890, roughness: 0.9, emissive: 0x3a3936 });
-    const dark = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.9 });
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.75, 6, 12), shirt);
-    body.position.y = 1.2;
-    body.scale.set(1, 1, 0.65);
-    const legs = new THREE.Mesh(new THREE.CapsuleGeometry(0.17, 0.7, 6, 10), dark);
-    legs.position.y = 0.5;
-    legs.scale.set(1, 1, 0.7);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.13, 16, 12), dark);
-    head.position.y = 1.78;
-    figure.add(body, legs, head);
-    figure.position.set(15.8, GROUND_Y, -hw - 10.5);
-    figure.visible = false;
-  }
+  // the girl herself is loaded by the game (createShadowGirl)
+  // far enough out that the window sill does not hide her, and between two windows so neither centre post does
+  figure.position.set(15.1, GROUND_Y, -hw - 17.5);
+  figure.visible = false;
   g.add(figure);
   setDay(false);
   return { group: g, setDay, figure };

@@ -349,6 +349,38 @@ export async function createWoman(kind: 'teacher' | 'mom' | 'tursunoy'): Promise
   return person;
 }
 
+/**
+ * The long-haired girl of the anomalies, Rocketbox (MIT): `dark` is the silhouette at the end of the corridor,
+ * otherwise she stands in the yard in her school clothes.
+ */
+export async function createShadowGirl(dark: boolean): Promise<Person> {
+  const { scene, clips } = await loadPerson('shadow.glb');
+  const model = SkeletonUtils.clone(scene);
+  fitHeight(model, 1.64);
+  model.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    const tint = (mat: THREE.Material) => {
+      const c = mat.clone() as THREE.MeshStandardMaterial;
+      c.envMapIntensity = 0;
+      if (dark) {
+        c.color.setHex(0x060608);
+        c.roughness = 1;
+      } else {
+        // the yard is almost black at night: a little of her own colour keeps her visible from the window
+        c.emissive.setHex(0x3a3936);
+        c.emissiveMap = c.map;
+      }
+      return c;
+    };
+    m.material = Array.isArray(m.material) ? m.material.map(tint) : tint(m.material);
+  });
+  const person = new Person(model, clips);
+  person.play('Idle', 0.01);
+  person.update(0.01);
+  return person;
+}
+
 /** Dilnoza's phone from the guard's lost-property box: soft blue case with a "D.K." sticker on the back. */
 export function makeHerPhone(): THREE.Group {
   const { group } = makePhone(0x5d8fd6);

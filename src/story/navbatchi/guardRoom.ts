@@ -668,7 +668,7 @@ export function buildGuardRoom(mats: SharedMaterials, props: PropMaterials): Gua
     const topB = new THREE.Mesh(new THREE.BoxGeometry(1.09, 0.06, 0.44), mats.darkWood);
     topB.position.set(SX, 2.29, MZ0 + 0.22);
     mus.add(topB);
-    // dust on the board, with a clean ring where the bell stood
+    // dust on the board, with a clean circle where the bell stood
     {
       const c = document.createElement('canvas');
       c.width = 256;
@@ -682,7 +682,8 @@ export function buildGuardRoom(mats: SharedMaterials, props: PropMaterials): Gua
       }
       x.globalCompositeOperation = 'destination-out';
       x.beginPath();
-      x.ellipse(128, 64, 38, 30, 0, 0, Math.PI * 2);
+      // 14 cm across, the mouth of bell_1961.glb
+      x.ellipse(128, 64, 18.7, 22.4, 0, 0, Math.PI * 2);
       x.fill();
       const t = new THREE.CanvasTexture(c);
       const dust = new THREE.Mesh(new THREE.PlaneGeometry(0.96, 0.4), new THREE.MeshStandardMaterial({ map: t, transparent: true, depthWrite: false, roughness: 1 }));
