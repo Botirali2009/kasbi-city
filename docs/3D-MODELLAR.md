@@ -119,6 +119,7 @@ Technical rules, follow all of them:
 ### 2. Dilnozaning daftari (ochiq)
 
 - **Fayl:** `public/models/story/props/dilnoza_notebook.glb`
+- **Holat:** tayyor va 202-xona yakuniga ulangan (2026-12-29).
 - **Qayerda:** 202-xona, deraza yonidagi parta. 1-bobning to'liq yakuni.
 - **Kod:** `NavbatchiGame.ts` → `buildFinalRoom()` (`finalNotebook`). Hozir yupqa quti va bitta tekislik.
 - **O'lcham (kenglik x balandlik x chuqurlik):** 0,34 x 0,02 x 0,21 m

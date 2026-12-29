@@ -3,6 +3,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { PostFx, DEFAULT_POSTFX_TUNING } from '../../engine/postFx';
 import { buildModule, CLUE_POS, createExteriorMaterials, createSharedMaterials, type ModuleHandle, type SharedMaterials } from './corridorModule';
 import { clueThumbs, makeClassPhoto } from './canvasArt';
+import { drawOn, loadProp } from './models';
 import { createPropMaterials } from './props';
 import { buildExterior, type ExteriorHandle } from './exterior';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -1517,6 +1518,22 @@ export class NavbatchiGame {
       nb.rotation.y = Math.PI + 0.25;
       g.add(nb);
       this.finalNotebook = nb;
+      // the real notebook takes its place once it has loaded
+      void loadProp('dilnoza_notebook.glb')
+        .then((book) => {
+          if (this.disposed) return;
+          drawOn(book, 'page_right', (ctx, w, h) => {
+            ctx.fillStyle = '#25336b';
+            ctx.font = `italic 600 ${Math.round(w * 0.098)}px "Segoe Print", cursive`;
+            // letters are drawn for a square texture on a page that is taller than wide
+            ctx.scale(1, 0.165 / 0.204);
+            ctx.fillText('Oxirgi qo\u2019ng\u2019iroq', w * 0.1, h * 0.42);
+            ctx.fillText('chalinmasin', w * 0.1, h * 0.58);
+          });
+          nb.clear();
+          nb.add(book);
+        })
+        .catch(() => undefined);
     }
     const l1 = new THREE.PointLight(0xfff1d6, 3.2, 10, 1.6);
     l1.position.set(cx + 1.6, 2.4, cz);
