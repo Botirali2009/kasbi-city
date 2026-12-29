@@ -319,7 +319,8 @@ export function overhaulCarMaterials(
         obj.material = headMat;
         if (!headMats.includes(headMat)) headMats.push(headMat);
       } else if (n === 'Gravel_-_Gravel') {
-        obj.material = glassMat;
+        // The author's collision hull, not glass: it showed as a grey slab behind the car.
+        obj.visible = false;
       } else if (n === 'roda.026') assignRim();
       else if (n === 'roda.043') obj.material = tireMat;
       else if (n === 'escape.008') obj.material = chromeMat;

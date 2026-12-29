@@ -1012,8 +1012,10 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
     }
   };
 
-  const updateAvatars = (dt: number, quality: QualityPreset) => {
-    avatarShadows = quality !== 'low';
+  const updateAvatars = (dt: number, player: { x: number; y: number; z: number; quality?: string }) => {
+    avatarShadows = player.quality !== 'low';
+    // Low stays on the light copies: that is the phone download budget.
+    const reach = player.quality === 'high' ? 12 : player.quality === 'medium' ? 7 : 0;
     for (const a of actors) {
       const rig = a.avatar;
       if (!rig) continue;
@@ -1022,6 +1024,9 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
       a.lastX = a.root.position.x;
       a.lastZ = a.root.position.z;
       if (!a.root.visible || dt <= 0) continue;
+      const away = Math.hypot(a.root.position.x - player.x, a.root.position.y + 1.6 - player.y, a.root.position.z - player.z);
+      if (away < reach) rig.setNear(true);
+      else if (away > reach * 1.2) rig.setNear(false);
       const speed = Math.hypot(dx, dz) / dt;
       // The block body moved itself down for sitting; the avatar's sit clips do that on their own.
       a.bodyGroup.position.set(0, 0, 0);
@@ -1860,8 +1865,8 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
       a.bodyGroup.rotation.z = s * 0.018;
     }
 
-    if (player) updateAvatars(clampedDt, player.quality);
-    else updateAvatars(clampedDt, 'medium');
+    if (player) updateAvatars(clampedDt, player);
+    else updateAvatars(clampedDt, { x: 1e6, y: 0, z: 1e6, quality: 'medium' });
 
     // Keep unused variable warning away if linter checks it
     void frameCounter;

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isTouchDevice } from './deviceTier';
 import { createTextureBundle, type PbrMapSet, type TextureBundle } from './pbrTextures';
 import { PbrTextureManager } from './textures';
 import type { QualityPreset } from '../types/scene';
@@ -66,7 +67,7 @@ export function createMaterialLibrary(
   isSoftwareGl: boolean,
   quality: QualityPreset = 'low',
 ): MaterialLibrary {
-  const textures = createTextureBundle(anisotropy);
+  const textures = createTextureBundle(anisotropy, isTouchDevice() ? 0.5 : 1);
   const { sets } = textures;
   const externalPbr = new PbrTextureManager(quality, anisotropy);
 

@@ -8,6 +8,9 @@ import { buildMainBuilding, buildRoomPlateAtlas, buildSideBlocks } from './inter
 import { buildExteriorDynamic, buildExteriorStatic, type AnimatedFlag } from './exteriorBuilder';
 import { createDevZoneGroup, formatDevInfo, resolveLocationName } from './devZones';
 import { FootstepSynth, type SurfaceType } from './footsteps';
+import { capAfterCrash, clearCrashCap, detectTier, lowerTier, readGpuName, rememberSlowDevice, watchForCrash } from './deviceTier';
+import { initAssetLoaders } from './assetLoaders';
+import { disposeCarTemplates, updateCarLods } from '../world/carLod';
 import { DEFAULT_POSTFX_TUNING, PostFx, type PostFxLevel, type PostFxTuning } from './postFx';
 import { DRINK_DURATION, InteractableManager, PC_BOOT_DURATION } from './interactables';
 import {
@@ -152,28 +155,33 @@ const LOW_POLISH_POSTFX_TUNING: PostFxTuning = {
   vignette: 0.14,
 };
 
-// Version bumped from v1 -> v2 so previously auto-saved 'high' defaults reset once to 'low'.
-const SETTINGS_KEY = 'kasbi3d_settings_v2';
+// v2 always stored 'low' without asking; its other settings are kept, the level is measured again.
+const SETTINGS_KEY = 'kasbi3d_settings_v3';
+const OLD_SETTINGS_KEY = 'kasbi3d_settings_v2';
 
 function detectSoftwareWebGL(): boolean {
+  return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(readGpuName());
+}
+
+function readSavedSettings(): Partial<UserSettings> | null {
   try {
-    const probe = document.createElement('canvas');
-    const gl = probe.getContext('webgl2') || probe.getContext('webgl');
-    if (!gl) return true;
-    const ext = gl.getExtension('WEBGL_debug_renderer_info');
-    const renderer = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '') : '';
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(renderer);
+    const raw = window.localStorage.getItem(SETTINGS_KEY);
+    if (raw) return JSON.parse(raw) as Partial<UserSettings>;
+    const old = window.localStorage.getItem(OLD_SETTINGS_KEY);
+    if (!old) return null;
+    const { quality: _q, shadows: _s, shaderEffects: _e, ...rest } = JSON.parse(old) as Partial<UserSettings>;
+    return rest;
   } catch {
-    return true;
+    return null;
   }
 }
 
-function detectInitialQuality(): QualityPreset {
-  return 'low';
-}
-
-function loadSavedSettings(defaultQuality: QualityPreset): UserSettings {
+function loadSavedSettings(): UserSettings {
+  const saved = readSavedSettings();
+  const chosen = saved?.qualityChosen === true && Boolean(saved.quality);
+  // Measuring takes a few milliseconds, so it is skipped when the player has already decided.
+  const wanted = chosen ? saved!.quality! : detectTier();
+  const defaultQuality = capAfterCrash(wanted);
   const qDefaults = QUALITY_CONFIG[defaultQuality];
   const fallback: UserSettings = {
     quality: defaultQuality,
@@ -188,32 +196,25 @@ function loadSavedSettings(defaultQuality: QualityPreset): UserSettings {
     playerGender: 'boy',
     showNpcs: true,
   };
-  try {
-    const raw = window.localStorage.getItem(SETTINGS_KEY);
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as Partial<UserSettings>;
-    const q: QualityPreset =
-      parsed.quality === 'low' || parsed.quality === 'medium' || parsed.quality === 'high'
-        ? parsed.quality
-        : fallback.quality;
-    const tierCfg = QUALITY_CONFIG[q];
-    return {
-      quality: q,
+  if (!saved) return fallback;
+  const parsed = saved;
+  // Shadow and effect switches belong to the level they were set on.
+  const sameTier = parsed.quality === defaultQuality;
+  return {
+      quality: defaultQuality,
+      qualityChosen: chosen,
       chunkDistance:
         typeof parsed.chunkDistance === 'number' ? clamp(parsed.chunkDistance, 0.6, 1.4) : fallback.chunkDistance,
       fov: typeof parsed.fov === 'number' ? clamp(Math.round(parsed.fov), 55, 85) : fallback.fov,
-      shadows: typeof parsed.shadows === 'boolean' ? parsed.shadows : tierCfg.shadows,
-      shaderEffects: typeof parsed.shaderEffects === 'boolean' ? parsed.shaderEffects : tierCfg.postFx !== null,
+      shadows: sameTier && typeof parsed.shadows === 'boolean' ? parsed.shadows : fallback.shadows,
+      shaderEffects: sameTier && typeof parsed.shaderEffects === 'boolean' ? parsed.shaderEffects : fallback.shaderEffects,
       sensitivity: typeof parsed.sensitivity === 'number' ? clamp(parsed.sensitivity, 0.35, 2.5) : fallback.sensitivity,
       invertY: typeof parsed.invertY === 'boolean' ? parsed.invertY : fallback.invertY,
       headBob: typeof parsed.headBob === 'boolean' ? parsed.headBob : fallback.headBob,
       sound: typeof parsed.sound === 'boolean' ? parsed.sound : fallback.sound,
       playerGender: parsed.playerGender === 'girl' ? 'girl' : 'boy',
       showNpcs: typeof parsed.showNpcs === 'boolean' ? parsed.showNpcs : fallback.showNpcs,
-    };
-  } catch {
-    return fallback;
-  }
+  };
 }
 
 function saveSettings(settings: UserSettings): void {
@@ -279,7 +280,8 @@ export class SchoolEngine {
   private basketball: BasketballCourtHandle | null = null;
   private zoneTargets: ZoneCullingTargets = {};
   private optimizer = new SceneOptimizer();
-  private perfOverlay = false;
+  /** F3, or ?fps in the address for phones. */
+  private perfOverlay = /[?&]fps\b/.test(window.location.search);
   private latestPerfStats: PerfStats | null = null;
   private updateTreeWind: ((elapsed: number, quality: QualityPreset) => void) | null = null;
   private devZoneHandle!: { group: THREE.Group; dispose: () => void };
@@ -303,6 +305,7 @@ export class SchoolEngine {
   private showroomActive = false;
   /** Start menu shows the school by default; the garage showroom only when the player opens it. */
   private menuGarage = false;
+  private endCrashWatch: (() => void) | null = null;
   /** Studio reflections for the garage (built once), and the world lighting to put back on exit. */
   private showroomEnvRT: THREE.WebGLRenderTarget | null = null;
   private showroomSavedEnv: {
@@ -485,7 +488,8 @@ export class SchoolEngine {
     this.container = container;
     this.callbacks = callbacks;
     this.isSoftwareGl = detectSoftwareWebGL();
-    this.settings = loadSavedSettings(detectInitialQuality());
+    this.settings = loadSavedSettings();
+    this.endCrashWatch = watchForCrash(() => this.settings.quality);
     this.currentFov = this.settings.fov;
     this.rendererLabel = 'WebGL2 PBR';
     this.footsteps = new FootstepSynth();
@@ -532,6 +536,7 @@ export class SchoolEngine {
       alpha: false,
       stencil: false,
     });
+    initAssetLoaders(this.renderer);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.92;
@@ -1563,7 +1568,11 @@ export class SchoolEngine {
     this.smoothEyeY = this.pos.y;
   }
 
-  public updateSettings(partial: Partial<UserSettings>): void {
+  public updateSettings(partial: Partial<UserSettings>, byPlayer = true): void {
+    if (partial.quality && byPlayer) {
+      partial = { ...partial, qualityChosen: true };
+      clearCrashCap();
+    }
     const prevQuality = this.settings.quality;
     const prevShadows = this.settings.shadows;
     const prevShaders = this.settings.shaderEffects;
@@ -4024,6 +4033,7 @@ export class SchoolEngine {
         this.updateLowFollowingSun(false);
       }
 
+      updateCarLods(this.camera.position, this.settings.quality);
       if (this.postFx) this.postFx.render(dt);
       else this.renderer.render(this.scene, this.camera);
 
@@ -4074,8 +4084,9 @@ export class SchoolEngine {
           const avgFps = this.fpsGuardFrames / this.fpsGuardElapsed;
           this.fpsGuardActive = false;
           if (avgFps < 25 && this.settings.quality !== 'low') {
-            const nextQuality: QualityPreset = this.settings.quality === 'high' ? 'medium' : 'low';
-            this.updateSettings({ quality: nextQuality });
+            const nextQuality = lowerTier(this.settings.quality);
+            this.updateSettings({ quality: nextQuality, qualityChosen: false }, false);
+            rememberSlowDevice(nextQuality);
             const label = nextQuality === 'medium' ? "O'rta" : 'Past';
             this.showToast(`FPS past (${Math.round(avgFps)}), sifat ${label} ga tushirildi`);
           }
@@ -4129,6 +4140,7 @@ export class SchoolEngine {
 
   public dispose(): void {
     this.flushSave();
+    this.endCrashWatch?.();
     this.bellUnsub?.();
     this.bellUnsub = null;
     this.disposed = true;
@@ -4171,6 +4183,7 @@ export class SchoolEngine {
     this.highwayCity?.dispose();
     this.showroom?.dispose();
     this.showroomEnvRT?.dispose();
+    disposeCarTemplates();
     this.highwayCity = null;
     if (this.taskMarker) {
       this.taskMarker.geometry.dispose();

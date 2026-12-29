@@ -1,7 +1,6 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { getGltfLoader } from './assetLoaders';
 
 /**
  * Realistic school people for the public map: Microsoft Rocketbox avatars (MIT licence) with
@@ -29,6 +28,8 @@ export interface NpcAvatarRig {
   /** Height of the model in metres at scale 1, measured once from the bind pose. */
   modelHeight: number;
   pendingDt: number;
+  /** Up close the detailed skin replaces the light one on the same skeleton (downloaded on first use). */
+  setNear: (near: boolean) => void;
 }
 
 const BASE = '/models/npc/';
@@ -55,8 +56,7 @@ export interface NpcAvatarRequest {
 }
 
 export function createNpcAvatarLoader(castShadow: () => boolean) {
-  const loader = new GLTFLoader();
-  loader.setMeshoptDecoder(MeshoptDecoder);
+  const loader = getGltfLoader();
   let clipsPromise: Promise<Map<string, THREE.AnimationClip>> | null = null;
   const models = new Map<string, Promise<THREE.Object3D | null>>();
   const owned: Array<THREE.Material | THREE.BufferGeometry | THREE.Texture> = [];
@@ -73,6 +73,7 @@ export function createNpcAvatarLoader(castShadow: () => boolean) {
     return clipsPromise;
   };
 
+  /** `name.lo` is the light copy: ~45% of the triangles and 512 px textures (docs/tools/people-pipeline.mjs). */
   const loadModel = (name: string) => {
     let p = models.get(name);
     if (!p) {
@@ -90,7 +91,6 @@ export function createNpcAvatarLoader(castShadow: () => boolean) {
               if (sm.map) owned.push(sm.map);
               sm.envMapIntensity = 0.55;
             }
-            mesh.frustumCulled = false;
           });
           return g.scene;
         })
@@ -101,22 +101,60 @@ export function createNpcAvatarLoader(castShadow: () => boolean) {
   };
 
   const request = (req: NpcAvatarRequest): void => {
-    void Promise.all([loadModel(req.model), loadClips()])
+    void Promise.all([loadModel(`${req.model}.lo`), loadClips()])
       .then(([base, clips]) => {
         if (disposed || !base) return;
         const object = cloneSkinned(base);
         const shadow = castShadow();
-        object.traverse((o) => {
-          const mesh = o as THREE.Mesh;
-          if (mesh.isMesh) {
-            mesh.castShadow = shadow;
-            mesh.receiveShadow = false;
-            mesh.frustumCulled = false;
-          }
-        });
         object.updateMatrixWorld(true);
+        const farSkin: THREE.SkinnedMesh[] = [];
+        object.traverse((o) => {
+          if ((o as THREE.SkinnedMesh).isSkinnedMesh) farSkin.push(o as THREE.SkinnedMesh);
+        });
         const box = new THREE.Box3().setFromObject(object);
         const modelHeight = Math.max(0.5, box.max.y - box.min.y);
+        // One generous sphere around the body in any pose lets people behind the camera be skipped.
+        const prepare = (mesh: THREE.SkinnedMesh) => {
+          mesh.castShadow = shadow;
+          mesh.receiveShadow = false;
+          mesh.updateMatrixWorld(true);
+          const toMesh = mesh.matrixWorld.clone().invert().multiply(object.matrixWorld);
+          mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, modelHeight * 0.5, 0), modelHeight * 0.95).applyMatrix4(toMesh);
+        };
+        farSkin.forEach(prepare);
+
+        let nearSkin: THREE.SkinnedMesh[] | null = null;
+        let near = false;
+        const showSkin = () => {
+          const useNear = near && nearSkin !== null && nearSkin.length > 0;
+          farSkin.forEach((m) => (m.visible = !useNear));
+          nearSkin?.forEach((m) => (m.visible = useNear));
+        };
+        const setNear = (next: boolean) => {
+          if (next === near) return;
+          near = next;
+          showSkin();
+          if (!near || nearSkin) return;
+          nearSkin = [];
+          void loadModel(req.model).then((hi) => {
+            if (disposed || !hi) return;
+            const skins: THREE.SkinnedMesh[] = [];
+            hi.traverse((o) => {
+              const src = o as THREE.SkinnedMesh;
+              if (!src.isSkinnedMesh) return;
+              const bones = src.skeleton.bones.map((b) => object.getObjectByName(b.name) as THREE.Bone | undefined);
+              if (bones.some((b) => !b)) return;
+              const mesh = new THREE.SkinnedMesh(src.geometry, src.material);
+              mesh.bind(new THREE.Skeleton(bones as THREE.Bone[], src.skeleton.boneInverses), src.bindMatrix);
+              mesh.castShadow = farSkin[0]?.castShadow ?? shadow;
+              farSkin[0]?.parent?.add(mesh);
+              mesh.boundingSphere = farSkin[0]?.boundingSphere?.clone() ?? null;
+              skins.push(mesh);
+            });
+            nearSkin = skins;
+            showSkin();
+          });
+        };
         const mixer = new THREE.AnimationMixer(object);
         const actions = new Map<NpcAvatarState, THREE.AnimationAction>();
         (Object.keys(CLIP_SOURCE) as NpcAvatarState[]).forEach((state) => {
@@ -124,7 +162,7 @@ export function createNpcAvatarLoader(castShadow: () => boolean) {
           const clip = clips.get(req.female ? src.f : src.m) ?? clips.get(src.m);
           if (clip) actions.set(state, mixer.clipAction(clip));
         });
-        req.onReady({ object, mixer, actions, current: null, modelHeight, pendingDt: 0 });
+        req.onReady({ object, mixer, actions, current: null, modelHeight, pendingDt: 0, setNear });
       })
       .catch(() => {
         // Keep the procedural body when a model cannot load.

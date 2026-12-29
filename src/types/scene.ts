@@ -60,6 +60,8 @@ export type PlayerGender = 'boy' | 'girl';
 
 export interface UserSettings {
   quality: QualityPreset;
+  /** True once the player picked the level by hand; until then the device decides. */
+  qualityChosen?: boolean;
   chunkDistance: number;
   fov: number;
   shadows: boolean;

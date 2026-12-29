@@ -1,6 +1,4 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { clamp } from '../engine/constants';
 import type { CollisionBox } from '../engine/geometryBuilder';
 import type { InteractionRegistry } from '../engine/interaction';
@@ -17,8 +15,8 @@ import {
   applyHeadlightPreset,
   applyRimFinish,
   buildCarSpoilerGroup,
-  overhaulCarMaterials,
 } from './carMaterials';
+import { CarLod, type CarLook } from './carLod';
 
 export type VehicleKind = 'bike' | 'car';
 
@@ -74,7 +72,7 @@ interface CarVisual {
   root: THREE.Group;
   fallbackGroup: THREE.Group;
   glbSlot: THREE.Group;
-  glbMeshes: THREE.Mesh[];
+  lod: CarLod | null;
   wheels: THREE.Mesh[];
   headMats: THREE.MeshStandardMaterial[];
   tailMats: THREE.MeshStandardMaterial[];
@@ -458,7 +456,7 @@ function createBrandFreeCar(
     root,
     fallbackGroup,
     glbSlot,
-    glbMeshes: [],
+    lod: null,
     glbWheels: [],
     glbScale: 1,
     wheels,
@@ -552,9 +550,6 @@ export function buildTransportSystem(
   let playerTint = false;
   let playerConfig: CarCustomConfig = { ...DEFAULT_CAR_CONFIG };
   let playerSpoilerStyle: CarCustomConfig['spoilerStyle'] = 'none';
-  const playerPaintMats: THREE.MeshStandardMaterial[] = [];
-  const playerGlassMats: THREE.MeshStandardMaterial[] = [];
-  const playerRimMats: THREE.MeshStandardMaterial[] = [];
 
   // 1) Rideable Courtyard Bicycle
   const bike = createBicycleVisual(0x0ea5e9, geos, mats);
@@ -634,94 +629,39 @@ export function buildTransportSystem(
 
   const allCarVisuals: CarVisual[] = [playerCar, ...trafficCars.map((t) => t.visual)];
 
-  // Group car visuals by their real GLB model so each file is loaded only once
-  const modelAssignments: Array<{ modelId: CarModelId; visual: CarVisual }> = [
-    { modelId: 'onix', visual: playerCar },
-    ...trafficCars.map((t, i) => ({ modelId: trafficSpecs[i].modelId, visual: t.visual })),
-  ];
-  const byModel = new Map<CarModelId, CarVisual[]>();
-  for (const a of modelAssignments) {
-    const list = byModel.get(a.modelId) ?? [];
-    list.push(a.visual);
-    byModel.set(a.modelId, list);
-  }
+  /** Puts the real model (with its far copies) into a car; the simple body hides once the first copy is in. */
+  const attachModel = (cv: CarVisual, modelId: CarModelId, look: () => CarLook, onLevel?: () => void): CarLod => {
+    const lod = new CarLod(modelId, cv.targetLength, look, (level, scale) => {
+      cv.headMats = lod.headMats;
+      cv.tailMats = lod.tailMats;
+      cv.glbWheels.push(...collectGlbWheels(level));
+      cv.glbScale = scale;
+      cv.fallbackGroup.visible = false;
+      onLevel?.();
+    });
+    cv.lod?.dispose();
+    cv.lod = lod;
+    cv.glbWheels.length = 0;
+    lod.setCastShadow(lastShadowCast === true);
+    cv.glbSlot.rotation.y = CAR_CATALOG[modelId].forwardZRotY;
+    cv.glbSlot.add(lod.object);
+    return lod;
+  };
 
-  const gltfLoader = new GLTFLoader();
-  gltfLoader.setMeshoptDecoder(MeshoptDecoder);
-  byModel.forEach((visuals, modelId) => {
-    const spec = CAR_CATALOG[modelId];
-
-    gltfLoader.load(
-      spec.url,
-      (gltf) => {
-        if (disposedFlag) return;
-        const base = gltf.scene;
-        base.updateMatrixWorld(true);
-        const box = new THREE.Box3().setFromObject(base);
-        const size = new THREE.Vector3();
-        const center = new THREE.Vector3();
-        box.getSize(size);
-        box.getCenter(center);
-
-        const longAxis = Math.max(size.x, size.z);
-        const seenGeos = new Set<THREE.BufferGeometry>();
-        const seenMats = new Set<THREE.Material>();
-
-        base.traverse((obj) => {
-          if (!(obj instanceof THREE.Mesh)) return;
-          if (obj.geometry && !seenGeos.has(obj.geometry)) {
-            seenGeos.add(obj.geometry);
-            geos.push(obj.geometry);
-          }
-          const arr = Array.isArray(obj.material) ? obj.material : [obj.material];
-          for (const m of arr) {
-            if (m && !seenMats.has(m)) {
-              seenMats.add(m);
-              mats.push(m);
-            }
-          }
-        });
-
-        visuals.forEach((cv, idx) => {
-          const clone = idx === 0 ? base : base.clone(true);
-          const scale = longAxis > 0.001 ? cv.targetLength / longAxis : 1;
-          const applied = overhaulCarMaterials(clone, modelId, cv.colorHex, {
-            tintLevel: cv === playerCar ? playerConfig.tintLevel : 0,
-            headlightPreset: cv === playerCar ? playerConfig.headlightPreset : 'white',
-            rimFinish: cv === playerCar ? playerConfig.rimFinish : 'silver',
-            castShadow: lastShadowCast === true,
-          });
-          mats.push(...applied.createdMats);
-          cv.headMats = applied.headMats;
-          cv.tailMats = applied.tailMats;
-          if (cv === playerCar) {
-            playerPaintMats.length = 0;
-            playerPaintMats.push(...applied.paintMats);
-            playerGlassMats.length = 0;
-            playerGlassMats.push(...applied.glassMats);
-            playerRimMats.length = 0;
-            playerRimMats.push(...applied.rimMats);
-            syncPlayerSpoiler();
-          }
-          clone.traverse((obj) => {
-            if (obj instanceof THREE.Mesh) cv.glbMeshes.push(obj);
-          });
-
-          clone.scale.setScalar(scale);
-          clone.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
-          cv.glbWheels = collectGlbWheels(clone);
-          cv.glbScale = scale;
-          cv.glbSlot.rotation.y = spec.forwardZRotY;
-          cv.glbSlot.add(clone);
-          cv.fallbackGroup.visible = false;
-        });
-      },
-      undefined,
-      () => {
-        // Fallback remains visible if load fails
-      },
-    );
-  });
+  const applyPlayerPaint = () => {
+    const isLight = playerColorHex === 0xc8d0da || playerColorHex === 0x8d97a4;
+    playerLod.paintMats.forEach((m) => {
+      m.color.setHex(playerColorHex);
+      m.roughness = isLight ? 0.28 : 0.23;
+      m.metalness = isLight ? 0.22 : 0.42;
+      m.needsUpdate = true;
+    });
+  };
+  const attachPlayerModel = () =>
+    attachModel(playerCar, playerModelId, () => ({ ...playerConfig, colorHex: playerColorHex }), applyPlayerPaint);
+  let playerLod = attachPlayerModel();
+  syncPlayerSpoiler();
+  trafficCars.forEach((t, i) => attachModel(t.visual, trafficSpecs[i].modelId, () => ({ colorHex: t.visual.colorHex })));
 
   // Active state
   let activeVehicle: VehicleKind | null = null;
@@ -950,92 +890,31 @@ export function buildTransportSystem(
   const setPlayerCarTint = (tinted: boolean) => {
     playerTint = tinted;
     playerConfig = { ...playerConfig, tintLevel: tinted ? 95 : 0 };
-    applyGlassTint(playerGlassMats, tinted);
+    applyGlassTint(playerLod.glassMats, tinted);
   };
 
   const setPlayerCarConfig = (config: CarCustomConfig) => {
     playerConfig = { ...config };
     playerTint = config.tintLevel > 0;
-    applyGlassTintLevel(playerGlassMats, config.tintLevel);
+    applyGlassTintLevel(playerLod.glassMats, config.tintLevel);
     applyHeadlightPreset(playerCar.headMats, config.headlightPreset, 0.35);
-    applyRimFinish(playerRimMats, config.rimFinish);
+    applyRimFinish(playerLod.rimMats, config.rimFinish);
     if (playerSpoilerStyle !== config.spoilerStyle) syncPlayerSpoiler();
   };
 
   const setPlayerCarSelection = (modelId: CarModelId, colorHex: number) => {
     playerColorHex = colorHex;
     playerCar.colorHex = colorHex;
-    if (modelId === playerModelId && playerPaintMats.length > 0) {
-      const isLight = colorHex === 0xc8d0da || colorHex === 0x8d97a4;
-      playerPaintMats.forEach((m) => {
-        m.color.setHex(colorHex);
-        m.roughness = isLight ? 0.28 : 0.23;
-        m.metalness = isLight ? 0.22 : 0.42;
-        m.needsUpdate = true;
-      });
+    if (modelId === playerModelId) {
+      applyPlayerPaint();
       return;
     }
     playerModelId = modelId;
     playerCarItem.label = CAR_DISPLAY_NAME[modelId];
-    const spec = CAR_CATALOG[modelId];
-    playerCar.targetLength = spec.defaultLength;
-    playerCar.targetWidth = spec.defaultWidth;
-
-    const swapLoader = new GLTFLoader();
-    swapLoader.setMeshoptDecoder(MeshoptDecoder);
-    swapLoader.load(
-      spec.url,
-      (gltf) => {
-        if (disposedFlag || playerModelId !== modelId) return;
-        const base = gltf.scene;
-        base.updateMatrixWorld(true);
-        const box = new THREE.Box3().setFromObject(base);
-        const size = new THREE.Vector3();
-        const center = new THREE.Vector3();
-        box.getSize(size);
-        box.getCenter(center);
-        const longAxis = Math.max(size.x, size.z);
-        const scale = longAxis > 0.001 ? spec.defaultLength / longAxis : 1;
-
-        const applied = overhaulCarMaterials(base, modelId, playerColorHex, {
-          tintLevel: playerConfig.tintLevel,
-          headlightPreset: playerConfig.headlightPreset,
-          rimFinish: playerConfig.rimFinish,
-          castShadow: lastShadowCast === true,
-        });
-        mats.push(...applied.createdMats);
-        playerPaintMats.length = 0;
-        playerPaintMats.push(...applied.paintMats);
-        playerGlassMats.length = 0;
-        playerGlassMats.push(...applied.glassMats);
-        playerRimMats.length = 0;
-        playerRimMats.push(...applied.rimMats);
-        playerCar.headMats = applied.headMats;
-        playerCar.tailMats = applied.tailMats;
-        playerCar.glbMeshes.length = 0;
-
-        base.traverse((obj) => {
-          if (obj instanceof THREE.Mesh) {
-            if (obj.geometry) geos.push(obj.geometry);
-            playerCar.glbMeshes.push(obj);
-          }
-        });
-
-        while (playerCar.glbSlot.children.length > 0) {
-          playerCar.glbSlot.remove(playerCar.glbSlot.children[0]);
-        }
-        base.scale.setScalar(scale);
-        base.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
-        playerCar.glbWheels = collectGlbWheels(base);
-        playerCar.glbScale = scale;
-        playerCar.glbSlot.rotation.y = spec.forwardZRotY;
-        playerCar.glbSlot.add(base);
-        playerCar.fallbackGroup.visible = false;
-        syncPlayerSpoiler();
-      },
-      undefined,
-      () => {},
-    );
+    playerCar.targetLength = CAR_CATALOG[modelId].defaultLength;
+    playerCar.targetWidth = CAR_CATALOG[modelId].defaultWidth;
+    playerLod = attachPlayerModel();
+    syncPlayerSpoiler();
   };
 
   /** Solid collision so the walking player NEVER passes through any moving or parked car! */
@@ -1105,10 +984,7 @@ export function buildTransportSystem(
     if (lastShadowCast !== wantShadow) {
       lastShadowCast = wantShadow;
       for (let i = 0; i < allCarVisuals.length; i++) {
-        const meshes = allCarVisuals[i].glbMeshes;
-        for (let m = 0; m < meshes.length; m++) {
-          meshes[m].castShadow = wantShadow;
-        }
+        allCarVisuals[i].lod?.setCastShadow(wantShadow);
       }
     }
 
@@ -1462,6 +1338,7 @@ export function buildTransportSystem(
     ejectedDrivers.length = 0;
     if (hijack?.standIn) group.remove(hijack.standIn.root);
     hijack = null;
+    allCarVisuals.forEach((cv) => cv.lod?.dispose());
     geos.forEach((g) => g.dispose());
     mats.forEach((m) => m.dispose());
   };

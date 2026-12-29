@@ -1,11 +1,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import type { GeometryBuilder } from '../engine/geometryBuilder';
 import type { QualityPreset } from '../types/scene';
 import { CAR_CATALOG, forwardXRotY, type CarModelId } from './carCatalog';
-import { overhaulCarMaterials } from './carMaterials';
+import { CarLod } from './carLod';
 
 export interface StreetYardHandle {
   group: THREE.Group;
@@ -1048,7 +1046,6 @@ export function buildStreetAndYard(
     sedanFallbackGroup.name = 'sedan-fallback-boxes';
     const sedanGlbGroup = new THREE.Group();
     sedanGlbGroup.name = 'sedan-glb-mockups';
-    const sedanGlbMeshes: THREE.Mesh[] = [];
     const fallbackBoxGeo = new THREE.BoxGeometry(1, 1, 1);
     disposables.push(fallbackBoxGeo);
     const dummy = new THREE.Object3D();
@@ -1128,16 +1125,7 @@ export function buildStreetAndYard(
 
     group.add(sedanFallbackGroup, sedanGlbGroup);
 
-    // Load optimized compact sedan GLB asynchronously and swap in multi-color parked mockups
-    let disposedFlag = false;
-    let curQualityForSedan: QualityPreset = initialQuality;
-    const syncSedanShadows = (q: QualityPreset) => {
-      curQualityForSedan = q;
-      const cast = q !== 'low';
-      for (let i = 0; i < sedanGlbMeshes.length; i++) {
-        sedanGlbMeshes[i].castShadow = cast;
-      }
-    };
+    // Real models for the parked cars; the simple bodies stay until the first one is in
     const modelSlots: CarModelId[] = [
       'cobalt',
       'spark',
@@ -1148,90 +1136,20 @@ export function buildStreetAndYard(
       'damas',
       'onix',
     ];
-    const byModel = new Map<CarModelId, Array<{ x: number; z: number; yaw: number; color: number }>>();
-    sedanVehicles.forEach((v, idx) => {
-      const mId = modelSlots[idx] ?? 'onix';
-      const arr = byModel.get(mId) ?? [];
-      arr.push({ x: v.x, z: v.z, yaw: v.yaw, color: v.color });
-      byModel.set(mId, arr);
-    });
-
-    const gltfLoader = new GLTFLoader();
-    gltfLoader.setMeshoptDecoder(MeshoptDecoder);
-    let loadedGroups = 0;
-
-    byModel.forEach((entries, modelId) => {
+    const parked = sedanVehicles.map((v, idx) => {
+      const modelId = modelSlots[idx] ?? 'onix';
       const spec = CAR_CATALOG[modelId];
-      const baseRotY = forwardXRotY(spec);
-
-      gltfLoader.load(
-        spec.url,
-        (gltf) => {
-          if (disposedFlag) return;
-          const base = gltf.scene;
-          base.updateMatrixWorld(true);
-          const box = new THREE.Box3().setFromObject(base);
-          const size = new THREE.Vector3();
-          const center = new THREE.Vector3();
-          box.getSize(size);
-          box.getCenter(center);
-
-          const longAxis = Math.max(size.x, size.z);
-          const seenGeos = new Set<THREE.BufferGeometry>();
-          const seenMats = new Set<THREE.Material>();
-
-          base.traverse((obj) => {
-            if (!(obj instanceof THREE.Mesh)) return;
-            if (obj.geometry && !seenGeos.has(obj.geometry)) {
-              seenGeos.add(obj.geometry);
-              disposables.push(obj.geometry);
-            }
-            const matsArr = Array.isArray(obj.material) ? obj.material : [obj.material];
-            for (const m of matsArr) {
-              if (m && !seenMats.has(m)) {
-                seenMats.add(m);
-                disposables.push(m);
-              }
-            }
-          });
-
-          entries.forEach(({ x, z, yaw, color }, idx) => {
-            const scale = longAxis > 0.001 ? spec.defaultLength / longAxis : 1;
-            const clone = idx === 0 ? base : base.clone(true);
-            const applied = overhaulCarMaterials(clone, modelId, color, {
-              tinted: false,
-              castShadow: curQualityForSedan !== 'low',
-            });
-            disposables.push(...applied.createdMats);
-            clone.traverse((obj) => {
-              if (obj instanceof THREE.Mesh) sedanGlbMeshes.push(obj);
-            });
-
-            const wrapper = new THREE.Group();
-            wrapper.position.set(x, 0.06, z);
-            wrapper.rotation.y = yaw + baseRotY;
-            clone.scale.setScalar(scale);
-            clone.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
-            wrapper.add(clone);
-            sedanGlbGroup.add(wrapper);
-          });
-
-          loadedGroups += 1;
-          if (loadedGroups >= 1) sedanFallbackGroup.visible = false;
-        },
-        undefined,
-        () => {
-          // Keep lightweight fallback visible if GLB fails to load
-        },
-      );
+      const lod = new CarLod(modelId, spec.defaultLength, () => ({ colorHex: v.color }), () => {
+        sedanFallbackGroup.visible = false;
+      });
+      lod.object.position.set(v.x, 0.06, v.z);
+      lod.object.rotation.y = v.yaw + forwardXRotY(spec);
+      lod.setCastShadow(initialQuality !== 'low');
+      disposables.push(lod);
+      sedanGlbGroup.add(lod.object);
+      return lod;
     });
-
-    disposables.push({
-      dispose() {
-        disposedFlag = true;
-      },
-    });
-    sedanQualityHook = syncSedanShadows;
+    sedanQualityHook = (q) => parked.forEach((lod) => lod.setCastShadow(q !== 'low'));
   }
 
   // --- 11. ORNAMENTAL SIDEWALK & COURTYARD SHRUBS (BUTALAR, InstancedMesh) ---

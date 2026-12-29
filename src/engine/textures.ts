@@ -1,7 +1,10 @@
+import { getKtx2Loader } from './assetLoaders';
+import { isTouchDevice } from './deviceTier';
 import * as THREE from 'three';
 import type { QualityPreset } from '../types/scene';
 
-export type TextureResolution = '1k' | '2k';
+export type TextureResolution = '2k' | '1k' | '512';
+const SMALLER: Record<TextureResolution, TextureResolution> = { '2k': '1k', '1k': '512', '512': '512' };
 
 export type ExternalPbrKey =
   | 'plaster'
@@ -115,21 +118,22 @@ interface PendingGpuUpload {
 
 export function resolutionForQuality(quality: QualityPreset): TextureResolution | null {
   if (quality === 'low') return null;
+  // Phones get the quarter-size copy: on a small screen the difference does not show, in memory it does.
+  if (isTouchDevice()) return '512';
   return quality === 'high' ? '2k' : '1k';
 }
 
 /**
  * Progressive, memory-safe PBR texture manager:
  * - Low quality: loads 0 external textures (keeps instant procedural canvas maps).
- * - Medium quality: loads 1k WebP PBR maps in a priority queue (max 2 concurrent fetches).
- * - High quality: loads 2k WebP PBR maps in a priority queue (max 2 concurrent fetches).
+ * - Medium quality: loads 1k (phones: 512) KTX2 PBR maps in a priority queue (max 2 concurrent fetches).
+ * - High quality: loads 2k KTX2 PBR maps in a priority queue (max 2 concurrent fetches).
  * - GPU uploads are staggered via tickUploads(renderer) at max 2 textures/frame (renderer.initTexture)
  *   to eliminate frame freezes on integrated laptop GPUs.
  * - Switching quality cleanly disposes previous external GPU textures and restores procedural
  *   fallbacks when downgrading to Low.
  */
 export class PbrTextureManager {
-  private loader = new THREE.TextureLoader();
   private quality: QualityPreset;
   private resolution: TextureResolution | null;
   private anisotropy: number;
@@ -193,7 +197,8 @@ export class PbrTextureManager {
     const rep = 1 / Math.max(0.1, tileMeters);
     tex.repeat.set(rep, rep);
     tex.anisotropy = this.anisotropy;
-    tex.generateMipmaps = true;
+    // The mip levels are inside the file.
+    tex.generateMipmaps = false;
     tex.minFilter = THREE.LinearMipmapLinearFilter;
     tex.magFilter = THREE.LinearFilter;
     tex.needsUpdate = true;
@@ -269,7 +274,8 @@ export class PbrTextureManager {
         gen,
         key: record.key,
         channel: ch,
-        url: `${base}/${ch}_${res}.webp`,
+        // Shading maps are blurry by nature: half the size of the colour map looks the same.
+        url: `${base}/${ch}_${ch === 'ao' || ch === 'roughness' ? SMALLER[res] : res}.ktx2`,
         isColor,
         tileMeters,
         priority: this.priorityOf(record.key, ch),
@@ -283,9 +289,10 @@ export class PbrTextureManager {
       const task = this.downloadQueue.shift()!;
       if (task.gen !== this.generation) continue;
       this.activeDownloads++;
-      this.loader.load(
+      // KTX2 stays compressed in video memory: a 1k map takes 1.3 MB there instead of 5.3.
+      getKtx2Loader().load(
         task.url,
-        (tex) => {
+        (tex: THREE.Texture) => {
           this.activeDownloads = Math.max(0, this.activeDownloads - 1);
           if (this.disposed || task.gen !== this.generation) {
             tex.dispose();
@@ -456,7 +463,7 @@ export class PbrTextureManager {
   }
 
   /**
-   * Switches between Low (0 external textures), Medium (1k WebP), and High (2k WebP),
+   * Switches between Low (0 external textures), Medium (1k), and High (2k),
    * cleanly disposing old GPU textures and restoring canvas fallbacks on Low.
    */
   public setQuality(quality: QualityPreset, anisotropy: number, isIndoors = this.isIndoors): void {

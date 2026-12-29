@@ -1,6 +1,4 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import {
   CAR_CATALOG,
   DEFAULT_CAR_CONFIG,
@@ -18,6 +16,8 @@ import {
   buildCarSpoilerGroup,
   overhaulCarMaterials,
 } from './carMaterials';
+import { loadCarTemplate } from './carLod';
+import { isTouchDevice } from '../engine/deviceTier';
 
 export interface ShowroomCarOption {
   id: CarModelId;
@@ -304,8 +304,7 @@ export function buildShowroomStage(): ShowroomHandle {
   turntable.position.y = 0.14;
   group.add(turntable);
 
-  const loader = new GLTFLoader();
-  loader.setMeshoptDecoder(MeshoptDecoder);
+  const queued = new Set<CarModelId>();
   const cache = new Map<CarModelId, CachedModel>();
   const loading = new Set<CarModelId>();
 
@@ -439,31 +438,12 @@ export function buildShowroomStage(): ShowroomHandle {
     loading.add(modelId);
     const spec = CAR_CATALOG[modelId];
 
-    loader.load(
-      spec.url,
-      (gltf) => {
+    loadCarTemplate(modelId, isTouchDevice() ? 'mid' : 'hi')
+      .then((t) => {
         loading.delete(modelId);
         if (disposed) return;
-        const base = gltf.scene;
-        base.updateMatrixWorld(true);
-        const box = new THREE.Box3().setFromObject(base);
-        const size = new THREE.Vector3();
-        const center = new THREE.Vector3();
-        box.getSize(size);
-        box.getCenter(center);
-
-        const longAxis = Math.max(size.x, size.z);
-        const scale = longAxis > 0.001 ? spec.defaultLength / longAxis : 1;
-
-        base.traverse((obj) => {
-          if (obj instanceof THREE.Mesh) {
-            if (obj.geometry) geos.push(obj.geometry);
-            const arr = Array.isArray(obj.material) ? obj.material : [obj.material];
-            for (const m of arr) {
-              if (m) mats.push(m);
-            }
-          }
-        });
+        const base = t.scene.clone(true);
+        const scale = spec.defaultLength / t.longAxis;
 
         const applied = overhaulCarMaterials(base, modelId, activeColorHex, {
           tintLevel: activeConfig.tintLevel,
@@ -476,7 +456,7 @@ export function buildShowroomStage(): ShowroomHandle {
         const container = new THREE.Group();
         const bodyWrapper = new THREE.Group();
         base.scale.setScalar(scale);
-        base.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
+        base.position.set(-t.center.x * scale, -t.minY * scale, -t.center.z * scale);
         bodyWrapper.rotation.y = spec.forwardZRotY;
         bodyWrapper.add(base);
         container.add(bodyWrapper);
@@ -499,13 +479,11 @@ export function buildShowroomStage(): ShowroomHandle {
         applyPaintTo(entry, activeColorHex);
         applyConfigTo(entry, modelId, activeConfig);
         onReady?.();
-      },
-      undefined,
-      () => {
+      })
+      .catch(() => {
         loading.delete(modelId);
         onReady?.();
-      },
-    );
+      });
   };
 
   const syncVisible = () => {
@@ -518,11 +496,19 @@ export function buildShowroomStage(): ShowroomHandle {
     });
   };
 
+  const preloadRest = () => {
+    const next = SHOWROOM_CARS.map((c) => c.id).find((id) => !queued.has(id));
+    if (disposed || !next) return;
+    queued.add(next);
+    loadModel(next, preloadRest);
+  };
+
   const setCar = (modelId: CarModelId, colorHex: number) => {
     activeModelId = modelId;
     activeColorHex = colorHex;
     syncVisible();
-    loadModel(modelId);
+    // Nothing is downloaded until the garage is opened; then the other cars follow one by one for instant switching.
+    loadModel(modelId, preloadRest);
   };
 
   const setPaint = (colorHex: number) => {
@@ -660,17 +646,6 @@ export function buildShowroomStage(): ShowroomHandle {
   };
 
   applyEnvironmentNow();
-
-  // Load active car first, then silently preload the other 5 in sequence so switching is instant
-  loadModel(activeModelId, () => {
-    const rest = SHOWROOM_CARS.map((c) => c.id).filter((id) => id !== activeModelId);
-    let idx = 0;
-    const next = () => {
-      if (disposed || idx >= rest.length) return;
-      loadModel(rest[idx++], next);
-    };
-    next();
-  });
 
   return {
     group,

@@ -14,12 +14,17 @@ export interface TextureBundle {
   dispose: () => void;
 }
 
+/** 0.5 on phones: drawn at half size per side, so these maps take a quarter of the memory. */
+let canvasScale = 1;
+
+/** Drawing code keeps using the full w x h coordinates whatever the real size is. */
 function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
+  c.width = Math.max(1, Math.round(w * canvasScale));
+  c.height = Math.max(1, Math.round(h * canvasScale));
   const ctx = c.getContext('2d');
   if (!ctx) throw new Error('2D canvas context unavailable');
+  ctx.scale(c.width / w, c.height / h);
   return [c, ctx];
 }
 
@@ -118,7 +123,8 @@ function roughnessFromCanvas(
   return tex;
 }
 
-export function createTextureBundle(anisotropy: number): TextureBundle {
+export function createTextureBundle(anisotropy: number, scale = 1): TextureBundle {
+  canvasScale = scale;
   const rnd = createRng(20261115);
   const all: THREE.Texture[] = [];
   const sets: Record<string, PbrMapSet> = {};
