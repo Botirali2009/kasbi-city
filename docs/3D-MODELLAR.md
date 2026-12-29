@@ -1300,7 +1300,7 @@ Kuzov, salon va g'ildiraklarga tegilmaydi. Yangi mashina, jumladan yangi Damas h
 | `sedan_premier19.glb` | Malibu 2019 | Toshkent |
 
 - Nomlar kodda allaqachon o'zbekcha (`transportSystem.ts`, `showroomStage.ts`). Old va orqadagi Chevrolet belgilari ilgari olib tashlangan, o'rni bo'sh.
-- **Hali qolgan logotip:** `sedan_premier19.glb` teksturalarida Chevrolet belgisi va yozuvi, "MALIBU" yozuvi va "BOSE" yozuvi turibdi. Ularni kod tomonida bo'yab tozalayman, model shakli o'zgarmaydi.
+- **Logotiplar tozalandi (2026-12-29):** hamma mashinadagi Chevrolet, Cobalt, Onix, Malibu, Beat yozuvlari va belgilari (kuzov, panjara, rul, disk, ekran) `docs/tools/car-debadge.mjs` bilan olib tashlangan.
 - `CREDITS.md`dagi asl nomlar qoladi, chunki litsenziya muallif va manbani ko'rsatishni talab qiladi.
 - **Litsenziya:** `HANDOFF.md`da bitta muammoli model aytilgan, `CREDITS.md` bo'yicha esa uchta. Malibu 2019 tijoriy ishlatishga yopiq (CC-BY-NC-SA). Spark va Malibu 2013 esa Sketchfab Standard: ochiq saytda tarqatish uchun muallif Q.SARDOR ruxsati kerak. Modellar qolsa ham, shu ruxsatni so'rab olish kerak.
 
@@ -1334,7 +1334,7 @@ Technical rules, follow all of them:
 ## 8. Yasash shart emas
 
 - **Koridordagi sharpa va hovlidagi odam** (`figure`, `yardFigure`): hozir kapsula va shardan. Yangi model emas, mavjud Rocketbox avatarini qora siluet qilib ishlataman.
-- **202-xona partalari va stullari:** hozir qutilar, lekin ochiq saytdagi `classroomFurniture.ts`da yaxshi varianti bor, o'shani ulayman.
+- **202-xona partalari va stullari:** `classroomFurniture.ts`dagi sinf mebeli ulandi (2026-12-29).
 - **Kuler, radiator, o't o'chirgich, gul, deraza, zal jihozlari, kompyuterlar, hojatxona:** kodda yetarlicha batafsil.
 - **Musiqa qutichasi:** faqat ovozi eshitiladi, o'zi ko'rinmaydi.
 
