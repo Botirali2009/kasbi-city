@@ -3,6 +3,8 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { PostFx, DEFAULT_POSTFX_TUNING } from '../../engine/postFx';
 import { buildModule, CLUE_POS, createExteriorMaterials, createSharedMaterials, type ModuleHandle, type SharedMaterials } from './corridorModule';
 import { clueThumbs, makeClassPhoto } from './canvasArt';
+import type { StudentChairSpec, StudentDeskSpec } from '../../engine/geometryBuilder';
+import { buildClassroomFurniture } from '../../world/classroomFurniture';
 import { drawOn, loadProp } from './models';
 import { createPropMaterials } from './props';
 import { buildExterior, type ExteriorHandle } from './exterior';
@@ -1394,17 +1396,20 @@ export class NavbatchiGame {
     const deskM = new THREE.MeshStandardMaterial({ color: 0xc9a77a, roughness: 0.55 });
     const legM = new THREE.MeshStandardMaterial({ color: 0x3a3d42, roughness: 0.4, metalness: 0.6 });
     const deskAt: THREE.Vector3[] = [];
+    const desks: StudentDeskSpec[] = [];
+    const chairs: StudentChairSpec[] = [];
     for (let r = 0; r < 3; r++)
       for (let c = 0; c < 3; c++) {
         const dx = cx - 1.9 + c * 1.9;
         const dz = z0 + 1.6 + r * 1.45;
-        B(1.2, 0.04, 0.55, deskM, dx, 0.74, dz);
-        for (const lx of [-0.55, 0.55]) B(0.04, 0.72, 0.5, legM, dx + lx, 0.36, dz);
-        B(0.42, 0.04, 0.4, legM, dx - 0.28, 0.45, dz - 0.45);
-        B(0.42, 0.04, 0.4, legM, dx + 0.28, 0.45, dz - 0.45);
-        deskAt.push(new THREE.Vector3(dx, 0.76, dz));
+        const seat = (sx: number) => ({ x: dx + sx, y: 0, z: dz - 0.45, yaw: -Math.PI / 2, colorHex: 0x2f5d8a, scale: 1 });
+        desks.push({ x: dx, y: 0, z: dz, yaw: -Math.PI / 2, accentHex: 0xc9a77a, seed: r * 3 + c });
+        chairs.push(seat(-0.3), seat(0.3));
+        deskAt.push(new THREE.Vector3(dx, 0.746, dz));
         this.finalObstacles.push({ minX: dx - 0.62, maxX: dx + 0.62, minZ: dz - 0.68, maxZ: dz + 0.3 });
       }
+    // the same furniture as the school's own classrooms; 'low' leaves the desks clear of stationery
+    g.add(buildClassroomFurniture({ rooms: [], studentDesks: desks, studentChairs: chairs }, { desk: deskM }, 'low').group);
     // teacher's desk by the board with the class journal on it (chapter 2)
     {
       const tx = cx + 1.75, tz = z1 - 1.05;

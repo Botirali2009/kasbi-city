@@ -299,7 +299,7 @@ interface RoomBucketData {
  * - Distant rooms (> 12m) swap geometry to lightweight curved LOD variants (~340 tris/chair)
  */
 export function buildClassroomFurniture(
-  gb: GeometryBuilder,
+  gb: Pick<GeometryBuilder, 'rooms' | 'studentDesks' | 'studentChairs'>,
   mats: Record<string, THREE.Material>,
   initialQuality: QualityPreset,
 ): Stage2ModuleHandle {
