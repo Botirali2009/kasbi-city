@@ -5,6 +5,7 @@ import { buildModule, CLUE_POS, createExteriorMaterials, createSharedMaterials, 
 import { clueThumbs, makeClassPhoto } from './canvasArt';
 import type { StudentChairSpec, StudentDeskSpec } from '../../engine/geometryBuilder';
 import { buildClassroomFurniture } from '../../world/classroomFurniture';
+import { buildTeacherAndBoards } from '../../world/teacherAndBoards';
 import { drawOn, loadProp } from './models';
 import { createPropMaterials } from './props';
 import { buildExterior, type ExteriorHandle } from './exterior';
@@ -23,7 +24,7 @@ import {
 } from './anomalies';
 import { NavbatchiAudio } from './audio';
 import { isVoiced, voiceId } from './voice';
-import { createGuard, createPlayerBody, createWoman, makeHerPhone, type Person, type PlayerBody } from './people';
+import { createGuard, createPlayerBody, createShadowGirl, createWoman, makeHerPhone, type Person, type PlayerBody } from './people';
 import { buildGuardRoom, ROOM_ORIGIN, type GuardRoomHandle } from './guardRoom';
 import {
   H_BELL,
@@ -297,6 +298,7 @@ export class NavbatchiGame {
   private hFast = false;
   private hNotebook: string[] = [];
   private hJournalImg = '';
+  private shadowGirls: Person[] = [];
   private journalPos = new THREE.Vector3();
   private finalObstacles: Rect[] = [];
   private homeObstacles: Rect[] = [];
@@ -450,6 +452,14 @@ export class NavbatchiGame {
         this.cb.onHand?.();
       })
       .catch(() => undefined);
+    for (const dark of [true, false])
+      void createShadowGirl(dark)
+        .then((p) => {
+          if (this.disposed) return;
+          (dark ? this.m0.figure : this.exteriorH.figure).add(p.root);
+          this.shadowGirls.push(p);
+        })
+        .catch(() => undefined);
     void createWoman('teacher')
       .then((p) => {
         if (this.disposed) return;
@@ -1413,20 +1423,19 @@ export class NavbatchiGame {
     // teacher's desk by the board with the class journal on it (chapter 2)
     {
       const tx = cx + 1.75, tz = z1 - 1.05;
-      B(1.2, 0.05, 0.62, deskM, tx, 0.76, tz);
-      B(1.16, 0.6, 0.04, deskM, tx, 0.45, tz - 0.29);
-      for (const lx of [-0.56, 0.56]) B(0.04, 0.74, 0.58, legM, tx + lx, 0.37, tz);
-      this.finalObstacles.push({ minX: tx - 0.62, maxX: tx + 0.62, minZ: tz - 0.33, maxZ: tz + 0.33 });
+      const station = { x: tx, y: 0, z: tz, yaw: Math.PI / 2, seed: 2 };
+      g.add(buildTeacherAndBoards({ rooms: [], teacherStations: [station], smartBoards: [], liveClocks: [] }, { desk: deskM }, 'low').group);
+      this.finalObstacles.push({ minX: tx - 0.76, maxX: tx + 0.76, minZ: tz - 0.38, maxZ: z1 });
       const cover = makeJournalCover();
       const book = new THREE.Mesh(
         new THREE.BoxGeometry(0.26, 0.03, 0.34),
         [legM, legM, new THREE.MeshStandardMaterial({ map: cover, roughness: 0.7 }), legM, legM, legM],
       );
-      book.position.set(tx - 0.2, 0.8, tz - 0.02);
+      book.position.set(tx - 0.52, 0.773, tz - 0.02);
       book.rotation.y = Math.PI + 0.15;
       g.add(book);
       this.journalDesk = book;
-      this.journalPos.set(tx - 0.2, 0.8, tz - 0.02);
+      this.journalPos.set(tx - 0.52, 0.773, tz - 0.02);
     }
     // your backpack on the first desk by the door
     {
@@ -1623,7 +1632,7 @@ export class NavbatchiGame {
     B(0.42, 0.5, 0.04, frame, RW / 2 - 0.6, 0.72, RD / 2 - 1.15);
     const shirt = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.5, 0.04), new THREE.MeshStandardMaterial({ color: 0xfafaf6, roughness: 0.9 }));
     shirt.position.set(RW / 2 - 0.6, 0.78, RD / 2 - 1.18);
-    const sash = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.62, 0.045), new THREE.MeshStandardMaterial({ color: 0xc9a227, roughness: 0.5 }));
+    const sash = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.62, 0.045), new THREE.MeshStandardMaterial({ color: 0xb3141c, roughness: 0.45 }));
     sash.position.set(RW / 2 - 0.62, 0.78, RD / 2 - 1.19);
     sash.rotation.z = 0.6;
     g.add(shirt, sash);
@@ -3069,6 +3078,7 @@ export class NavbatchiGame {
       }
     }
 
+    for (const p of this.shadowGirls) if (p.root.parent?.visible) p.update(dt);
     if (st.figureVanish && this.m0.figure.visible) {
       const f = this.m0.figure;
       f.rotation.y = Math.atan2(this.px - f.position.x, this.pz - f.position.z);
