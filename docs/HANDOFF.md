@@ -1,0 +1,63 @@
+# kasbi-city — ish topshirish hujjati (Claude Duet → Claude Code)
+
+Yangilangan: 2026-12-29. Bu hujjat Claude Duet'dagi "gta-in-uzbekistan" kanalida qilingan hamma ishni jamlaydi, Claude Code shu yerdan davom ettiradi.
+
+## 1. Loyiha nima
+
+- Kasbi tumani ixtisoslashtirilgan maktabi (Oqqamish MFY) va keyin butun tuman — brauzerda ishlaydigan, GTA 4 uslubidagi 3D o'yin.
+- Sifat chegarasi: korzinka.visage.my darajasi — **eng past** chegara. Detallar muhim.
+- Ikki qism:
+  1. **Ochiq sayt** — oddiy hayot simulyatori (Sims + GTA), qat'iy syujet yo'q. 1 o'yin kuni = 20–30 real daqiqa. Pul → velosiped → mashina. Har bir buyum ishlatiladigan (ikonka + E, vaqt va ehtiyojlar, hojatxona fade, public-domain kitobli kutubxona, KasbiOS kompyuter). Mashina o'g'irlash qoladi (oqibatlari bilan).
+  2. **Yashirin hikoya o'yini "Oxirgi qo'ng'iroq"** — vaqt halqasi. Ochiq saytda ko'rinmaydi.
+
+## 2. Texnik holat
+
+- Repo: `Botirali2009/kasbi-city` (yopiq). React 19 + TypeScript + Vite 8, Three.js 0.187, cannon-es.
+- Jonli: https://kasbi-city.duckdns.org — Contabo VPS, `/opt/kasbi-city`, `pm2 serve` 8080 port, SIELTA nginx orqasida (nginx bloki SIELTA repo `deploy/nginx.conf`da), 8080 ufw bilan yopiq. Server GitHub `main`ni **har 2 daqiqada o'zi tortadi**, log: `/var/log/kasbi-city-update.log`.
+- Muhim papkalar:
+  - `src/engine/` — maktab dvigateli (`schoolEngine.ts`, `postFx.ts`, `optimizer.ts`, `npcSystem.ts`, `npcAvatars.ts`, `interactables.ts`, ...).
+  - `src/story/` — hikoya rejimi (`StoryMode.tsx`, `PhoneOverlay.tsx`, `Subtitle.tsx`), `src/story/navbatchi/` — 1–2-bob (`NavbatchiGame.ts`, `anomalies.ts`, `halqaStory.ts`, `people.ts`, `voice.ts`, ...).
+  - `public/models/` — mashinalar (~26 MB) va `npc/`, `story/` avatarlar.
+  - `scripts/voice-lines.mjs` — ovoz qatorlari ro'yxati, `.github/workflows/voices.yml` — yozuvlarni yuklab oluvchi Action.
+- Ochiq sayt bosh sahifada maktab bilan ochiladi, 16 ta maktab NPC'si real 3D.
+
+## 3. Hikoya: "Oxirgi qo'ng'iroq"
+
+- 25-may qayta-qayta takrorlanadi, faqat o'yinchi eslab qoladi. Maqsad — 26-mayga yetish.
+- Sabab: **"Dilnozaning tilagi"** — oilasi ko'chib ketyapti, arxivdagi eski qo'l qo'ng'irog'iga tilak qilgan. Final — qo'ng'iroqni chalish.
+- Tuzilish: 1-bob "Kechki navbatchi" → halqani tergov qilish → har yo'qolgan sinfdoshning hikoyasi boshqa janrda → "Katta reja" heist finali → tarmoqlanuvchi yakun. Kulgili lahzalar ham kerak.
+- Yashirin yo'llar: `/#/ichki`, test: `/#/ichki-yakun`, `/#/ichki-yakun-toliq`.
+- Tayyor:
+  - 1-bob: qorovulxona, tungi koridor, 8 ta to'g'ri halqa ("raqam sakkizga yetsa" — Ergash aka ovozida, shuning uchun 8 o'zgarmaydi; ko'proq halqa uchun shu gapni qayta yozdirish kerak). 24+ tasodifiy mayda anomaliya (kamera burilishi, o't o'chirgich rangi, shkaf tepasidagi quti, klyuchatel, soat, hovlidagi odam...). Uch halqadan ikkitasida o'zgarish, 3-halqadan keyin maydalashadi, 6-dan keyin faqat mayda. Dilnozaning izlari tasodifiy halqa/joyda, kichik; 5 ta iz topilsa 202-xonada daftar yakuni.
+  - Sumka sababi: qizil "Bitiruvchi" lentasi, o'qituvchi yozuvi "Ertaga oxirgi qo'ng'iroqni sen chalasan", Dilnozaning yozuvi "Iltimos, chalma".
+  - 2-bob "Halqa": 3 yo'l (Dilnozaning telefoni, 110-muzey Tursunoy opa bilan, noma'lum raqamdan SMS). Kunduzgi ko'cha.
+  - **Hali yo'q:** marosim va 2-bob oxiri.
+- Personajlar — hammasi Microsoft Rocketbox avatarlari (MIT): Ergash aka (qorovul), Sardor, Gulnora opa (11-B sinf rahbari, Business_Female_03), oyi, o'yinchi tanasi/qo'li smartfon bilan.
+- Ssenariy hujjatlari (Claude artifact): 1-bob https://claude.ai/artifact/NwWAPYpfKg2zaNDxxjnkuL, 2-bob https://claude.ai/artifact/KMLz59de3vg2PpFz1JtbZd, chuqur tahlil va ish tartibi https://claude.ai/artifact/P7s6QBJvv62KZ88HjP499M.
+
+## 4. Ovozlar (VoiceLab)
+
+- Tanlangan ovozlar: Ergash aka + interkom — Xurshid (yoshroq tuyuladi, lekin qolsin), Sardor — Abdulhay Otaxo'jayev, Gulnora opa — Safiya, oyi — Gulbahor, Dilnoza — Nozima. Sirli ovoz uchun Kamola Silk yoqqan.
+- 37 tadan 34 qator tayyor va merge qilingan. Kutmoqda (VoiceLab krediti tugagan): `25cd77f4`, `7a6d0d4e`, `2fac3506`, Tursunoy opaning 8 ta gapi (ovoz tanlanmagan), **qahramonning 37 ta gapi** (ovoz tanlanmagan).
+- VoiceLab'da yillik tarifga 50% chegirma 31-dekabr 23:59 gacha.
+- Ovoz yo'li: signed URL (10 daqiqa) → `voices` branchiga `incoming.json` → GitHub Actions mp3 qiladi.
+
+## 5. Ma'lum muammolar / qarorlar
+
+- **Mashinalar:** modellar qoladi, faqat nomi va logotipi o'zbekcha o'ylab topilgan nomga o'zgaradi (Spark/Nexia/Cobalt/Onix/Malibu o'xshashlari). Diqqat: bitta model CC-BY-NC-SA (tijoriy foydalanish mumkin emas) — reklama qo'shilsa shu bitta almashtiriladi.
+- 1-bob 15 daqiqada tugagan edi; 26-dekabrda uzaytirildi va qiyinlashtirildi (commit 375b893). Yana uzaytirish mumkin (Steam 2 soat refund qoidasi).
+- Tashkent Drive (tashkentdrive.com) tahlilidan olinadigan g'oyalar: grafikani avtomatik tanlash (past/oddiy/ultra, qulasa bir daraja pastga), har modelning 3 xil LOD nusxasi, Telegram Mini App, haqiqiy ob-havo (Open-Meteo), maktab eshigidan boshlanadigan havola, Telegram ichida "Chrome'da oching" ogohlantirishi. Bloom/ekran effektlari va interyerda kasbi-city oldinda.
+
+## 6. Keyingi ishlar (tartib bilan)
+
+1. Mashinalar nomi va logotipini o'zgartirish.
+2. 1-bobni yana uzunroq qilish (ovozga bog'liq bo'lmagan qismlari; birinchi bosqich 375b893 da qilingan).
+3. 2-bob: marosim va bob oxiri.
+4. Yengillashtirish: GLB'larni Draco/Meshopt, teksturalarni KTX2 bilan siqish; LOD nusxalar; grafika darajasini avtomatik tanlash.
+5. Foydalanuvchi o'zi yasaydigan 3D modellarni qo'shish (GPT-6.3 Astra + Blender bilan yasayapti). Ustuvor: eski qo'l qo'ng'irog'i, Dilnozaning buyumlari (daftar, qizil lenta, sumka, telefon), 110-muzey vitrinalari, Rocketbox odamlari uchun o'zbekcha kiyim (forma, do'ppi, qorovul formasi, ro'mol), Damas, velosiped, mahalla uylari, do'kon/bekat/choyxona.
+   - Byudjet: mashina 15–25k uchburchak + 2–3k LOD, 2048 tekstura; buyum 0.5–3k uchburchak, 512–1024 tekstura; GLB, metr, markaz pastda, Y yuqoriga, g'ildiraklar alohida.
+6. VoiceLab krediti bo'lganda: qolgan ovozlar va qahramon ovozi.
+
+## 7. Bulutda Blender
+
+Claude Code bulut sessiyasi Linux konteynerda ishlaydi: Blender'ni ekransiz (`blender -b --python script.py`) o'rnatib ishlatsa bo'ladi — model yasash, GLB eksport, siqish, LOD. GPU yo'q, render faqat CPU (Cycles). Buning uchun sessiyaning tarmoq ro'yxatida `download.blender.org` (yoki `mirror.clarkson.edu`) ochiq bo'lishi kerak.
