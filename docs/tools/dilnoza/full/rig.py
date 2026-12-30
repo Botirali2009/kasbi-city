@@ -7,7 +7,7 @@ J={'Pelvis':(0,.870,.010),'Spine':(0,.985,.008),'Spine1':(0,1.097,.008),'Spine2'
 e=P['eyes']
 for s,q in(('L',e[:,0]>0),('R',e[:,0]<0)):J[s+'Eye']=tuple((e[q].min(0)+e[q].max(0))/2)
 for s,k in(('L',1),('R',-1)):
-    J.update({f'{s}_Clavicle':(.058*k,1.318,.004),f'{s}_UpperArm':(.140*k,1.284,.004),f'{s}_Forearm':(.316*k,1.125,.020),f'{s}_Hand':(.506*k,.951,.051),f'{s}_Thigh':(.082*k,.870,.010),f'{s}_Calf':(.088*k,.462,.024),f'{s}_Foot':(.105*k,.078,.006),f'{s}_Toe0':(.108*k,.014,.108)})
+    J.update({f'{s}_Clavicle':(.0626*k,1.318,.004),f'{s}_UpperArm':(.151*k,1.284,.004),f'{s}_Forearm':(.328*k,1.125,.020),f'{s}_Hand':(.518*k,.951,.051),f'{s}_Thigh':(.0886*k,.870,.010),f'{s}_Calf':(.095*k,.462,.024),f'{s}_Foot':(.1134*k,.078,.006),f'{s}_Toe0':(.1166*k,.014,.108)})
 J={B+k:np.array(v,float) for k,v in J.items()}
 ref={n:W[n][:3,3] for n in N}
 def turn(a,b):
@@ -15,7 +15,7 @@ def turn(a,b):
 Q={}
 for s in'LR':
     for a,b in(('UpperArm','Forearm'),('Forearm','Hand'),('Thigh','Calf'),('Calf','Foot')):Q[f'{B}{s}_{a}']=turn(ref[f'{B}{s}_{b}']-ref[f'{B}{s}_{a}'],J[f'{B}{s}_{b}']-J[f'{B}{s}_{a}'])
-    h=f'{B}{s}_Hand';kn=np.mean([ref[f'{B}{s}_Finger{i}'] for i in(1,2,3,4)],0)-ref[h];hv=P['hands'][(P['hands'][:,0]>0)==(s=='L')];far=hv[np.argsort(np.abs(np.abs(hv[:,0])-.548))[:120]].mean(0)-J[h]
+    h=f'{B}{s}_Hand';kn=np.mean([ref[f'{B}{s}_Finger{i}'] for i in(1,2,3,4)],0)-ref[h];hv=P['hands'][(P['hands'][:,0]>0)==(s=='L')];far=hv[np.argsort(np.abs(np.abs(hv[:,0])-.560))[:120]].mean(0)-J[h]
     print(s,'hand dir ref',kn/np.linalg.norm(kn),'new',far/np.linalg.norm(far));Q[h]=turn(kn,far)
     f=ref[f'{B}{s}_Toe0']-ref[f'{B}{s}_Foot'];t=J[f'{B}{s}_Toe0']-J[f'{B}{s}_Foot'];f[1]=t[1]=0;Q[f'{B}{s}_Foot']=Q[f'{B}{s}_Toe0']=turn(f,t)
 # new bind matrices; bones without a landmark keep their offset from the parent

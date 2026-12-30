@@ -366,6 +366,12 @@ export async function createDilnoza(tint?: (m: THREE.MeshStandardMaterial) => vo
     m.material = mat;
     if (mat.name === 'hair') {
       mat.alphaTest = 0.6;
+      // an even soft sheen: the glossy texture sparkled white between the locks from a few metres away
+      mat.roughnessMap = null;
+      mat.metalnessMap = null;
+      mat.metalness = 0;
+      mat.roughness = 0.72;
+      mat.normalScale.setScalar(0.5);
       hair.push(m);
     }
   });
