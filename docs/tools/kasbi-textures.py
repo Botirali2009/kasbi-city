@@ -1,6 +1,6 @@
 """The one texture set of the Kasbi town map: tileable surfaces plus drawn windows, gates, shop fronts and signs.
 
-  python3 kasbi-textures.py <folder with Poly Haven *_diff 1k jpg files> <out folder>
+  python3 kasbi-textures.py <folder with Poly Haven *_diff 1k jpg files> <out folder> <folder of market-pictures.mjs>
 Writes 00.png .. NN.png (512 px, RGBA; alpha is what shines at night). kasbi-textures.mjs packs them into one KTX2 array.
 Surfaces: polyhaven.com, CC0 (plastered_wall, red_brick, clay_block_wall, corrugated_iron_02, clean_asphalt, dirt,
 brown_mud_dry, grass_path_2, farm_soil, sparse_grass, concrete_pavement). Everything else is drawn here.
@@ -9,7 +9,7 @@ import math, os, sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-SRC, OUT = sys.argv[1:3]
+SRC, OUT, SHOPS = sys.argv[1:4]
 N, S = 512, 2  # drawn pieces are made twice as large and scaled down
 rng = np.random.default_rng(5)
 os.makedirs(OUT, exist_ok=True)
@@ -314,7 +314,43 @@ add(girih())  # 21
 add(*boards([('MARKAZIY SHIFOXONA', (246, 250, 248), (176, 30, 36)), ('STADION', (24, 84, 150), WHITE), ("ISTIROHAT BOG'I", (26, 110, 62), WHITE), ('POLIKLINIKA', (246, 250, 248), (176, 30, 36)),
              ('TEZ TIBBIY YORDAM', (190, 34, 38), WHITE), ('SUPERMARKET', (222, 120, 22), WHITE), ('KIYIMLAR', (90, 44, 110), WHITE), ('MEBEL', (92, 58, 36), WHITE)]))  # 22
 add(*front())  # 23
+add(Image.open(f'{SHOPS}/goods.png'))  # 24 tops of the crates, 4 x 4
+for k in range(3): add(Image.open(f'{SHOPS}/shop{k}.png'), Image.open(f'{SHOPS}/shop{k}g.png'))  # 25 groceries, 26 clothes, 27 household
+
+
+def cloth():
+    """4 x 4 pieces: carpets, striped awnings, silk with cloudy ikat stripes, building stuff."""
+    im, d = canvas((120, 110, 100)); C = 256
+    pal = [((132, 24, 32), (26, 34, 70), (226, 196, 140)), ((28, 52, 98), (150, 34, 36), (232, 214, 170)), ((104, 30, 44), (34, 78, 62), (236, 206, 150)), ((60, 34, 28), (176, 60, 34), (236, 212, 164))]
+    for k, (a, b, c) in enumerate(pal):
+        x = k * C; d.rectangle((x, 0, x + 255, 255), fill=c)
+        for i, col in ((4, b), (12, c), (16, a), (40, c), (44, b)): d.rectangle((x + i, i, x + 255 - i, 255 - i), fill=col)
+        for i in range(12):
+            t = 22 + i * 19
+            for px, py in ((t, 22), (t, 222), (22, t), (222, t)): d.polygon([(x + px, py - 1), (x + px + 6, py + 5), (x + px, py + 12), (x + px - 6, py + 5)], fill=c)
+        for r, col in ((80, c), (74, a), (52, c), (46, b), (24, c), (18, a)): d.regular_polygon((x + 128, 128, r), 8 if k % 2 else 4, fill=col)
+        for px in (68, 188):
+            for py in (68, 188): d.regular_polygon((x + px, py, 18), 4, fill=c); d.regular_polygon((x + px, py, 12), 4, fill=a)
+    for k, col in enumerate(((186, 40, 38), (32, 84, 160), (30, 120, 72), (226, 148, 30))):
+        for i in range(8): d.rectangle((k * C + i * 32, C, k * C + i * 32 + 31, 2 * C - 1), fill=col if i % 2 else (240, 236, 226))
+    a = np.asarray(im).astype(np.float32).copy(); y, x = np.mgrid[0:C, 0:C] / C
+    ik = [((214, 40, 60), (246, 206, 60), (30, 110, 80), (248, 244, 232)), ((36, 70, 160), (240, 120, 40), (248, 240, 220), (150, 30, 90)), ((130, 30, 130), (250, 190, 70), (20, 140, 150), (250, 240, 230)), ((200, 60, 30), (30, 60, 110), (246, 226, 170), (40, 130, 90))]
+    for k, cs in enumerate(ik):
+        v = (x * 2 + .10 * np.abs(((y * 3 + k * .2) % 1) * 2 - 1) * np.sign(np.sin(x * 4 * math.pi)) + rng.normal(0, .012, (C, 1))) % 1
+        a[2 * C:3 * C, k * C:(k + 1) * C] = np.array(cs, np.float32)[(v * 4).astype(int) % 4]
+    gr = lum(photo('plastered_wall'))[:C, :C]; gr = (gr / gr.mean())[..., None]
+    a[3 * C:, 0:C] = np.array([150, 108, 68]) * (.86 + .1 * np.sin(y * 40 + 2 * np.sin(x * 9)) + .05 * np.sin(y * 170))[..., None] * np.where((y * 4) % 1 < .04, .5, 1)[..., None]  # planks
+    st = np.asarray(Image.open(f'{SRC}/concrete_block_wall.jpg').convert('RGB').resize((C, C))).astype(np.float32); a[3 * C:, C:2 * C] = st * .8  # blocks
+    rel = np.maximum(np.abs(x - .5), np.abs(y - .5)); p = 1 + .16 * np.exp(-((rel - .40) / .015) ** 2) - .22 * np.exp(-((rel - .43) / .012) ** 2) - .12 * np.exp(-((np.abs(x - .5) + np.abs(y - .5) - .30) / .015) ** 2)
+    a[3 * C:, 2 * C:3 * C] = np.array([206, 202, 194]) * p[..., None] * gr  # pressed plaster panel
+    lat = ((np.abs(((x + y) * 5) % 1 - .5) < .18) | (np.abs(((x - y) * 5) % 1 - .5) < .18))[..., None]; a[3 * C:, 3 * C:] = np.where(lat, np.array([196, 188, 172]), np.array([34, 30, 28]))  # lattice
+    return grain(Image.fromarray(np.clip(a, 0, 255).astype(np.uint8)), 4)
+
+
+add(cloth())  # 28
+add(*boards([('MEVA-SABZAVOT', (34, 120, 52), WHITE), ("XO'JALIK MOLLARI", (30, 78, 140), WHITE), ("GO'SHT", (168, 28, 34), WHITE), ('QANDOLAT', (196, 74, 120), WHITE),
+             ('GAZLAMALAR', (92, 40, 104), (250, 220, 150)), ('OSHXONA', (206, 110, 26), WHITE), ('AVTO EHTIYOT QISMLAR', (32, 34, 40), (250, 200, 40)), ('GILAMLAR', (120, 26, 36), (246, 220, 160))]))  # 29
 print(len(layers), 'layers')
-s = Image.new('RGB', (6 * 256, 4 * 256))
+s = Image.new('RGB', (6 * 256, 5 * 256))
 for i, l in enumerate(layers): s.paste(l.convert('RGB').resize((256, 256)), (i % 6 * 256, i // 6 * 256))
 s.save(f'{OUT}/sheet.jpg')

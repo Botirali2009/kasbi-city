@@ -6,9 +6,11 @@ import { BUILDING, TILE, WALL, loadTown, type TownData, type TownTile } from './
 import { asset } from './kasbiFiles';
 import { TURN, toGame, toMap } from './place';
 import { busStop, landmarks } from './landmarks';
-import { TEX, WHITE, townMaterial, type MeshBuffer } from './meshBuffer';
+import { TEX, WHITE, townMaterial, type MeshBuffer, type Prop } from './meshBuffer';
 import { RoadNet, type LanePoint } from './roads';
-import { GROUND_Y, buildTile } from './tileBuilder';
+import { createGoods } from './goods';
+import { createNightLight, lampLit } from './nightLight';
+import { GROUND_Y, buildTile, lampsOf, type PoleLamp } from './tileBuilder';
 
 export interface KasbiTown {
   group: THREE.Group;
@@ -36,6 +38,7 @@ export interface KasbiTown {
 interface LiveTile {
   group: THREE.Group;
   detail: THREE.Object3D[];
+  props: Prop[];
   trees: THREE.InstancedMesh | null;
   x: number;
   z: number;
@@ -46,26 +49,43 @@ const FAR_FRAME = [
   [5, 13.4],
   [7, 5.4],
 ];
-/** Just above the pavements. */
-const WALK_TOP = 0.165;
 const RANGE: Record<QualityPreset, { far: number; detail: number; trees: number; treeCap: number }> = {
-  low: { far: 330, detail: 130, trees: 36, treeCap: 36 },
-  medium: { far: 450, detail: 200, trees: 60, treeCap: 90 },
-  high: { far: 570, detail: 280, trees: 95, treeCap: 190 },
+  low: { far: 330, detail: 95, trees: 36, treeCap: 36 },
+  medium: { far: 450, detail: 140, trees: 60, treeCap: 90 },
+  high: { far: 570, detail: 240, trees: 95, treeCap: 190 },
 };
 
 /** Loads the map files and prepares the town. Called on the first visit only. */
 export async function createKasbiTown(initial: QualityPreset): Promise<KasbiTown> {
-  const [data, picture, farTrees, treeFile] = await Promise.all([
+  const [data, picture, farTrees, treeFile, goodsFile] = await Promise.all([
     loadTown(),
     getKtx2Loader().loadAsync(asset('kasbi.ktx2')),
     getKtx2Loader().loadAsync(asset('trees-far.ktx2')),
     getGltfLoader().loadAsync(asset('trees.glb')),
+    getGltfLoader().loadAsync(asset('market.glb')),
   ]);
   const group = new THREE.Group();
   group.name = 'kasbi_town';
   let quality = initial;
-  const uniforms = { uTown: { value: picture as THREE.Texture | null }, uNight: { value: 0 }, uGrass: { value: new THREE.Vector3(0.49, 0.6, 0.075) } };
+  const roads = new RoadNet(data);
+  const special = landmarks(data);
+
+  // ---- lamps: on the main streets, on the power poles of the lanes, over gates, in shops and in the bazaar
+  const poleLamps = new Map<string, PoleLamp[]>();
+  for (const [key, t] of data.tiles) {
+    const list: PoleLamp[] = [];
+    t.poles.forEach((span) => {
+      const [x, z] = span[0];
+      if (t.lamps.some((l) => Math.hypot(l.x - x, l.z - z) < 24)) return;
+      const p = roads.point(roads.nearest(x, z), 0, null);
+      if (Math.hypot(p.x - x, p.z - z) < 9) list.push({ x, z, yaw: Math.atan2(p.x - x, p.z - z) });
+    });
+    poleLamps.set(key, list);
+  }
+  const uNight = { value: 0 };
+  const night = createNightLight([...[...data.tiles].flatMap(([k, t]) => lampsOf(t, poleLamps.get(k) ?? [])), ...special.lamps], uNight);
+  group.add(night.halos);
+  const uniforms = { ...night.uniforms, uTown: { value: picture as THREE.Texture | null }, uGrass: { value: new THREE.Vector3(0.49, 0.6, 0.075) } };
   picture.wrapS = picture.wrapT = THREE.RepeatWrapping;
   picture.anisotropy = 8;
   const mainMat = townMaterial(uniforms);
@@ -109,9 +129,6 @@ export async function createKasbiTown(initial: QualityPreset): Promise<KasbiTown
   };
   group.add(haze);
   owned.push(hazeGeo, hazeMat);
-
-  const roads = new RoadNet(data);
-  const special = landmarks(data);
 
   // Boards on the public buildings.
   const board = (mapX: number, mapZ: number, row: number, layer: number = TEX.boards) => {
@@ -239,6 +256,7 @@ export async function createKasbiTown(initial: QualityPreset): Promise<KasbiTown
       .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = normal;');
     s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;');
   };
+  lampLit(cardMat, night.uniforms, 'kasbi-tree-cards');
   owned.push(card, cardMat);
 
   const allTrees = [...data.tiles.values()].flatMap((t) => t.trees);
@@ -265,6 +283,7 @@ export async function createKasbiTown(initial: QualityPreset): Promise<KasbiTown
           s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;');
         };
       }
+      lampLit(mat, night.uniforms, leaf ? 'kasbi-leaf' : 'kasbi-trunk');
       const inst = new THREE.InstancedMesh(m.geometry, mat, RANGE.high.treeCap);
       // Compressed models keep their real size in the node.
       m.updateWorldMatrix(true, false);
@@ -364,34 +383,14 @@ export async function createKasbiTown(initial: QualityPreset): Promise<KasbiTown
     if (lamps.instanceColor) lamps.instanceColor.needsUpdate = true;
   };
 
-  // ---- pools of light under the street lamps at night
-  const allLamps = [...data.tiles.values()].flatMap((t) => t.lamps);
-  const poolGeo = new THREE.PlaneGeometry(21, 21).rotateX(-Math.PI / 2);
-  const poolMat = new THREE.ShaderMaterial({
-    uniforms: { uNight: uniforms.uNight },
-    vertexShader: 'varying vec2 vAt; varying float vFar; void main() { vAt = uv * 2.0 - 1.0; vec4 v = modelViewMatrix * instanceMatrix * vec4(position, 1.0); vFar = -v.z; gl_Position = projectionMatrix * v; }',
-    fragmentShader: 'uniform float uNight; varying vec2 vAt; varying float vFar; void main() { float r = 1.0 - min(1.0, length(vAt)); gl_FragColor = vec4(vec3(1.0, 0.74, 0.42) * r * r * 0.34 * uNight * smoothstep(300.0, 60.0, vFar), 1.0); }',
-    transparent: true,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    polygonOffset: true,
-    polygonOffsetFactor: -3,
-    polygonOffsetUnits: -12,
-  });
-  const pools = new THREE.InstancedMesh(poolGeo, poolMat, allLamps.length);
-  allLamps.forEach((l, i) => pools.setMatrixAt(i, M.makeTranslation(l.x + Math.sin(l.yaw) * 2.4, WALK_TOP, l.z + Math.cos(l.yaw) * 2.4)));
-  pools.frustumCulled = false;
-  pools.visible = false;
-  group.add(pools);
-  owned.push(poolGeo, poolMat, pools);
-
   // ---- tiles
   const live = new Map<string, LiveTile>();
+  let built = 0;
   const build = (key: string, t: TownTile) => {
     const [i, j] = key.split(',').map(Number);
     const g = new THREE.Group();
     const extra = special.draw.get(key);
-    const parts = buildTile(t, extra && ((b, d) => extra.forEach((f) => f(b, d))));
+    const parts = buildTile(t, poleLamps.get(key) ?? [], extra && ((b, d) => extra.forEach((f) => f(b, d))));
     const detail: THREE.Object3D[] = [];
     const put = (geo: THREE.BufferGeometry | null, mat: THREE.Material, cast: boolean, small: boolean) => {
       if (!geo) return;
@@ -429,7 +428,8 @@ export async function createKasbiTown(initial: QualityPreset): Promise<KasbiTown
       g.add(trees);
     }
     group.add(g);
-    live.set(key, { group: g, detail, trees, x: (i + 0.5) * TILE, z: (j + 0.5) * TILE });
+    built++;
+    live.set(key, { group: g, detail, props: parts.props, trees, x: (i + 0.5) * TILE, z: (j + 0.5) * TILE });
   };
   const drop = (key: string) => {
     const t = live.get(key);
@@ -447,6 +447,16 @@ export async function createKasbiTown(initial: QualityPreset): Promise<KasbiTown
     const [i, j] = k.split(',').map(Number);
     return { k, x: (i + 0.5) * TILE, z: (j + 0.5) * TILE };
   });
+  const goods = createGoods(goodsFile.scene, night.uniforms, function* () {
+    for (const t of live.values()) if (t.props.length) yield t.props;
+  });
+  group.add(goods.mesh);
+  let tilesSeen = 0;
+  const placeGoods = (x: number, z: number) => {
+    const n = built;
+    goods.update(x, z, quality, n !== tilesSeen);
+    tilesSeen = n;
+  };
   const stream = (x: number, z: number, budget: number, reach: number) => {
     const { far, detail } = RANGE[quality];
     const want = keys.map((t) => ({ ...t, d: gap(t.x, t.z, x, z) })).filter((t) => t.d < reach && !live.has(t.k));
@@ -510,12 +520,13 @@ export async function createKasbiTown(initial: QualityPreset): Promise<KasbiTown
     },
     setNightLevel: (level) => {
       uniforms.uNight.value = level;
-      pools.visible = level > 0.02;
+      night.halos.visible = level > 0.02;
     },
     setQuality: (q) => {
       if (q === quality) return;
       quality = q;
       treesAt.x = Infinity;
+      built++;
       group.traverse((o) => {
         if (o.userData.cast) o.castShadow = shadows();
       });
@@ -523,11 +534,15 @@ export async function createKasbiTown(initial: QualityPreset): Promise<KasbiTown
     fill: (x, z, reach) => {
       stream(x, z, 999, reach);
       placeTrees(x, z);
+      placeGoods(x, z);
+      night.update(x, z);
     },
     update: (dt, x, z) => {
       roads.tick(dt);
       showLights();
       placeTrees(x, z);
+      placeGoods(x, z);
+      night.update(x, z);
       if ((wait -= dt) <= 0) {
         wait = 0.12;
         stream(x, z, 1, RANGE[quality].far);
@@ -554,6 +569,8 @@ export async function createKasbiTown(initial: QualityPreset): Promise<KasbiTown
       [...live.keys()].forEach(drop);
       models.flat().forEach((m) => m.dispose());
       [lamps, posts, heads].forEach((m) => m.dispose());
+      goods.dispose();
+      night.dispose();
       owned.forEach((o) => o.dispose());
       group.removeFromParent();
     },

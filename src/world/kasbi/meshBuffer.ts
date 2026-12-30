@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { LAMP_GLSL, type Lamp, type LampUniforms } from './nightLight';
 import { toGame, turnDir } from './place';
 
 /** Layers of public/world/kasbi.ktx2, in the order docs/tools/kasbi-textures.py writes them. */
@@ -27,11 +28,32 @@ export const TEX = {
   girih: 21,
   boards2: 22,
   front: 23,
+  goods: 24,
+  shopFood: 25,
+  shopCloth: 26,
+  shopHouse: 27,
+  cloth: 28,
+  boards3: 29,
 } as const;
 
 export type RGB = readonly [number, number, number];
 type P3 = readonly [number, number, number];
 export const WHITE: RGB = [1, 1, 1];
+
+/** One of the 4 x 4 pieces of the goods and cloth layers, a little inside its edges. */
+export const piece = (column: number, row: number, wide = 1, high = 1): [number, number, number, number] => [(column + 0.03) / 4, (column + 0.03 + 0.94 * wide) / 4, 1 - (row + 0.03 + 0.94 * high) / 4, 1 - (row + 0.03) / 4];
+
+/** A thing from market.glb that stands in the town. */
+export interface Prop {
+  kind: string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+}
+
+/** Colour of a lit window: 0 warm bulb, 1 white or a television. A bulb itself shines whatever its picture is. */
+export const BULB = 255;
 
 /** Collects quads and triangles with one shared vertex layout; everything in it is drawn in a single call. */
 export class MeshBuffer {
@@ -39,6 +61,7 @@ export class MeshBuffer {
   private nor: number[] = [];
   private uv: number[] = [];
   private col: number[] = [];
+  /** Layer, glow, hue. */
   private lay: number[] = [];
   private idx: number[] = [];
 
@@ -48,6 +71,22 @@ export class MeshBuffer {
 
   /** Places drawn with the coordinates of the map are turned into the frame of the game on the way in. */
   onMap = false;
+  /** Colour of the light in what is drawn next, 0 to 250, or BULB. */
+  hue = 0;
+  readonly props: Prop[] = [];
+  readonly lamps: Lamp[] = [];
+
+  /** `out` is the way the thing faces. */
+  prop(kind: string, p: P3, out: readonly [number, number]): void {
+    const [x, z] = this.onMap ? toGame(p[0], p[2]) : [p[0], p[2]];
+    const [dx, dz] = this.onMap ? turnDir(out[0], out[1]) : out;
+    this.props.push({ kind, x, y: p[1], z, yaw: Math.atan2(dx, dz) });
+  }
+
+  lamp(p: P3, reach: number, color: Lamp['color'], halo = true): void {
+    const [x, z] = this.onMap ? toGame(p[0], p[2]) : [p[0], p[2]];
+    this.lamps.push({ x, z, reach, color, glass: halo ? p[1] : 0 });
+  }
 
   vertex(p: P3, n: P3, u: number, v: number, c: RGB, layer: number, glow = 0): number {
     const [x, z] = this.onMap ? toGame(p[0], p[2]) : [p[0], p[2]];
@@ -56,7 +95,7 @@ export class MeshBuffer {
     this.nor.push(nx * 127, n[1] * 127, nz * 127);
     this.uv.push(u, v);
     this.col.push(c[0] * 255, c[1] * 255, c[2] * 255);
-    this.lay.push(layer, glow * 255);
+    this.lay.push(layer, glow * 255, this.hue);
     return this.pos.length / 3 - 1;
   }
 
@@ -134,8 +173,7 @@ export class MeshBuffer {
         nor[i * 4 + k] = this.nor[i * 3 + k];
         col[i * 4 + k] = Math.min(255, Math.max(0, this.col[i * 3 + k]));
       }
-      lay[i * 4] = this.lay[i * 2];
-      lay[i * 4 + 1] = this.lay[i * 2 + 1];
+      for (let k = 0; k < 3; k++) lay[i * 4 + k] = this.lay[i * 3 + k];
     }
     g.setAttribute('normal', new THREE.BufferAttribute(nor, 4, true));
     g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(this.uv), 2));
@@ -147,9 +185,8 @@ export class MeshBuffer {
   }
 }
 
-export interface TownUniforms {
+export interface TownUniforms extends LampUniforms {
   uTown: { value: THREE.Texture | null };
-  uNight: { value: number };
   /** Where the green begins and ends on bare earth, and how much more of it gardens get. */
   uGrass: { value: THREE.Vector3 };
 }
@@ -160,12 +197,12 @@ export function townMaterial(uniforms: TownUniforms, params: THREE.MeshStandardM
   m.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 tint;\nattribute vec4 layer;\nvarying vec3 vTint;\nvarying vec2 vTownUv;\nvarying vec2 vLayer;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTint = tint.rgb; vTownUv = uv; vLayer = layer.xy;');
+      .replace('#include <common>', '#include <common>\nattribute vec4 tint;\nattribute vec4 layer;\nvarying vec3 vTint;\nvarying vec2 vTownUv;\nvarying vec3 vLayer;\nvarying vec3 vTownAt;\nvarying vec3 vLean;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTint = tint.rgb; vTownUv = uv; vLayer = layer.xyz; vTownAt = position; vLean = normal;');
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform mediump sampler2DArray uTown;\nuniform float uNight;\nuniform vec3 uGrass;\nvarying vec3 vTint;\nvarying vec2 vTownUv;\nvarying vec2 vLayer;\nfloat townGlow;',
+        '#include <common>\nuniform mediump sampler2DArray uTown;\nuniform float uNight;\nuniform vec3 uGrass;\nvarying vec3 vTint;\nvarying vec2 vTownUv;\nvarying vec3 vLayer;\nvarying vec3 vTownAt;\nvarying vec3 vLean;\nfloat townGlow;\n' + LAMP_GLSL,
       )
       .replace(
         '#include <map_fragment>',
@@ -186,8 +223,25 @@ export function townMaterial(uniforms: TownUniforms, params: THREE.MeshStandardM
         townGlow = townTexel.a;
         diffuseColor.rgb *= townTexel.rgb * vTint;`,
       )
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nif (townLayer > 10.5 && townLayer < 14.5 || townLayer == 19.0) roughnessFactor = mix(roughnessFactor, 0.16, townGlow);\nif (townLayer == 20.0) roughnessFactor = 0.12;')
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vec3(1.0, 0.72, 0.40) * (townLayer == 17.0 ? diffuseColor.rgb * 1.3 : vec3(0.85)) * townGlow * vLayer.y / 255.0 * uNight;');
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nif (townLayer > 10.5 && townLayer < 14.5 || townLayer == 19.0 || townLayer > 24.5 && townLayer < 27.5) roughnessFactor = mix(roughnessFactor, 0.16, townGlow);\nif (townLayer == 20.0) roughnessFactor = 0.12;')
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        // Daylight thrown back by the ground reaches the undersides of roofs and walls in the shade; shops keep their lamps on.
+        float shopPane = step(24.5, townLayer) * step(townLayer, 27.5) * townGlow;
+        totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.95, 0.86) * (0.3 * smoothstep(0.4, 0.9, -vLean.y) + 0.10 * (1.0 - abs(vLean.y)) + 0.4 * shopPane) * (1.0 - uNight);
+        if (uNight > 0.0) {
+          float hue = vLayer.z / 250.0;
+          vec3 bulb = mix(vec3(1.0, 0.70, 0.36), vec3(0.62, 0.80, 1.0), min(hue, 1.0));
+          vec3 shine;
+          if (hue > 1.01) { shine = vec3(1.9, 1.55, 1.05); townGlow = 1.0; }
+          else if (townLayer == 17.0 || townLayer == 22.0 || townLayer == 29.0) shine = diffuseColor.rgb * 1.5;
+          else if (townLayer > 24.5 && townLayer < 27.5) shine = townTexel.rgb * mix(vec3(1.1, 0.98, 0.80), vec3(0.95, 1.0, 1.08), hue);
+          else if (townLayer == 23.0) shine = bulb * 0.85;
+          else shine = bulb * (0.22 + 1.05 * dot(townTexel.rgb, vec3(0.34, 0.5, 0.16)));
+          totalEmissiveRadiance += (shine * townGlow * vLayer.y / 255.0 + (diffuseColor.rgb + (townLayer == 6.0 ? 0.07 : 0.0)) * lampLight(vTownAt, vLean.xz * 0.9)) * uNight;
+        }`,
+      );
   };
   m.customProgramCacheKey = () => 'kasbi-town';
   return m;

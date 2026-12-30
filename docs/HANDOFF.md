@@ -67,3 +67,11 @@ Claude Code bulut sessiyasi Linux konteynerda ishlaydi: Blender'ni ekransiz (`bl
 - Hovli shakli ikki joyda bir xil bo'lishi shart: `src/world/schoolYard.ts` (YARD) va `docs/tools/kasbi-hand.py` (YARD).
 - Orqa hojatxona va ikkita maydon joyi: `src/engine/constants.ts` (REAR_WC, SMALL_PITCH, BIG_PITCH).
 - Xarita o'zgarsa: `kasbi-map.py`ni qayta ishlatib, `kasbiFiles.ts`dagi VERSION oshiriladi.
+
+## Kecha, uylar, bozor va do'konlar
+
+- Tungi chiroq: `src/world/kasbi/nightLight.ts` - barcha lampalar (ko'cha, mahalla simyog'ochlari, darvoza, do'kon, bozor) 512x512 m bitta rasmga chiziladi, shader undan bir marta o'qiydi. Yangi lampa: `MeshBuffer.lamp()` yoki `lampsOf`. Lampa soni tezlikka deyarli ta'sir qilmaydi.
+- Porlash turi vertexdagi `hue` bilan: 0 iliq, 250 oq/televizor, `BULB` lampaning o'zi.
+- Bozor mollari: `goods.ts` (BatchedMesh, `public/world/market.glb`, faqat yaqindagilar, sifatga qarab uchburchak chegarasi). Uzoqda yashiklar bo'yalgan ko'rinishda (`TEX.goods`). Rasta, soyabon, do'kon old qismi: `stalls.ts`; do'kon turlari `TRADES`.
+- Modellarni qayta yig'ish: `docs/tools/market-atlas.py` -> `market-build.mjs` -> `market-pictures.mjs` -> `kasbi-textures.py` -> `kasbi-textures.mjs`, keyin `kasbiFiles.ts` VERSION oshiriladi. Meva, yashik, stul, quti, qozon: polyhaven.com, CC0.
+- Foydalanuvchi qarori: ko'chalarda odam kerak emas.
