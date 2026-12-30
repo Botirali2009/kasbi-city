@@ -3,7 +3,7 @@ g=json.load(open('fullgeo.json'));P={k:np.array(x['v']).reshape(-1,3) for k,x in
 R=json.load(open('refrig.json'));N=[b['n'] for b in R];I={n:i for i,n in enumerate(N)};W={b['n']:np.array(b['w']).reshape(4,4).T for b in R};PA={b['n']:b['p'] for b in R}
 B='Bip01_'
 sm=lambda x,a,b:(lambda t:t*t*(3-2*t))(np.clip((x-a)/(b-a),0,1))
-J={'Pelvis':(0,.870,.010),'Spine':(0,.985,.008),'Spine1':(0,1.097,.008),'Spine2':(0,1.208,.004),'Neck':(0,1.358,.000),'Head':(0,1.440,.014),'LEye':(.031,1.528,.1005),'REye':(-.031,1.528,.1005),'MJaw':(0,1.478,.040)}
+J={'Pelvis':(0,.870,.010),'Spine':(0,.985,.008),'Spine1':(0,1.097,.008),'Spine2':(0,1.208,.004),'Neck':(0,1.358,.000),'Head':(0,1.440,.014),'LEye':(.031,1.528,.1005),'REye':(-.031,1.528,.1005),'MJaw':(0,1.481,.041)}
 e=P['eyes']
 for s,q in(('L',e[:,0]>0),('R',e[:,0]<0)):J[s+'Eye']=tuple((e[q].min(0)+e[q].max(0))/2)
 for s,k in(('L',1),('R',-1)):
@@ -55,6 +55,7 @@ def comps(n):
     from scipy.sparse import coo_matrix;from scipy.sparse.csgraph import connected_components
     r=np.r_[fk[:,0],fk[:,1]];c=np.r_[fk[:,1],fk[:,2]];k=key.max()+1;return connected_components(coo_matrix((np.ones(len(r)),(r,c)),shape=(k,k)),directed=False)[1][key]
 O={}
+LIP0=1.4632;UH=lambda y:np.where(y>1.4577,1.41+(y-1.41)/1.05,y)
 v=P['sweater'];c=comps('sweater');w=torso(v)
 for k in set(c):
     q=c==k;x=v[q][:,0]
@@ -64,7 +65,7 @@ v=P['hands'];w=Wt(len(v))
 for s,k in(('L',1),('R',-1)):
     q=v[:,0]*k>0;H=J[f'{B}{s}_Hand'];b=(H-J[f'{B}{s}_Forearm']);b/=np.linalg.norm(b);z=sm((v[q]-H)@b,-.018,.018);a=Wt(q.sum());a[:,I[f'{B}{s}_Forearm']]=1-z;a[:,I[f'{B}{s}_Hand']]=z;w[q]=a
 O['hands']=w
-v=P['face'];y=v[:,1]+.95*np.maximum(0,v[:,2]-.045);w=knots(y,SP);O['face']=w
+v=P['face'].copy();v[:,1]=UH(v[:,1]);v[:,2]=.02+(v[:,2]-.02)/1.05;v[:,0]/=1.05;y=v[:,1]+.95*np.maximum(0,v[:,2]-.045);w=knots(y,SP);O['face']=w
 # jaw: everything below the lip line at the front, fading towards the ears and under the chin
 lip=1.4632;front=sm(v[:,2],.030,.085);below=np.where((np.abs(v[:,0])<.024)&(v[:,2]>.085),sm(-v[:,1],-lip-.0006,-lip+.0006),sm(-v[:,1],-lip-.012,-lip+.012))
 O['jawtest']=front*below*sm(v[:,1],1.385,1.425);tap=1-sm(np.abs(v[:,0]),.004,.0275);k=sm(-v[:,1],-1.458,-1.435);mix(w,'MJaw',O.pop('jawtest')*(tap+(1-tap)*k)*.55)
