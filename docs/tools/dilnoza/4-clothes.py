@@ -22,10 +22,15 @@ def source(name,mask,mat):
 tm=p['torso']|p['skirt']
 tv=V[tm].reshape(-1,3);tw=WS.reshape(-1,3,NJ)[tm].reshape(-1,NJ)
 u_,ui=np.unique(np.round(tv*1e4),axis=0,return_index=True);tv,tw=tv[ui],tw[ui];wt=cKDTree(tv)
-def near(v,k=14):
-    dd,i=wt.query(v,k);q=1/(dd+.012)**2;return (tw[i]*q[...,None]).sum(1)/q.sum(1)[:,None]
-def tuck(v):
-    s_=sdfat(VU,v);n=grad(VU,v);y=v[:,1];x=np.abs(v[:,0]);m=sm(-x,-.205,-.165)*sm(-y,-1.275,-1.24);return v-n*(np.clip(s_+.008,0,.05)*m)[:,None]
+def near(v,k=48):
+    dd,i=wt.query(v,k);q=1/(dd+.03)**2;return (tw[i]*q[...,None]).sum(1)/q.sum(1)[:,None]
+def tuck(v,w):
+    aw=sum(w[:,i] for n,i in NI.items() if any(q in n for q in('UpperArm','Forearm','Hand','Finger')))
+    m=sm(arm(v),-.020,-.002)*sm(neck(v),-.004,.004)*(1-sm(aw,.45,.85))*sm(v[:,1],1.17,1.20)
+    w=w*(1-m[:,None])+near(v)*m[:,None]
+    for _ in range(3):
+        s_=sdfat(VU,v);v=v-grad(VU,v)*(np.clip(s_+.013,0,.05)*m)[:,None]
+    return v,w
 def sdfat(F,v):return map_coordinates(F,((np.asarray(v)-lo)/st).T,order=1,mode='nearest')
 def grad(F,v,e=.004):
     v=np.asarray(v);g=np.stack([sdfat(F,v+np.eye(3)[i]*e)-sdfat(F,v-np.eye(3)[i]*e) for i in range(3)],1);return g/(np.linalg.norm(g,axis=1,keepdims=True)+1e-9)
@@ -67,7 +72,7 @@ def blender(v,f,ops):
 VU=gaussian_filter(smax(U,np.abs(X)-lerp(Y,[1.08,1.19,1.30],[.24,.165,.158]),.012),.8)
 v,f,_,_=marching_cubes(VU,0,spacing=(st,)*3);v=v+lo
 if trimesh.Trimesh(v,f,process=False).volume<0:f=f[:,::-1]
-hem=lambda q:q[:,1]-(.905-.012*sm(q[:,2],.03,.12)*(1-np.clip(np.abs(q[:,0])/.12,0,1)))
+hem=lambda q:q[:,1]-.985
 def arm(q):
     a=.150-np.abs(q[:,0]);b=1.262-q[:,1];k=.045;h=np.clip(.5+.5*(a-b)/k,0,1);return b*(1-h)+a*h+k*h*(1-h)
 def neck(q):
@@ -95,7 +100,13 @@ v,f=even_armhole(v,f)
 v,f=blender(v,f,[('SOLIDIFY',dict(thickness=.005,offset=-1,use_rim=True))])
 def cyl_uv(v,s=.12):
     a=np.arctan2(v[:,0],v[:,2]+.02);return np.c_[a*.17/s,-v[:,1]/s]
-add('vest','wool',v,f,cyl_uv(v),near(v))
+for wd_ in(.014,.005):
+    c_=v[f].mean(1);n_=np.abs(neck(c_)-.0135);v,f=trimesh.remesh.subdivide(v,f,face_index=np.where((n_<wd_)&(c_[:,2]>-.02)&(np.abs(c_[:,0])<.12))[0])
+def band(q):
+    t=sm(q[:,2],-.075,-.02);return np.minimum(neck(q)*(1-.143*t),hem(q)*.62)
+E=lambda q:band(q)-.0125
+v1,f1=clip(v,f,E);add('vest','knit',v1,f1,cyl_uv(v1),near(v1))
+v2,f2=clip(v,f,lambda q:-E(q));add('trim','trim',v2,f2,cyl_uv(v2),near(v2))
 def front(x,y,F=U,off=0.):
     """z of the front of the vest at (x,y)"""
     zz=np.linspace(.2,-.1,240);q=np.stack([np.full(240,x),np.full(240,y),zz],1);s=sdfat(F,q)-off;i=np.argmax(s<=0);return zz[i]
@@ -104,24 +115,19 @@ def merge(ms):
     v=[];f=[];n=0
     for a,b in ms:v.append(a);f.append(np.asarray(b)+n);n+=len(a)
     return np.vstack(v),np.vstack(f)
-bt=[]
-for y in(1.145,1.075,1.005,.935):
-    m=trimesh.creation.cylinder(.0062,.003,sections=18);q=np.array([0.,y,front(0,y)+.0015]);bt.append((m.vertices+q,m.faces))
-v,f=merge(bt);add('buttons','button',v,f,np.zeros((len(v),2)),near(v))
 def grid(nu,nv,fn,closed=False):
     g=np.array([[fn(i/nu,j/nv) for i in range(nu+1)] for j in range(nv+1)]);f=[]
     for j in range(nv):
         for i in range(nu):
             a=j*(nu+1)+i;f+=[[a,a+1,a+nu+2],[a,a+nu+2,a+nu+1]]
     uv=np.array([[i/nu,j/nv] for j in range(nv+1) for i in range(nu+1)]);return g.reshape(-1,3),np.array(f),uv
-v,f,uv=grid(2,30,lambda a,b:[.011+(a-.5)*.0035,.9+.265*b,front(.011,.9+.265*b)+(.0016 if a==.5 else -.001)]);add('placket','wool',v,f,uv*[.03,2.2],near(v))
 # ---------- pleated skirt
 PL=28;PP=7
-rings=[.975,.94,.90,.85,.79,.72,.65,.58,.51,.45,.40,.365,.355]
-RX=lambda y:lerp(y,[.355,.5,.7,.86,.94,.98],[.222,.211,.199,.188,.179,.166]);RF=lambda y:lerp(y,[.355,.5,.7,.86,.94,.98],[.168,.156,.138,.124,.114,.106]);RB=lambda y:lerp(y,[.355,.5,.7,.86,.94,.98],[.212,.196,.180,.168,.158,.146])
+rings=[1.045,1.01,.975,.94,.90,.85,.79,.72,.65,.58,.51,.45,.40,.365,.355]
+RX=lambda y:lerp(y,[.355,.5,.7,.86,.94,.98,1.045],[.236,.222,.206,.191,.179,.166,.156]);RF=lambda y:lerp(y,[.355,.5,.7,.86,.94,.98,1.045],[.186,.170,.146,.127,.114,.106,.100]);RB=lambda y:lerp(y,[.355,.5,.7,.86,.94,.98,1.045],[.222,.204,.184,.168,.158,.146,.134])
 sv=[];suv=[]
 for y in rings:
-    t=(.975-y)/.62;amp=.0025+.0125*t**.8;ov=.25+.25*t
+    t=max(0,(.975-y)/.62);amp=.0025+.0125*t**.8;ov=.25+.25*t
     for i in range(PL*PP+1):
         n,k=divmod(i,PP);k/=PP
         # knife pleat: a broad face rising outwards, then a quick fold back under the next one
@@ -139,7 +145,7 @@ def legw(v,calf=.55):
     y=v[:,1];t=sm(-y,-.93,-.55)*.88;s=sm(v[:,0],-.13,.13);k=sm(-y,-.56,-.36)*calf*sm(-v[:,2],-.06,.10);w=np.zeros((len(v),NJ));w[:,NI['Bip01_Pelvis']]=1-t
     for n,q in(('L',s),('R',1-s)):w[:,NI[f'Bip01_{n}_Thigh']]=t*q*(1-k);w[:,NI[f'Bip01_{n}_Calf']]=t*q*k
     return w
-add('skirt','wool',sv,sf,suv,legw(sv))
+kw=sm(sv[:,1],.90,.99)[:,None];add('skirt','plaid',sv,sf,suv,legw(sv)*(1-kw)+near(sv)*kw)
 # ---------- legs in dark tights, feet, shoes
 def loft(cs,n=20,cap=False):
     v=[];
@@ -207,7 +213,7 @@ for sd,nm in((1,'L'),(-1,'R')):
 for kk,l in TL.items():
     v,f=merge([(a,b) for a,b,_ in l]);add(kk,{'tights':'tights','shoe':'leather','sole':'sole'}[kk],v,f,np.c_[np.arctan2(v[:,0],v[:,2]),v[:,1]]*8,np.vstack([c for*_,c in l]))
 # ---------- blouse: sleeves and neck of the original; torso only where the vest does not hide it
-cen=V.mean(1);source('blouse',p['sleeve']|(p['torso']&(np.abs(cen[:,0])>.122)&(cen[:,1]>1.255)),'blouse')
+cen=V.mean(1);source('blouse',p['sleeve']|(p['torso']&(np.abs(cen[:,0])>.122)&(cen[:,1]>1.215)),'blouse')
 F=gaussian_filter(S,1.2)
 v,f,_,_=marching_cubes(F+.0005,0,spacing=(st,)*3);v=v+lo
 if trimesh.Trimesh(v,f,process=False).volume<0:f=f[:,::-1]
@@ -227,31 +233,50 @@ for sgn in(1,-1):
 v,f=merge(cv);add('collar','cotton',v,f,v[:,[0,2]]*4,near(v,24))
 source('hands',p['hands']&(cen[:,1]>.6),'skin')
 source('refhead',p['MT']==1,'head');source('refhair',p['MT']==2,'hair')
-# ---------- scarf: two bands from under the collar to the knot, and two tails
+# ---------- ribbon bow at the collar, shirt buttons
 def ff(x,y,o):return front(x,y,FU,o)
-KN=np.array([0,1.262,0]);KN[2]=ff(0,1.262,.012)
-sc=[]
-from scipy.interpolate import CubicSpline
-FS=gaussian_filter(FU,2.)
+BY=1.372;BZ=ff(0,BY,0)+.015;sc=[]
 for s in(1,-1):
-    pts=np.array([[0,1.462,-.143],[.050*s,1.458,-.122],[.082*s,1.445,-.070],[.076*s,1.418,-.010],[.048*s,1.355,.040],[.020*s,1.295,.080],[.003*s,1.262,KN[2]-.004]])
-    cs=CubicSpline(np.linspace(0,1,len(pts)),pts)
-    def band(u,t):
-        c=cs(t);tg=cs(t,1);tg/=np.linalg.norm(tg);ctr=np.array([0,c[1]-.03,-.075]);n=c-ctr;n[1]=max(n[1],.03);n-=tg*(n@tg);n/=np.linalg.norm(n);b=np.cross(n,tg)
-        wd=np.interp(t,[0,.5,.8,1],[.027,.029,.024,.011]);a=(u*2-1);h=np.sqrt(max(0,1-a*a))
-        q=c+b*a*wd+n*(.013*h+.0030*np.cos(a*8+t*3)*h);k=sdfat(FU,q[None])[0]
-        if k<.007:q=q+grad(FS,q[None])[0]*(.007-k)
-        return q
-    v,f,uv=grid(16,40,band);sc.append((v,f if s>0 else f[:,::-1],uv))
+    def loop(u,t,s=s):
+        a=u*2*np.pi;h=.0075+.0195*np.sin(min(1,t*1.12)*np.pi/2)**1.3;d_=.0035+.0095*np.sin(np.pi*min(1,t*.92))**.8
+        if t>.88:q=np.sqrt(max(0,1-((t-.88)/.12)**2));h*=.80+.20*q;d_*=.15+.85*q
+        co,si=np.cos(a),np.sin(a);yy=np.sign(si)*abs(si)**.7*h;zz=np.sign(co)*abs(co)**.9*d_;zz+=.0022*np.cos(yy/h*7)*(1-t)*(co>0)
+        return [s*(.005+.053*t),BY+yy-.006*t*t+.002*s*t,BZ+zz-.010*t*t]
+    v,f,uv=grid(28,16,loop);sc.append((v,f if s<0 else f[:,::-1],uv))
     def tail(u,t,s=s):
-        L=.20 if s>0 else .175;wd=.011+.016*sm(t,0,.7);cxx=s*(.008+.036*t);x=cxx+(u-.5)*2*wd;yy=1.250-(L+.022*(u-.5)*s)*t
-        fold=(.0045*np.cos((u-.5)*np.pi*3.2+s)+.003*np.sin((u-.5)*9+t*4))*(1-.4*t);return [x,yy,front(x,max(yy,.95),U,.006+(.004 if s>0 else 0))+.003+fold]
-    v,f,uv=grid(12,24,tail);sc.append((v,f,uv+[0,1]))
+        L=.098+.006*s;wd=.0065+.0085*sm(t,0,.8);x=s*(.004+.026*t)+(u-.5)*2*wd;yy=BY-.004-(L+.012*(u-.5)*2*s)*t
+        return [x,yy,max(ff(x,yy,.004),BZ-.010-.03*t)+.0022*np.cos((u-.5)*8)*(1-.5*t)+(.0015 if s>0 else 0)]
+    v,f,uv=grid(8,18,tail);sc.append((v,f,uv))
 def knot(u,t):
-    a=u*2*np.pi;b=(t-.5)*np.pi;r=np.array([.0205+.003*np.sin(a*3),.0185,.0125]);n=np.array([np.sin(a)*np.cos(b),np.sin(b),np.cos(a)*np.cos(b)]);n=np.sign(n)*np.abs(n)**.85;r=r*(1+.05*np.sin(n[1]*9+n[0]*3));q=KN+n*r;q[0]+=0;q[0]*=1-.18*np.clip(-n[1],0,1);return q
-v,f,uv=grid(28,14,knot);sc.append((v,f,uv*.5))
-v,f=merge([(a,b) for a,b,_ in sc]);v,f2=v,f;uv=np.vstack([c for*_,c in sc]);add('scarf','scarf',v,f,uv,near(v,24))
-for n in('blouse','shirt'):parts[n]['v']=tuck(parts[n]['v'])
+    a=u*2*np.pi;b=(t-.5)*np.pi;n=np.array([np.sin(a)*np.cos(b),np.sin(b),np.cos(a)*np.cos(b)]);n=np.sign(n)*np.abs(n)**.75;return np.array([0,BY,BZ+.002])+n*[.0095,.0125,.0095]
+v,f,uv=grid(24,12,knot);sc.append((v,f,uv))
+v,f=merge([(a,b) for a,b,_ in sc]);add('bow','bow',v,f,np.vstack([c for*_,c in sc]),near(v,24))
+bt=[]
+for y in(1.262,1.302):
+    m=trimesh.creation.cylinder(.0048,.0022,sections=14);bt.append((m.vertices+[0,y,ff(0,y,0)+.002],m.faces))
+v,f=merge(bt);add('buttons','button',v,f,np.zeros((len(v),2)),near(v))
+for n in('blouse','shirt'):parts[n]['v'],parts[n]['w']=tuck(parts[n]['v'],parts[n]['w'])
+# ---------- teenage build: narrower shoulders and torso, flat straight front, slim arms and legs
+CL=.80  # clavicle length factor, mirrored in 5-assemble.mjs
+def axis_scale(v,a,b,k):
+    d_=(b-a)/np.linalg.norm(b-a);t=(v-a)@d_;c=a+t[:,None]*d_;return c+(v-c)*k
+def slim(v,w,name):
+    x,y,z=v.T;up=sm(y,1.36,1.46);k=.875+.125*up;bump=np.exp(-((y-1.235)/.075)**2);fr=sm(z,-.03,.05)
+    zc=-.02;kz=(.90+.10*up)*(1-.32*bump*fr);o=np.stack([x*k,y,zc+(z-zc)*kz],1)
+    if name in('vest','trim'):q_=.0065*sm(-y,-1.09,-1.0);r_=np.hypot(o[:,0],o[:,2]-zc)+1e-9;o[:,0]+=o[:,0]/r_*q_;o[:,2]+=(o[:,2]-zc)/r_*q_
+    if name=='skirt':o[:,1]=np.where(y>.975,y,.975-(.975-y)*.80)
+    if name in('tights','shoe','sole'):o=v.copy()
+    for sd in'LR':
+        U_,F_,H_=[J[f'Bip01_{sd}_{n}'] for n in('UpperArm','Forearm','Hand')];C_=J[f'Bip01_{sd}_Clavicle'];dl=(U_-C_)*(CL-1)
+        wu=w[:,NI[f'Bip01_{sd}_UpperArm']];tree_=[i for n,i in NI.items() if n.startswith(f'Bip01_{sd}_') and any(q in n for q in('Hand','Finger'))];wh=w[:,tree_].sum(1);wf=w[:,NI[f'Bip01_{sd}_Forearm']];tw_=[i for n,i in NI.items() if f'_{sd}_' in n and 'Twist' in n and 'Fore' in n];wf=wf+(w[:,tw_].sum(1) if tw_ else 0)
+        a=axis_scale(v,U_,F_,.86)+dl;b=axis_scale(v,F_,H_,.88)+dl;c_=H_+(v-H_)*.93+dl;W_=np.clip(wu+wf+wh,0,1)[:,None]
+        o=o*(1-W_)+(a*wu[:,None]+b*wf[:,None]+c_*wh[:,None])/np.maximum(wu+wf+wh,1e-6)[:,None]*W_
+        if name=='tights':
+            T_,K_,A_=[J[f'Bip01_{sd}_{n}'] for n in('Thigh','Calf','Foot')];g=(v[:,0]>0)==(sd=='L');q=axis_scale(v,K_,A_,.89);kk=sm(v[:,1],.10,.17)[:,None];o[g]=(v*(1-kk)+q*kk)[g]
+    return o
+for n,q in parts.items():
+    if not n.startswith('ref'):q['v']=slim(q['v'],q['w'],n)
+print([n for n in NI if 'Arm' in n or 'arm' in n or 'Twist' in n])
 # ---------- crease-aware corner normals, 4 weights, save
 out={}
 for n,q in parts.items():
