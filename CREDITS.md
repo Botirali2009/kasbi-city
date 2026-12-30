@@ -48,3 +48,7 @@ Hammasi haqiqiy yozuv, CC0 1.0:
 - `skid.mp3`: Freesound mualliflari yozuvi, FSD50K to'plamining CC0 qismidan (`tire_skid-2`), takrorlanadigan qilib kesilgan (`docs/tools/loop-audio.py`); "game-sound-effects" npm to'plami orqali.
 - `crash1.mp3`, `crash2.mp3`: OpenGameArt mualliflari yozuvlari (`car_crash-1`, `car_crash-2`), o'sha to'plam orqali.
 - `engine_*.mp3`: lovretta, "Renault 19 underhood acceleration" (https://freesound.org/people/lovretta/sounds/141240/). Bitta yozuvdan to'rt xil aylanish bo'lagi kesilgan (`docs/tools/engine-loops.py`).
+
+## Shina tutuni (public/textures/fx/smoke.webp)
+
+Tutun shakllari: Kenney, "Smoke Particle Assets" (https://opengameart.org/content/smoke-particle-assets), CC0 1.0. Bitta faylga yig'ilgan (`docs/tools/smoke-atlas.py`).

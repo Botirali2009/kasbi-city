@@ -902,9 +902,13 @@ export function buildTransportSystem(
     for (const w of car.wheels) {
       const strength = w.grounded ? clamp((w.slide - 0.4) / 0.6, 0, 1) * Math.max(car.burn, clamp((Math.abs(car.speed) - 3) / 8, 0, 0.75)) : 0;
       if (strength < 0.06) continue;
-      // Spinning tyres throw the smoke backwards; a sliding car leaves it behind.
-      const back = car.burn * 2.4;
-      smoke.emit(w.x, w.z, -Math.sin(car.yaw) * back, -Math.cos(car.yaw) * back, strength, dt);
+      // It leaves the back of the tyre: thrown rearwards by a spinning wheel, and out of the arch to the car's side.
+      const fx = Math.sin(car.yaw);
+      const fz = Math.cos(car.yaw);
+      const side = Math.sign((w.x - car.position.x) * fz - (w.z - car.position.z) * fx);
+      const back = car.burn * 2.6;
+      const out = 0.4 + car.burn * 1.3;
+      smoke.emit(w.x - fx * 0.22 + fz * side * 0.08, w.z - fz * 0.22 - fx * side * 0.08, -fx * back + fz * side * out, -fz * back - fx * side * out, strength, dt);
     }
   };
 
