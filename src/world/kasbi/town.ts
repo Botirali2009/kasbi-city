@@ -1,0 +1,524 @@
+import * as THREE from 'three';
+import type { CollisionBox } from '../../engine/geometryBuilder';
+import { getGltfLoader, getKtx2Loader } from '../../engine/assetLoaders';
+import type { QualityPreset } from '../../types/scene';
+import { BUILDING, TILE, WALL, loadTown, type TownData, type TownTile } from './kasbiData';
+import { asset } from './kasbiFiles';
+import { busStop, landmarks } from './landmarks';
+import { TEX, WHITE, townMaterial, type MeshBuffer } from './meshBuffer';
+import { RoadNet, type LanePoint } from './roads';
+import { GROUND_Y, buildTile } from './tileBuilder';
+
+export interface KasbiTown {
+  group: THREE.Group;
+  roads: RoadNet;
+  /** Where the player and the car start. */
+  start: LanePoint;
+  bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
+  setNightLevel: (level: number) => void;
+  setQuality: (quality: QualityPreset) => void;
+  /** Builds the neighbourhood, moves trees and signals. Returns the walls around the player when they changed. */
+  update: (dt: number, x: number, z: number) => CollisionBox[] | null;
+  /** Name of the place for the HUD. */
+  placeName: (x: number, z: number) => string;
+  surfaceAt: (x: number, z: number) => 'concrete' | 'grass';
+  /** Everything within reach is built (used while the loading screen is up). */
+  fill: (x: number, z: number, reach: number) => void;
+  data: TownData;
+  /** Leaving the map: the next update hands out the walls again. */
+  sleep: () => void;
+  dispose: () => void;
+}
+
+interface LiveTile {
+  group: THREE.Group;
+  detail: THREE.Object3D[];
+  trees: THREE.InstancedMesh | null;
+  x: number;
+  z: number;
+}
+
+const FAR_FRAME = [
+  [9, 8.6],
+  [5, 13.4],
+  [7, 5.4],
+];
+/** Just above the pavements. */
+const WALK_TOP = 0.165;
+const RANGE: Record<QualityPreset, { far: number; detail: number; trees: number; treeCap: number }> = {
+  low: { far: 330, detail: 130, trees: 36, treeCap: 36 },
+  medium: { far: 450, detail: 200, trees: 60, treeCap: 90 },
+  high: { far: 570, detail: 280, trees: 95, treeCap: 190 },
+};
+
+/** Loads the map files and prepares the town. Called on the first visit only. */
+export async function createKasbiTown(initial: QualityPreset): Promise<KasbiTown> {
+  const [data, picture, farTrees, treeFile] = await Promise.all([
+    loadTown(),
+    getKtx2Loader().loadAsync(asset('kasbi.ktx2')),
+    getKtx2Loader().loadAsync(asset('trees-far.ktx2')),
+    getGltfLoader().loadAsync(asset('trees.glb')),
+  ]);
+  const group = new THREE.Group();
+  group.name = 'kasbi_town';
+  let quality = initial;
+  const uniforms = { uTown: { value: picture as THREE.Texture | null }, uNight: { value: 0 }, uGrass: { value: new THREE.Vector3(0.49, 0.6, 0.075) } };
+  picture.wrapS = picture.wrapT = THREE.RepeatWrapping;
+  picture.anisotropy = 8;
+  const mainMat = townMaterial(uniforms);
+  const groundMat = townMaterial(uniforms, { roughness: 0.96, side: THREE.FrontSide, envMapIntensity: 0.4 });
+  const markMat = townMaterial(uniforms, { roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8, side: THREE.FrontSide });
+  const wireMat = new THREE.LineBasicMaterial({ color: 0x23262b, transparent: true, opacity: 0.75 });
+  const owned: Array<{ dispose: () => void }> = [mainMat, groundMat, markMat, wireMat, picture, farTrees];
+
+  const shadows = () => quality !== 'low';
+
+  // Under everything, in case two pieces of ground leave a hair's gap.
+  const [ax0, az0, ax1, az1] = data.place.area;
+  const under = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x9a8767 }));
+  under.position.set((ax0 + ax1) / 2, GROUND_Y - 0.7, (az0 + az1) / 2);
+  group.add(under);
+  owned.push(under.geometry, under.material as THREE.Material);
+
+  // Dust haze on the horizon: hides the line where the ground ends and the sky begins.
+  const hazeGeo = new THREE.CylinderGeometry(1, 1, 1, 40, 1, true).translate(0, 0.5, 0);
+  const hazeMat = new THREE.ShaderMaterial({
+    uniforms: { uColor: { value: new THREE.Color() } },
+    vertexShader: 'varying float vUp; void main() { vUp = uv.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform vec3 uColor; varying float vUp; void main() { gl_FragColor = vec4(uColor, pow(1.0 - vUp, 2.4));\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}',
+    side: THREE.BackSide,
+    transparent: true,
+    depthWrite: false,
+  });
+  const haze = new THREE.Mesh(hazeGeo, hazeMat);
+  haze.frustumCulled = false;
+  haze.renderOrder = -5;
+  haze.onBeforeRender = (_r, scene, camera) => {
+    const fog = (scene as THREE.Scene).fog;
+    if (fog) hazeMat.uniforms.uColor.value.copy(fog.color);
+    const r = (camera as THREE.PerspectiveCamera).far * 0.84;
+    haze.scale.set(r, r * 0.2, r);
+    haze.position.set(camera.position.x, -2, camera.position.z);
+    haze.updateMatrixWorld();
+    haze.modelViewMatrix.multiplyMatrices(camera.matrixWorldInverse, haze.matrixWorld);
+  };
+  group.add(haze);
+  owned.push(hazeGeo, hazeMat);
+
+  const roads = new RoadNet(data);
+  const special = landmarks(data);
+
+  // Boards on two public buildings.
+  const board = (x: number, z: number, row: number) => {
+    let best: { b: TownTile['buildings'][number]; d: number } | null = null;
+    for (const t of data.tiles.values()) for (const b of t.buildings) if (b.kind === BUILDING.public) {
+      const d = Math.hypot(b.x - x, b.z - z);
+      if (!best || d < best.d) best = { b, d };
+    }
+    if (!best) return;
+    const { b } = best as { b: TownTile['buildings'][number] };
+    const c = Math.cos(b.angle);
+    const s = Math.sin(b.angle);
+    const [nu, nv] = [[1, 0], [-1, 0], [0, 1], [0, -1]][b.front];
+    const reach = (b.front < 2 ? b.w : b.d) + 0.3;
+    const half = Math.min(6, (b.front < 2 ? b.d : b.w) * 0.8);
+    const at = (t: number, y: number): [number, number, number] => {
+      const u = nu * reach + nv * t;
+      const v = nv * reach - nu * t;
+      return [b.x + u * c - v * s, y, b.z + u * s + v * c];
+    };
+    const y0 = b.h - 0.6;
+    const y1 = y0 + half / 4;
+    const key = `${Math.floor(b.x / TILE)},${Math.floor(b.z / TILE)}`;
+    special.draw.set(key, [...(special.draw.get(key) ?? []), (_, d) => d.quad(at(-half, y0), at(half, y0), at(half, y1), at(-half, y1), [0, 1, (7 - row) / 8, (8 - row) / 8], WHITE, TEX.boards, 1)]);
+  };
+  board(20, -40, 6);
+  board(1100, 700, 7);
+
+  // Bus stops on both sides of the main road, a little after the junction.
+  const stops = [
+    { x: 40, z: -105, yaw: 0 },
+    { x: 8, z: 150, yaw: Math.PI },
+  ].map((s) => {
+    const p = roads.point(roads.nearest(s.x, s.z, s.yaw, 0), 0, null);
+    // To the right of the lane, looking at the road.
+    const off = 5.2;
+    return { x: p.x - Math.cos(p.yaw) * off, z: p.z + Math.sin(p.yaw) * off, angle: -p.yaw - Math.PI / 2 };
+  });
+  for (const s of stops) {
+    const key = `${Math.floor(s.x / TILE)},${Math.floor(s.z / TILE)}`;
+    busStop(new Proxy({} as MeshBuffer, { get: () => () => 0 }), new Proxy({} as MeshBuffer, { get: () => () => 0 }), s.x, s.z, s.angle, (x, z, hx, hz, h, a) => special.solids.push([x - hx, z - hz, x + hx, z + hz, 0, h, a]));
+    special.draw.set(key, [...(special.draw.get(key) ?? []), (b, d) => busStop(b, d, s.x, s.z, s.angle, () => undefined)]);
+  }
+
+  // ---- walls to bump into, sorted into 40 m squares
+  const CELL = 40;
+  const cells = new Map<string, CollisionBox[]>();
+  const solid = (c: CollisionBox) => {
+    const k = `${Math.floor((c[0] + c[2]) / 2 / CELL)},${Math.floor((c[1] + c[3]) / 2 / CELL)}`;
+    const list = cells.get(k);
+    if (list) list.push(c);
+    else cells.set(k, [c]);
+  };
+  const line = (x0: number, z0: number, x1: number, z1: number, half: number, h: number) => {
+    // Long pieces are cut, so that each part is found from its own square.
+    const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, z1 - z0) / 30));
+    const angle = Math.atan2(z1 - z0, x1 - x0);
+    const hl = Math.hypot(x1 - x0, z1 - z0) / n / 2;
+    for (let k = 0; k < n; k++) {
+      const cx = x0 + ((x1 - x0) * (k + 0.5)) / n;
+      const cz = z0 + ((z1 - z0) * (k + 0.5)) / n;
+      solid([cx - hl, cz - half, cx + hl, cz + half, 0, h, angle]);
+    }
+  };
+  for (const t of data.tiles.values()) {
+    for (const b of t.buildings) if (b.kind !== BUILDING.mosque) solid([b.x - b.w, b.z - b.d, b.x + b.w, b.z + b.d, 0, b.h, b.angle]);
+    for (const w of t.walls) line(w.x0, w.z0, w.x1, w.z1, w.kind === WALL.canal ? w.h / 2 : 0.13, w.kind === WALL.canal ? 1 : w.h);
+    for (const l of t.trees) solid([l.x - 0.2, l.z - 0.2, l.x + 0.2, l.z + 0.2, 0, 3]);
+    for (const l of t.lamps) solid([l.x - 0.12, l.z - 0.12, l.x + 0.12, l.z + 0.12, 0, 8]);
+    for (const s of t.poles) solid([s[0][0] - 0.15, s[0][1] - 0.15, s[0][0] + 0.15, s[0][1] + 0.15, 0, 8]);
+  }
+  special.solids.forEach(solid);
+  for (const s of data.signals) solid([s.x - 0.12, s.z - 0.12, s.x + 0.12, s.z + 0.12, 0, 4]);
+  const near = (x: number, z: number): CollisionBox[] => {
+    const out: CollisionBox[] = [];
+    const cx = Math.floor(x / CELL);
+    const cz = Math.floor(z / CELL);
+    for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) out.push(...(cells.get(`${cx + i},${cz + j}`) ?? []));
+    return out;
+  };
+
+  // ---- trees: a picture on two crossed cards far away, a real model close by
+  const card = new THREE.BufferGeometry();
+  {
+    const pos: number[] = [];
+    const nor: number[] = [];
+    const uv: number[] = [];
+    for (const [cx, cz] of [
+      [1, 0],
+      [0, 1],
+    ])
+      for (const [u, v] of [
+        [0, 0],
+        [1, 0],
+        [1, 1],
+        [0, 0],
+        [1, 1],
+        [0, 1],
+      ]) {
+        pos.push((u - 0.5) * cx, v, (u - 0.5) * cz);
+        nor.push((u - 0.5) * cx, 1.1, (u - 0.5) * cz);
+        uv.push(u, v);
+      }
+    card.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    card.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    card.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  }
+  farTrees.anisotropy = 4;
+  const treeCut = { value: RANGE[quality].trees };
+  const cardMat = new THREE.MeshLambertMaterial({ map: farTrees, alphaTest: 0.42, side: THREE.DoubleSide });
+  cardMat.onBeforeCompile = (s) => {
+    s.uniforms.uCut = treeCut;
+    s.vertexShader = s.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute float kind;\nuniform float uCut;')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvMapUv = vec2((uv.x * 0.98 + 0.01 + kind) * 0.25, uv.y);')
+      // Where the model stands, its picture folds away.
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nif (distance(instanceMatrix[3].xz, cameraPosition.xz) < uCut) transformed *= 0.0;')
+      // Lit from above on both sides, like a crown.
+      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = normal;');
+    s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;');
+  };
+  owned.push(card, cardMat);
+
+  const allTrees = [...data.tiles.values()].flatMap((t) => t.trees);
+  const treeCells = new Map<string, typeof allTrees>();
+  for (const t of allTrees) {
+    const k = `${Math.floor(t.x / CELL)},${Math.floor(t.z / CELL)}`;
+    const list = treeCells.get(k);
+    if (list) list.push(t);
+    else treeCells.set(k, [t]);
+  }
+  const turn = (t: { x: number; z: number }) => (Math.abs(Math.sin(t.x * 12.9898 + t.z * 78.233) * 43758.5453) % 1) * Math.PI * 2;
+  const models = [0, 1, 2].map((k) => {
+    const parts: THREE.InstancedMesh[] = [];
+    treeFile.scene.getObjectByName(`tree${k}`)?.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      const src = m.material as THREE.MeshStandardMaterial;
+      const leaf = src.name.startsWith('leaf');
+      const mat = new THREE.MeshLambertMaterial({ map: src.map, alphaTest: leaf ? 0.45 : 0, side: leaf ? THREE.DoubleSide : THREE.FrontSide });
+      if (leaf) {
+        mat.color.setRGB(0.86, 0.84, 0.82);
+        mat.onBeforeCompile = (s) => {
+          s.vertexShader = s.vertexShader.replace('#include <beginnormal_vertex>', 'vec3 objectNormal = normalize(normal + vec3(0.0, 0.9, 0.0));');
+          s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;');
+        };
+      }
+      const inst = new THREE.InstancedMesh(m.geometry, mat, RANGE.high.treeCap);
+      // Compressed models keep their real size in the node.
+      m.updateWorldMatrix(true, false);
+      inst.userData.local = m.matrixWorld.clone();
+      inst.frustumCulled = false;
+      inst.castShadow = shadows();
+      inst.userData.cast = true;
+      inst.receiveShadow = !leaf;
+      inst.count = 0;
+      group.add(inst);
+      parts.push(inst);
+      owned.push(m.geometry, mat, src);
+      if (src.map) owned.push(src.map);
+    });
+    return parts;
+  });
+  const M = new THREE.Matrix4();
+  const P = new THREE.Matrix4();
+  const S = new THREE.Vector3();
+  const Q = new THREE.Quaternion();
+  const V = new THREE.Vector3();
+  const UP = new THREE.Vector3(0, 1, 0);
+  const treesAt = { x: Infinity, z: Infinity };
+  const placeTrees = (x: number, z: number) => {
+    const { trees: reach, treeCap } = RANGE[quality];
+    if (Math.hypot(x - treesAt.x, z - treesAt.z) < 5) return;
+    treesAt.x = x;
+    treesAt.z = z;
+    const found: Array<{ t: (typeof allTrees)[number]; d: number }> = [];
+    const r = Math.ceil((reach + 6) / CELL);
+    const cx = Math.floor(x / CELL);
+    const cz = Math.floor(z / CELL);
+    for (let i = -r; i <= r; i++)
+      for (let j = -r; j <= r; j++)
+        for (const t of treeCells.get(`${cx + i},${cz + j}`) ?? []) {
+          const d = Math.hypot(t.x - x, t.z - z);
+          if (d < reach + 6) found.push({ t, d });
+        }
+    found.sort((a, b) => a.d - b.d);
+    const use = found.slice(0, treeCap);
+    // Too many trees for the budget: the pictures begin a little closer.
+    treeCut.value = found.length > treeCap ? Math.max(8, use[use.length - 1].d - 6) : reach;
+    const count = [0, 0, 0];
+    for (const { t } of use) {
+      const k = Math.min(2, t.kind);
+      const n = count[k]++;
+      M.compose(V.set(t.x, GROUND_Y - 0.05, t.z), Q.setFromAxisAngle(UP, turn(t)), S.setScalar(t.size));
+      for (const part of models[k]) part.setMatrixAt(n, P.multiplyMatrices(M, part.userData.local as THREE.Matrix4));
+    }
+    models.forEach((parts, k) =>
+      parts.forEach((p) => {
+        p.count = count[k];
+        p.visible = count[k] > 0;
+        p.instanceMatrix.needsUpdate = true;
+      }),
+    );
+  };
+
+  // ---- traffic signals: all posts in one mesh, all lamps in another
+  const lampColors = { red: new THREE.Color(0xff2a1c), yellow: new THREE.Color(0xffb21c), green: new THREE.Color(0x2dff7a) };
+  const lampOff = new THREE.Color(0x15181a);
+  const lampGeo = new THREE.CircleGeometry(0.105, 14);
+  const lampMat = new THREE.MeshBasicMaterial({ toneMapped: false });
+  const lamps = new THREE.InstancedMesh(lampGeo, lampMat, Math.max(1, data.signals.length * 6));
+  const postGeo = new THREE.CylinderGeometry(0.055, 0.07, 3.4, 8);
+  const headGeo = new THREE.BoxGeometry(0.32, 0.98, 0.2);
+  const postMat = new THREE.MeshStandardMaterial({ color: 0x9aa1a8, roughness: 0.5, metalness: 0.4 });
+  const headMat = new THREE.MeshStandardMaterial({ color: 0x1b1e21, roughness: 0.6 });
+  const posts = new THREE.InstancedMesh(postGeo, postMat, Math.max(1, data.signals.length * 2));
+  const heads = new THREE.InstancedMesh(headGeo, headMat, Math.max(1, data.signals.length * 2));
+  owned.push(lampGeo, lampMat, postGeo, headGeo, postMat, headMat);
+  const heads2: Array<{ x: number; z: number; yaw: number; group: number }> = data.signals.map((s) => ({ x: s.x, z: s.z, yaw: s.yaw, group: s.group }));
+  heads2.forEach((s, i) => {
+    // The face looks at the drivers: away from the junction.
+    Q.setFromAxisAngle(UP, s.yaw);
+    S.set(1, 1, 1);
+    posts.setMatrixAt(i, M.compose(V.set(s.x, 1.7, s.z), Q, S));
+    heads.setMatrixAt(i, M.compose(V.set(s.x, 3.2, s.z), Q, S));
+    for (let k = 0; k < 3; k++) {
+      lamps.setMatrixAt(i * 3 + k, M.compose(V.set(s.x + Math.sin(s.yaw) * 0.105, 3.5 - k * 0.3, s.z + Math.cos(s.yaw) * 0.105), Q, S));
+      lamps.setColorAt(i * 3 + k, lampOff);
+    }
+  });
+  posts.count = heads.count = heads2.length;
+  lamps.count = heads2.length * 3;
+  posts.frustumCulled = heads.frustumCulled = lamps.frustumCulled = false;
+  group.add(posts, heads, lamps);
+  let shown = '';
+  const showLights = () => {
+    const now = heads2.map((s) => roads.light(s.group)[0]).join('');
+    if (now === shown) return;
+    shown = now;
+    heads2.forEach((s, i) => {
+      const l = roads.light(s.group);
+      (['red', 'yellow', 'green'] as const).forEach((c, k) => lamps.setColorAt(i * 3 + k, l === c ? lampColors[c] : lampOff));
+    });
+    if (lamps.instanceColor) lamps.instanceColor.needsUpdate = true;
+  };
+
+  // ---- pools of light under the street lamps at night
+  const allLamps = [...data.tiles.values()].flatMap((t) => t.lamps);
+  const poolGeo = new THREE.PlaneGeometry(21, 21).rotateX(-Math.PI / 2);
+  const poolMat = new THREE.ShaderMaterial({
+    uniforms: { uNight: uniforms.uNight },
+    vertexShader: 'varying vec2 vAt; varying float vFar; void main() { vAt = uv * 2.0 - 1.0; vec4 v = modelViewMatrix * instanceMatrix * vec4(position, 1.0); vFar = -v.z; gl_Position = projectionMatrix * v; }',
+    fragmentShader: 'uniform float uNight; varying vec2 vAt; varying float vFar; void main() { float r = 1.0 - min(1.0, length(vAt)); gl_FragColor = vec4(vec3(1.0, 0.74, 0.42) * r * r * 0.34 * uNight * smoothstep(300.0, 60.0, vFar), 1.0); }',
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -12,
+  });
+  const pools = new THREE.InstancedMesh(poolGeo, poolMat, allLamps.length);
+  allLamps.forEach((l, i) => pools.setMatrixAt(i, M.makeTranslation(l.x + Math.sin(l.yaw) * 2.4, WALK_TOP, l.z + Math.cos(l.yaw) * 2.4)));
+  pools.frustumCulled = false;
+  pools.visible = false;
+  group.add(pools);
+  owned.push(poolGeo, poolMat, pools);
+
+  // ---- tiles
+  const live = new Map<string, LiveTile>();
+  const build = (key: string, t: TownTile) => {
+    const [i, j] = key.split(',').map(Number);
+    const g = new THREE.Group();
+    const extra = special.draw.get(key);
+    const parts = buildTile(t, extra && ((b, d) => extra.forEach((f) => f(b, d))));
+    const detail: THREE.Object3D[] = [];
+    const put = (geo: THREE.BufferGeometry | null, mat: THREE.Material, cast: boolean, small: boolean) => {
+      if (!geo) return;
+      const m = new THREE.Mesh(geo, mat);
+      m.receiveShadow = true;
+      m.castShadow = cast && shadows();
+      m.userData.cast = cast;
+      m.matrixAutoUpdate = false;
+      g.add(m);
+      if (small) detail.push(m);
+    };
+    put(parts.ground, groundMat, false, false);
+    put(parts.marks, markMat, false, true);
+    put(parts.base, mainMat, true, false);
+    put(parts.detail, mainMat, false, true);
+    if (parts.wires) {
+      const w = new THREE.LineSegments(parts.wires, wireMat);
+      w.matrixAutoUpdate = false;
+      g.add(w);
+      detail.push(w);
+    }
+    let trees: THREE.InstancedMesh | null = null;
+    if (t.trees.length) {
+      const geo = card.clone();
+      trees = new THREE.InstancedMesh(geo, cardMat, t.trees.length);
+      const kinds = new Float32Array(t.trees.length);
+      t.trees.forEach((tr, n) => {
+        const k = Math.min(2, tr.kind);
+        kinds[n] = k;
+        const [w, h] = FAR_FRAME[k];
+        trees!.setMatrixAt(n, M.compose(V.set(tr.x, GROUND_Y - 0.05, tr.z), Q.setFromAxisAngle(UP, turn(tr)), S.set(w * tr.size, h * tr.size, w * tr.size)));
+      });
+      geo.setAttribute('kind', new THREE.InstancedBufferAttribute(kinds, 1));
+      trees.computeBoundingSphere();
+      g.add(trees);
+    }
+    group.add(g);
+    live.set(key, { group: g, detail, trees, x: (i + 0.5) * TILE, z: (j + 0.5) * TILE });
+  };
+  const drop = (key: string) => {
+    const t = live.get(key);
+    if (!t) return;
+    group.remove(t.group);
+    t.group.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.geometry) m.geometry.dispose();
+      (m as THREE.InstancedMesh).isInstancedMesh && (m as THREE.InstancedMesh).dispose();
+    });
+    live.delete(key);
+  };
+  const gap = (cx: number, cz: number, x: number, z: number) => Math.hypot(Math.max(0, Math.abs(cx - x) - TILE / 2), Math.max(0, Math.abs(cz - z) - TILE / 2));
+  const keys = [...data.tiles.keys()].map((k) => {
+    const [i, j] = k.split(',').map(Number);
+    return { k, x: (i + 0.5) * TILE, z: (j + 0.5) * TILE };
+  });
+  const stream = (x: number, z: number, budget: number, reach: number) => {
+    const { far, detail } = RANGE[quality];
+    const want = keys.map((t) => ({ ...t, d: gap(t.x, t.z, x, z) })).filter((t) => t.d < reach && !live.has(t.k));
+    want.sort((a, b) => a.d - b.d);
+    for (const t of want.slice(0, budget)) build(t.k, data.tiles.get(t.k)!);
+    for (const [k, t] of live) {
+      const d = gap(t.x, t.z, x, z);
+      if (d > far + 160) drop(k);
+      else {
+        t.group.visible = d < far;
+        for (const o of t.detail) o.visible = d < detail;
+      }
+    }
+  };
+
+  const lane = roads.point(roads.nearest(47, -46, 0, 0), 0, null);
+  // Parked at the kerb, not in the way.
+  const start = { x: lane.x - Math.cos(lane.yaw) * 1.5, z: lane.z + Math.sin(lane.yaw) * 1.5, yaw: lane.yaw };
+  const wallsAt = { x: Infinity, z: Infinity };
+  let wait = 0;
+
+  // Which surface is under the feet: a coarse look at the roads is enough for footsteps.
+  const surfaceAt = (x: number, z: number): 'concrete' | 'grass' => {
+    const spot = roads.nearest(x, z);
+    const p = roads.point(spot, 0, null);
+    return Math.hypot(p.x - x, p.z - z) < data.edges[spot.edge].width * 0.5 + 3.5 ? 'concrete' : 'grass';
+  };
+
+  const names: Array<[number, number, number, string]> = [
+    [data.place.hand.bazaar[0], data.place.hand.bazaar[1], 46, 'Bozor'],
+    [data.place.hand.teahouse[0], data.place.hand.teahouse[1], 16, 'Choyxona'],
+    [data.place.mosque[0][0], data.place.mosque[0][1], 60, "Jome masjidi"],
+    [data.place.mosque[1][0], data.place.mosque[1][1], 45, 'Mulla Nur masjidi'],
+    [51, 13, 60, 'Markaziy chorraha'],
+    ...data.place.school.map(([x0, z0, x1, z1], i): [number, number, number, string] => [(x0 + x1) / 2, (z0 + z1) / 2, Math.hypot(x1 - x0, z1 - z0) / 2, i === 0 ? 'Kollej' : '13-maktab']),
+  ];
+
+  return {
+    group,
+    roads,
+    start,
+    data,
+    bounds: { minX: ax0 + 12, maxX: ax1 - 12, minZ: az0 + 12, maxZ: az1 - 12 },
+    setNightLevel: (level) => {
+      uniforms.uNight.value = level;
+      pools.visible = level > 0.02;
+    },
+    setQuality: (q) => {
+      if (q === quality) return;
+      quality = q;
+      treesAt.x = Infinity;
+      group.traverse((o) => {
+        if (o.userData.cast) o.castShadow = shadows();
+      });
+    },
+    fill: (x, z, reach) => {
+      stream(x, z, 999, reach);
+      placeTrees(x, z);
+    },
+    update: (dt, x, z) => {
+      roads.tick(dt);
+      showLights();
+      placeTrees(x, z);
+      if ((wait -= dt) <= 0) {
+        wait = 0.12;
+        stream(x, z, 1, RANGE[quality].far);
+      }
+      if (Math.hypot(x - wallsAt.x, z - wallsAt.z) < 14) return null;
+      wallsAt.x = x;
+      wallsAt.z = z;
+      return near(x, z);
+    },
+    placeName: (x, z) => names.find(([nx, nz, r]) => Math.hypot(x - nx, z - nz) < r)?.[3] ?? "Mug'lon shaharchasi",
+    surfaceAt,
+    sleep: () => {
+      wallsAt.x = Infinity;
+    },
+    dispose: () => {
+      [...live.keys()].forEach(drop);
+      models.flat().forEach((m) => m.dispose());
+      [lamps, posts, heads].forEach((m) => m.dispose());
+      owned.forEach((o) => o.dispose());
+      group.removeFromParent();
+    },
+  };
+}

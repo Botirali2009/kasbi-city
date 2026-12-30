@@ -309,7 +309,30 @@ export interface AssemblyHallZoneSpec {
   panelZ: number;
 }
 
-export type CollisionBox = [number, number, number, number, number, number]; // x0,z0,x1,z1,y0,y1
+/** x0,z0,x1,z1,y0,y1 and, for a box turned about its own centre, the angle: world = (u cos - v sin, u sin + v cos). */
+export type CollisionBox = [number, number, number, number, number, number, number?];
+
+/** A point (or, with `turnOnly`, a direction) in the straight frame of a collision box. */
+export function intoBox(c: CollisionBox, x: number, z: number, turnOnly = false): [number, number] {
+  const a = c[6];
+  if (!a) return [x, z];
+  const cx = turnOnly ? 0 : (c[0] + c[2]) / 2;
+  const cz = turnOnly ? 0 : (c[1] + c[3]) / 2;
+  const cos = Math.cos(a);
+  const sin = Math.sin(a);
+  return [cx + (x - cx) * cos + (z - cz) * sin, cz - (x - cx) * sin + (z - cz) * cos];
+}
+
+/** The way back from intoBox. */
+export function outOfBox(c: CollisionBox, x: number, z: number): [number, number] {
+  const a = c[6];
+  if (!a) return [x, z];
+  const cx = (c[0] + c[2]) / 2;
+  const cz = (c[1] + c[3]) / 2;
+  const cos = Math.cos(a);
+  const sin = Math.sin(a);
+  return [cx + (x - cx) * cos - (z - cz) * sin, cz + (x - cx) * sin + (z - cz) * cos];
+}
 export type SurfaceEntry =
   | [number, number, number, number, number]
   | [number, number, number, number, number, number]

@@ -105,3 +105,24 @@ Qoldi:
 - Joyida tutatish: gaz va tormoz birga. Tutun `tyreSmoke.ts` da.
 - Zarba: `carDents.ts` kuzovni urilgan joyidan ezadi, `crashBits.ts` parchalar. Xarita qayta ochilsa yoki garajda tanlansa mashina tiklanadi.
 - Telefonda aylanadigan rul (`DrivePads.tsx`).
+
+### 3-bosqich, 2026-12-30
+
+Yangi xarita "Kasbi tumani" (`mapMode: 'kasbi'`), Mug'lon shaharchasi, 3,4 x 3,2 km.
+
+| Nima | Qancha |
+|---|---|
+| Yo'llar | 69 km, 441 bo'lak |
+| Binolar | 5215 ta haqiqiy bino izi (7545 qism) |
+| Hovli devorlari, darvozalar | 1135 hovli, 3364 darvoza |
+| Daraxtlar | 14 543 |
+| Svetofor, belgilar, zebra | 12, 200, 63 |
+| Yuklanadigan hajm | 2,3 MB (faqat xarita birinchi ochilganda) |
+| Chizish buyrug'i (past / o'rta / yuqori, asosiy ko'cha) | 107 / 242 / 193 |
+| Trafik sinovi, 150 s | 0 to'qnashuv, 0 yo'ldan chiqish |
+
+- Manba: Overture Maps (OpenStreetMap va Microsoft binolari). `docs/tools/kasbi-fetch.py` oladi, `kasbi-map.py` bitta binar faylga yig'adi. Fayl o'zgarsa `src/world/kasbi/kasbiFiles.ts` dagi raqamni oshirish shart (kesh).
+- Kod: `src/world/kasbi`. `town.ts` 200 m kvadratlarni o'yinchi atrofida quradi, `tileBuilder.ts` ko'rinish, `landmarks.ts` masjid, bozor, choyxona, bekat, `roads.ts` trafik yo'li va svetofor.
+- Devorlar burchak ostida ham bo'ladi: `CollisionBox` ning 7-qiymati burchak.
+- Taxminiy joylar: bozor, choyxona, hokimiyat binosi va bekatlar. Haqiqiy suratlar bilan hali solishtirilmagan; foydalanuvchidan nuqta yoki surat kerak. Kichik mahalla ko'chalari ochiq xaritada yo'q.
+- Qolgani: ko'chada odamlar (4-bosqich), kichik xarita.

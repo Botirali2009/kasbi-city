@@ -95,6 +95,7 @@ export class InteractionRegistry {
   private dirty = true;
   private candidateBuckets: string[] = [];
   private visitGen = 0;
+  private only: string | null = null;
   private visitedStamp = new Map<string, number>();
 
   public setSpatialData(zones: ArchitecturalZone[], colliders: CollisionBox[]): void {
@@ -141,6 +142,13 @@ export class InteractionRegistry {
     const uIdx = this.updatables.indexOf(item);
     if (uIdx !== -1) this.updatables.splice(uIdx, 1);
     if (this.selected?.id === id) this.selected = null;
+    this.dirty = true;
+  }
+
+  /** On other maps only things whose id starts so can be used; the school's walls do not count there. */
+  public setOnly(prefix: string | null): void {
+    this.only = prefix;
+    this.selected = null;
     this.dirty = true;
   }
 
@@ -277,6 +285,7 @@ export class InteractionRegistry {
         if (this.visitedStamp.get(item.id) === gen) continue;
         this.visitedStamp.set(item.id, gen);
 
+        if (this.only && !item.id.startsWith(this.only)) continue;
         if (!item.canUse(ctx)) continue;
 
         const pos = item.getPosition ? item.getPosition() : item.position;
@@ -305,6 +314,7 @@ export class InteractionRegistry {
           if (dot < reqDot) continue;
 
           if (
+            !this.only &&
             !this.hasLineOfSight(
               ctx.playerPos.x,
               ctx.playerPos.y,

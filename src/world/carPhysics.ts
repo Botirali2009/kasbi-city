@@ -252,11 +252,12 @@ export class CarPhysics {
     this.publish(1);
   }
 
-  private addWall(cx: number, cz: number, hx: number, hz: number): CANNON.Body {
+  private addWall(cx: number, cz: number, hx: number, hz: number, angle = 0): CANNON.Body {
     const b = new CANNON.Body({ mass: 0, material: this.wallMat, collisionFilterGroup: GROUP_WALL, collisionFilterMask: GROUP_CAR | GROUP_OTHER });
     // Walls run deep and high so a car is always pushed sideways and never climbs them.
     b.addShape(new CANNON.Box(new CANNON.Vec3(hx, 6, hz)));
     b.position.set(cx, 0, cz);
+    if (angle) b.quaternion.setFromEuler(0, -angle, 0);
     this.world.addBody(b);
     return b;
   }
@@ -269,10 +270,12 @@ export class CarPhysics {
     this.wallsAt = { x, z };
     for (const b of this.walls) this.world.removeBody(b);
     this.walls.length = 0;
-    for (const [x0, z0, x1, z1, y0, y1] of colliders) {
+    for (const [x0, z0, x1, z1, y0, y1, angle] of colliders) {
       if (y1 < 0.25 || y0 > 2.2) continue;
-      if (x0 > x + NEAR || x1 < x - NEAR || z0 > z + NEAR || z1 < z - NEAR) continue;
-      this.walls.push(this.addWall((x0 + x1) / 2, (z0 + z1) / 2, Math.max(0.04, (x1 - x0) / 2), Math.max(0.04, (z1 - z0) / 2)));
+      // A turned box can reach further than its straight outline.
+      const more = angle ? NEAR + Math.hypot(x1 - x0, z1 - z0) / 2 : NEAR;
+      if (x0 > x + more || x1 < x - more || z0 > z + more || z1 < z - more) continue;
+      this.walls.push(this.addWall((x0 + x1) / 2, (z0 + z1) / 2, Math.max(0.04, (x1 - x0) / 2), Math.max(0.04, (z1 - z0) / 2), angle));
     }
   }
 

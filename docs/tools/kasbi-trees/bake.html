@@ -1,0 +1,31 @@
+<script type="importmap">{"imports":{"three":"./three/build/three.module.js","three/addons/":"./three/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three'; import { Tree } from './ez-tree.es.js'; import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+const ash = await (await fetch('presets/ash_medium.json')).json(), asp = await (await fetch('presets/aspen_medium.json')).json();
+const mk=(base,f)=>{const o=structuredClone(base);f(o);return o};
+const K=[
+ mk(ash,o=>{o.seed=11;o.branch.levels=2;o.branch.children={0:9,1:6,2:0};o.branch.sections={0:7,1:5,2:3,3:2};o.branch.segments={0:7,1:4,2:3,3:3};o.branch.length={0:34,1:22,2:13,3:4};o.branch.start={1:.3,2:.15,3:0};o.leaves.count=11;o.leaves.size=6.2;o.leaves.type='ash';o.branch.radius={0:1.5,1:.6,2:.7,3:.7};}),
+ mk(asp,o=>{o.seed=5;o.type='deciduous';o.branch.levels=1;o.branch.angle={1:24,2:30,3:30};o.branch.children={0:34,1:0,2:0};o.branch.sections={0:9,1:4,2:3,3:2};o.branch.segments={0:6,1:3,2:3,3:3};o.branch.length={0:66,1:13,2:5,3:3};o.branch.start={1:.1,2:.1,3:0};o.branch.radius={0:1.25,1:.3,2:.5,3:.5};o.branch.gnarliness={0:.01,1:.06,2:.1,3:.1};o.branch.taper={0:.85,1:.7,2:.7,3:.7};o.branch.force={direction:{x:0,y:1,z:0},strength:.03};o.leaves.count=15;o.leaves.size=4.4;o.leaves.type='aspen';o.leaves.start=0;}),
+ mk(ash,o=>{o.seed=29;o.branch.levels=2;o.branch.children={0:7,1:6,2:0};o.branch.sections={0:5,1:4,2:3,3:2};o.branch.segments={0:6,1:4,2:3,3:3};o.branch.length={0:17,1:15,2:9,3:4};o.branch.start={1:.35,2:.1,3:0};o.branch.angle={1:62,2:60,3:60};o.leaves.count=10;o.leaves.size=4.6;o.leaves.type='oak';o.branch.radius={0:1.1,1:.62,2:.7,3:.7};})];
+await new Promise(r=>setTimeout(r,1500));
+const R=new THREE.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true});R.setClearColor(0,0);
+window.OUT={};const scene=new THREE.Scene();const g=new THREE.Group();const trees=[];
+for(const [i,o] of K.entries()){const t=new Tree();t.loadFromJson(o);t.updateMatrixWorld(true);const grp=new THREE.Group();grp.name='tree'+i;
+ const box=new THREE.Box3().setFromObject(t);const H=[8.2,13,5][i];const s=H/box.max.y;
+ for(const [m,n] of [[t.branchesMesh,'bark'],[t.leavesMesh,'leaf']]){const ge=m.geometry.clone();for(const k of Object.keys(ge.attributes))if(!['position','normal','uv'].includes(k))ge.deleteAttribute(k);ge.scale(s,s,s);
+  const c=new THREE.Vector3(0,H*[.62,.55,.62][i],0),p=ge.attributes.position,N=ge.attributes.normal,v=new THREE.Vector3();
+  if(n==='leaf')for(let k=0;k<p.count;k++){v.fromBufferAttribute(p,k).sub(c);v.y=v.y*[1,.35,1.2][i]+.6;v.normalize();N.setXYZ(k,v.x,v.y,v.z)} else {const uv=ge.attributes.uv;}
+  const mesh=new THREE.Mesh(ge,new THREE.MeshStandardMaterial({name:n+i}));mesh.name=n+i;grp.add(mesh)}
+ g.add(grp);trees.push([t,H,box,s]);}
+window.INFO=g.children.map(x=>x.children.map(m=>m.geometry.index.count/3));
+OUT.glb=await new Promise(r=>new GLTFExporter().parse(g,b=>{let s='';const u=new Uint8Array(b);for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode(...u.subarray(i,i+32768));r(btoa(s))},e=>console.log(e),{binary:true}));
+// far pictures: plain colour, seen from the side; frame width x height in metres
+const W=[9,5,7],Hh=[8.6,13.4,5.4];R.setSize(512,1024);window.FRAME=[W,Hh];
+for(const [i,[t,H,box,s]] of trees.entries()){const sc=new THREE.Scene();const lm=t.leavesMesh.material,bm=t.branchesMesh.material;
+ const L=new THREE.Mesh(t.leavesMesh.geometry,new THREE.MeshBasicMaterial({map:lm.map,alphaTest:.4,side:2}));const B=new THREE.Mesh(t.branchesMesh.geometry,new THREE.MeshBasicMaterial({map:bm.map}));
+ // inner leaves darker: cheap depth in the flat picture
+ L.material.onBeforeCompile=q=>{q.vertexShader=q.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vP;').replace('#include <begin_vertex>','#include <begin_vertex>\nvP=position;');q.fragmentShader=q.fragmentShader.replace('#include <common>','#include <common>\nvarying vec3 vP;').replace('#include <opaque_fragment>',`float dd=clamp(length((vP-vec3(0.,${(H*[.62,.55,.62][i]/s).toFixed(2)},0.))*vec3(1.,${[1,.35,1.1][i]},1.))/${(W[i]*.42/s).toFixed(2)},0.,1.);outgoingLight*=.45+.62*dd;\n#include <opaque_fragment>`)};
+ L.scale.setScalar(s);B.scale.setScalar(s);sc.add(L,B);const cam=new THREE.OrthographicCamera(-W[i]/2,W[i]/2,Hh[i],0,-50,50);cam.position.set(0,0,20);R.render(sc,cam);OUT['far'+i]=R.domElement.toDataURL('image/png');}
+window.DONE=1;
+</script>

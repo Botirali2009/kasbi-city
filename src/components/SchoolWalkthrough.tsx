@@ -1216,7 +1216,7 @@ export default function SchoolWalkthrough() {
             </button>
           </div>
 
-          <div className="mb-3 grid grid-cols-2 gap-1.5">
+          <div className="mb-3 grid grid-cols-3 gap-1.5">
             <button
               type="button"
               onClick={() => {
@@ -1234,6 +1234,20 @@ export default function SchoolWalkthrough() {
             <button
               type="button"
               onClick={() => {
+                engineRef.current?.setMapMode('kasbi');
+                setOpenPanel('none');
+              }}
+              className={`py-2 px-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                hud.mapMode === 'kasbi'
+                  ? 'bg-amber-600 text-white'
+                  : 'bg-white/8 text-slate-300 hover:bg-white/15'
+              }`}
+            >
+              Kasbi tumani
+            </button>
+            <button
+              type="button"
+              onClick={() => {
                 engineRef.current?.setMapMode('highway');
                 setOpenPanel('none');
               }}
@@ -1243,9 +1257,18 @@ export default function SchoolWalkthrough() {
                   : 'bg-white/8 text-slate-300 hover:bg-white/15'
               }`}
             >
-              Magistral (sinov)
+              Magistral
             </button>
           </div>
+          {hud.mapMode === 'kasbi' && (
+            <p className="mb-3 text-[11px] text-slate-400">
+              Xarita:{' '}
+              <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" className="underline">
+                © OpenStreetMap
+              </a>
+              , Overture Maps
+            </p>
+          )}
 
           <div className="space-y-3">
             {(['tashqi', 'asosiy', 'bloklar'] as const).map((groupKey) => (
@@ -1800,7 +1823,7 @@ export default function SchoolWalkthrough() {
                   </button>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 pt-0.5">
+                <div className="grid grid-cols-3 gap-2 pt-0.5">
                   <button
                     type="button"
                     onClick={() => {
@@ -1818,6 +1841,20 @@ export default function SchoolWalkthrough() {
                   <button
                     type="button"
                     onClick={() => {
+                      engineRef.current?.setMapMode('kasbi');
+                      handleResumeGame();
+                    }}
+                    className={`h-10 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                      hud.mapMode === 'kasbi'
+                        ? 'border-amber-400/60 bg-amber-500/20 text-amber-100'
+                        : 'border-white/10 bg-white/5 hover:bg-white/12 text-slate-300'
+                    }`}
+                  >
+                    Kasbi tumani
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
                       engineRef.current?.setMapMode('highway');
                       handleResumeGame();
                     }}
@@ -1827,7 +1864,7 @@ export default function SchoolWalkthrough() {
                         : 'border-white/10 bg-white/5 hover:bg-white/12 text-slate-300'
                     }`}
                   >
-                    Magistral shahar
+                    Magistral
                   </button>
                 </div>
 
@@ -2363,6 +2400,19 @@ export default function SchoolWalkthrough() {
                       className={`${hud.hasSave ? 'w-11' : 'flex-1'} h-11 flex items-center justify-center rounded-xl border border-sky-400/30 bg-sky-500/12 hover:bg-sky-500/25 text-sky-200 transition-colors cursor-pointer`}
                     >
                       <Car className="w-5 h-5" aria-hidden="true" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Kasbi tumani"
+                      title="Kasbi tumani"
+                      disabled={loading.active || !loading.ready}
+                      onClick={() => {
+                        engineRef.current?.launchWithMap('kasbi');
+                        requestDesktopPointerLock();
+                      }}
+                      className={`${hud.hasSave ? 'w-11' : 'flex-1'} h-11 flex items-center justify-center rounded-xl border border-amber-400/30 bg-amber-500/12 hover:bg-amber-500/25 text-amber-200 transition-colors cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed`}
+                    >
+                      <MapPin className="w-5 h-5" aria-hidden="true" />
                     </button>
                     <button
                       type="button"

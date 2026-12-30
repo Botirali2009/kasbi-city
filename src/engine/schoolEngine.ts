@@ -4,7 +4,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { clamp, FH, floorY, L1, NF, SPOTS } from './constants';
 import { createMaterialLibrary, type MaterialLibrary } from './materials';
-import { GeometryBuilder, type CollisionBox, type SurfaceEntry } from './geometryBuilder';
+import { GeometryBuilder, intoBox, outOfBox, type CollisionBox, type SurfaceEntry } from './geometryBuilder';
 import { buildMainBuilding, buildRoomPlateAtlas, buildSideBlocks } from './interiorBuilder';
 import { buildExteriorDynamic, buildExteriorStatic, type AnimatedFlag } from './exteriorBuilder';
 import { createDevZoneGroup, formatDevInfo, resolveLocationName } from './devZones';
@@ -39,6 +39,7 @@ import { buildCanteenBuffetAndGate, type CanteenBuffetHandle } from '../world/ca
 import { buildTransportSystem, type TransportHandle } from '../world/transportSystem';
 import { buildKasbiDistrict, type KasbiDistrictHandle } from '../world/kasbiDistrict';
 import { buildHighwayCityMap, type HighwayCityHandle } from '../world/highwayCityMap';
+import type { KasbiTown } from '../world/kasbi/town';
 import {
   buildShowroomStage,
   type GarageEnvironmentState,
@@ -239,6 +240,8 @@ declare global {
   }
 }
 
+type MapMode = 'school' | 'highway' | 'kasbi';
+
 export class SchoolEngine {
   private container: HTMLElement;
   private callbacks: EngineCallbacks;
@@ -302,6 +305,8 @@ export class SchoolEngine {
   private transport: TransportHandle | null = null;
   private kasbiDistrict: KasbiDistrictHandle | null = null;
   private highwayCity: HighwayCityHandle | null = null;
+  /** The real Mug'lon town, downloaded on the first visit. */
+  private town: KasbiTown | null = null;
   private showroom: ShowroomHandle | null = null;
   private showroomActive = false;
   /** Start menu shows the school by default; the garage showroom only when the player opens it. */
@@ -320,7 +325,7 @@ export class SchoolEngine {
   private selectedCarTint = false;
   private selectedCarConfig: CarCustomConfig = { ...DEFAULT_CAR_CONFIG };
   private schoolCol: CollisionBox[] = [];
-  private mapMode: 'school' | 'highway' = 'school';
+  private mapMode: MapMode = 'school';
   private schoolVisibilityBackups: Array<{ obj: THREE.Object3D; vis: boolean }> = [];
   private showroomVisibilityBackups: Array<{ obj: THREE.Object3D; vis: boolean }> = [];
   private npcTasks = new NpcTaskManager();
@@ -543,7 +548,7 @@ export class SchoolEngine {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 0.92;
     this.renderer.shadowMap.enabled = !this.isSoftwareGl && this.settings.shadows;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
     const width = Math.max(1, this.container.clientWidth || window.innerWidth);
     const height = Math.max(1, this.container.clientHeight || window.innerHeight);
@@ -1441,8 +1446,12 @@ export class SchoolEngine {
     this.showroomVisibilityBackups = [];
   }
 
-  public launchWithMap(mode: 'school' | 'highway'): void {
+  public launchWithMap(mode: MapMode): void {
     if (this.isPreloading) return;
+    if (mode === 'kasbi' && !this.town) {
+      void this.loadTown().then((ok) => ok && this.launchWithMap('kasbi'));
+      return;
+    }
     this.menuGarage = false;
     this.footsteps.unlock();
     this.exitShowroom();
@@ -1694,6 +1703,7 @@ export class SchoolEngine {
     this.streetYard?.setQuality(preset);
     this.kasbiDistrict?.setQuality(preset);
     this.highwayCity?.setQuality(preset);
+    this.town?.setQuality(preset);
     this.basketball?.setQuality(preset);
     this.heldItems?.setQuality(preset);
     this.stage2Modules.forEach((m) => m.setQuality(preset));
@@ -2127,10 +2137,11 @@ export class SchoolEngine {
       economy: this.economy.serialize(),
       academics: this.academics.serialize(),
       jobs: this.jobs.serialize(),
+      // Saved games start at the school, so a place on another map must not be kept.
       player: {
-        x: Number(this.pos.x.toFixed(3)),
-        y: Number(this.pos.y.toFixed(3)),
-        z: Number(this.pos.z.toFixed(3)),
+        x: this.mapMode === 'school' ? Number(this.pos.x.toFixed(3)) : 0,
+        y: this.mapMode === 'school' ? Number(this.pos.y.toFixed(3)) : 0.08,
+        z: this.mapMode === 'school' ? Number(this.pos.z.toFixed(3)) : 41.5,
         yaw: Number(this.yaw.toFixed(4)),
         pitch: Number(this.pitch.toFixed(4)),
         fly: this.fly,
@@ -2171,6 +2182,7 @@ export class SchoolEngine {
   private detectSurface(): SurfaceType {
     const x = this.pos.x;
     const z = this.pos.z;
+    if (this.mapMode === 'kasbi' && this.town) return this.town.surfaceAt(x, z);
     const y = this.pos.y;
 
     // Inside main building or side blocks
@@ -2208,7 +2220,7 @@ export class SchoolEngine {
   }
 
   private groundAt(x: number, z: number, curY: number): number {
-    if (this.mapMode === 'highway') return 0.06;
+    if (this.mapMode !== 'school') return 0.06;
     let best = 0;
     const elevY = this.elevator?.getFloorHeightAt(x, z);
     if (elevY !== null && elevY !== undefined && elevY <= curY + 0.72 && elevY > best) {
@@ -2256,8 +2268,9 @@ export class SchoolEngine {
 
   private collide(nx: number, nz: number, py: number): [number, number] {
     const lim = this.mapMode === 'highway' ? 232 : 155;
-    let x = clamp(nx, -lim, lim);
-    let z = clamp(nz, -lim, lim);
+    const edge = this.mapMode === 'kasbi' ? this.town?.bounds : undefined;
+    let x = edge ? clamp(nx, edge.minX, edge.maxX) : clamp(nx, -lim, lim);
+    let z = edge ? clamp(nz, edge.minZ, edge.maxZ) : clamp(nz, -lim, lim);
     const r = this.PLAYER_R;
     const footY = py + 0.48;
     const headY = py + this.EYE_H;
@@ -2266,12 +2279,16 @@ export class SchoolEngine {
       for (let i = 0; i < this.col.length; i++) {
         const c = this.col[i];
         if (headY <= c[4] || footY >= c[5]) continue;
+        if (c[6]) [x, z] = intoBox(c, x, z);
         const cx = Math.max(c[0], Math.min(x, c[2]));
         const cz = Math.max(c[1], Math.min(z, c[3]));
         const dx = x - cx;
         const dz = z - cz;
         const distSq = dx * dx + dz * dz;
-        if (distSq >= r * r) continue;
+        if (distSq >= r * r) {
+          if (c[6]) [x, z] = outOfBox(c, x, z);
+          continue;
+        }
         if (distSq > 1e-6) {
           const d = Math.sqrt(distSq);
           const push = r - d;
@@ -2288,6 +2305,7 @@ export class SchoolEngine {
           else if (m === dzN) z = c[1] - r;
           else z = c[3] + r;
         }
+        if (c[6]) [x, z] = outOfBox(c, x, z);
       }
     }
     // Also resolve closed interactive door & open window collisions + elevator shaft/door safety collisions (school map only)
@@ -2311,19 +2329,71 @@ export class SchoolEngine {
     return [x, z];
   }
 
-  public setMapMode(mode: 'school' | 'highway'): void {
+  /** Downloads the town behind the loading screen. Resolves to false when that fails. */
+  private async loadTown(): Promise<boolean> {
+    const gen = this.preloadGen;
+    this.isPreloading = true;
+    const say = (percent: number, detail: string) => this.emitLoading({ active: true, ready: false, percent, stage: 'Kasbi tumani yuklanmoqda...', detail });
+    say(15, '');
+    try {
+      const { createKasbiTown } = await import('../world/kasbi/town');
+      say(35, "Yo'llar va uylar");
+      const town = await createKasbiTown(this.settings.quality);
+      if (this.disposed) {
+        town.dispose();
+        return false;
+      }
+      say(75, 'Mahalla');
+      await this.nextFrame();
+      town.fill(town.start.x, town.start.z, 210);
+      town.group.visible = false;
+      this.scene.add(town.group);
+      this.town = town;
+      say(92, '');
+      await this.nextFrame();
+      if (!this.isSoftwareGl && !this.contextLost) {
+        town.group.visible = true;
+        const ready = this.renderer.compileAsync(town.group, this.camera, this.scene).catch(() => undefined);
+        town.group.visible = false;
+        await Promise.race([ready, new Promise((r) => window.setTimeout(r, 6000))]);
+      }
+      return !this.disposed;
+    } catch (e) {
+      console.warn('Kasbi town could not be loaded', e);
+      this.showToast("Xarita yuklanmadi. Internetni tekshiring");
+      return false;
+    } finally {
+      if (gen === this.preloadGen) {
+        this.isPreloading = false;
+        this.emitLoading({ active: false, ready: true, percent: 100, stage: '', detail: '' });
+      }
+    }
+  }
+
+  public setMapMode(mode: MapMode): void {
     if (!this.highwayCity) return;
+    if (mode === 'kasbi' && !this.town) {
+      if (!this.isPreloading) void this.loadTown().then((ok) => ok && this.setMapMode('kasbi'));
+      return;
+    }
     this.transport?.exitCurrentVehicle();
     const prevMode = this.mapMode;
     this.mapMode = mode;
 
-    if (mode === 'highway') {
-      // Hide heavy school geometry & NPCs while driving in Highway City
-      if (prevMode !== 'highway') {
+    this.interactionRegistry.setOnly(mode === 'school' ? null : 'vehicle_');
+    // The town is long and wide: a slightly later near plane keeps far walls from flickering.
+    this.camera.near = mode === 'kasbi' ? 0.12 : 0.05;
+    this.camera.updateProjectionMatrix();
+    if (this.town) this.town.group.visible = mode === 'kasbi';
+    this.highwayCity.group.visible = mode === 'highway';
+    if (mode !== 'school') {
+      // Hide heavy school geometry & NPCs while driving on another map
+      if (prevMode === 'school') {
         this.schoolVisibilityBackups = [];
         for (const child of this.scene.children) {
           if (
             child === this.highwayCity.group ||
+            child === this.town?.group ||
             child === this.transport?.group ||
             child === this.showroom?.group ||
             child === this.skyMesh ||
@@ -2341,30 +2411,46 @@ export class SchoolEngine {
           }
         }
       }
-      this.highwayCity.group.visible = true;
       if (this.npcs) this.npcs.group.visible = false;
       if (this.taskMarker) this.taskMarker.visible = false;
       this.roomDimAmount = 0;
       this.roomLocalLight.intensity = 0;
-      // CRITICAL: swap BOTH player AND transport vehicle colliders to highwayCity.colliders!
-      this.col = this.highwayCity.colliders;
-      this.transport?.setColliders(this.highwayCity.colliders);
-      this.transport?.setMapMode('highway');
       this.footsteps.updateAmbient(0.016, 1.0, false, 0);
-      this.pos.set(-4.0, 0.08, 12.8);
+      if (mode === 'kasbi' && this.town) {
+        // On the pavement beside the car, looking at it.
+        const { x, z, yaw } = this.town.start;
+        const px = x - Math.cos(yaw) * 2.4 - Math.sin(yaw) * 1.9;
+        const pz = z + Math.sin(yaw) * 2.4 - Math.cos(yaw) * 1.9;
+        this.town.fill(px, pz, 210);
+        this.col = this.town.update(0, px, pz) ?? this.col;
+        this.transport?.setColliders(this.col);
+        this.transport?.setMapMode('kasbi', this.town);
+        this.pos.set(px, 0.08, pz);
+        this.yaw = Math.atan2(px - x, pz - z) - 0.12;
+      } else {
+        // CRITICAL: swap BOTH player AND transport vehicle colliders to highwayCity.colliders!
+        this.col = this.highwayCity.colliders;
+        this.transport?.setColliders(this.highwayCity.colliders);
+        this.transport?.setMapMode('highway');
+        this.pos.set(-4.0, 0.08, 12.8);
+        this.yaw = -Math.PI * 0.14;
+      }
       this.smoothEyeY = 0.08;
-      this.yaw = -Math.PI * 0.14;
       this.targetYaw = this.yaw;
       this.pitch = 0.0;
       this.targetPitch = 0.0;
       this.fly = false;
-      this.showToast('Magistral shahar — mashina tanlangan');
+      this.showToast(mode === 'kasbi' ? "Kasbi tumani, Mug'lon" : 'Magistral shahar — mashina tanlangan');
     } else {
       for (const entry of this.schoolVisibilityBackups) {
         entry.obj.visible = entry.vis;
       }
       this.schoolVisibilityBackups = [];
-      this.highwayCity.group.visible = false;
+      if (prevMode === 'kasbi') {
+        this.sunLight.position.sub(this.sunLight.target.position);
+        this.sunLight.target.position.set(0, 0, 0);
+        this.sunLight.target.updateMatrixWorld();
+      }
       this.col = this.schoolCol;
       this.transport?.setColliders(this.schoolCol);
       this.transport?.setMapMode('school');
@@ -3459,9 +3545,11 @@ export class SchoolEngine {
   }
 
   private emitHud(): void {
-    const isHwy = this.mapMode === 'highway';
+    const isHwy = this.mapMode !== 'school';
     const location = isHwy
-      ? 'Magistral shahar · Sinov'
+      ? this.mapMode === 'kasbi' && this.town
+        ? this.town.placeName(this.pos.x, this.pos.z)
+        : 'Magistral shahar · Sinov'
       : resolveLocationName(this.pos.x, this.pos.y, this.pos.z, this.fly, this.rooms);
     const dev = formatDevInfo(this.pos.x, this.pos.y, this.pos.z, this.yaw, this.fly, this.rooms);
     const currentFloor = isHwy ? 1 : clamp(Math.round((this.pos.y - L1) / FH) + 1, 1, NF);
@@ -3901,6 +3989,19 @@ export class SchoolEngine {
         streetYard: this.streetYard,
       });
 
+      if (this.mapMode === 'kasbi' && !this.lowPolishActive) {
+        // The sun's shadow window travels with the player, in steps so that shadow edges stay still.
+        const sx = Math.round(this.pos.x / 8) * 8;
+        const sz = Math.round(this.pos.z / 8) * 8;
+        const t = this.sunLight.target.position;
+        if (t.x !== sx || t.z !== sz) {
+          this.sunLight.position.x += sx - t.x;
+          this.sunLight.position.z += sz - t.z;
+          t.set(sx, 0, sz);
+          this.sunLight.target.updateMatrixWorld();
+        }
+      }
+
       const zLight =
         this.mapMode === 'school'
           ? this.archDetails?.getZoneLightState(this.pos.x, this.pos.y, this.pos.z)
@@ -3908,11 +4009,13 @@ export class SchoolEngine {
       const wantDim = zLight && zLight.zoneId !== null && !zLight.lit ? 1 : 0;
       this.roomDimAmount += (wantDim - this.roomDimAmount) * (1 - Math.exp(-8 * dt));
       const d = this.roomDimAmount;
-      this.scene.environmentIntensity = dn.envBase * (1 - 0.78 * d);
-      this.hemiLight.intensity = dn.hemiBase * (1 - 0.68 * d);
+      // In the open town the sun leads and the sky only fills, so that things cast real shadows.
+      const open = this.mapMode === 'kasbi';
+      this.scene.environmentIntensity = dn.envBase * (open ? 0.42 : 1 - 0.78 * d);
+      this.hemiLight.intensity = dn.hemiBase * (open ? 0.7 : 1 - 0.68 * d);
       this.ambLight.intensity = dn.ambBase * (1 - 0.55 * d);
       this.fillLight.intensity = dn.fillBase * (1 - 0.72 * d);
-      this.sunLight.intensity = dn.sunBase * (1 - 0.58 * d);
+      this.sunLight.intensity = dn.sunBase * (open ? 2.9 : 1 - 0.58 * d);
       if (zLight && zLight.zoneId !== null) {
         this.roomLocalLight.position.set(zLight.centerX, zLight.centerY, zLight.centerZ);
         this.roomLocalLight.intensity = 0.52 * (1 - d);
@@ -3961,6 +4064,7 @@ export class SchoolEngine {
         const nightLvl = gMin >= 20 * 60 || gMin < 6 * 60 ? 1 : gMin >= 18.5 * 60 ? (gMin - 18.5 * 60) / 90 : 0;
         if (this.mapMode === 'school') this.kasbiDistrict?.setNightLevel(nightLvl);
         this.highwayCity?.setNightLevel(nightLvl);
+        this.town?.setNightLevel(nightLvl);
         const tlPhase = this.streetYard?.getTrafficLightPhase() ?? 'green';
         let throttle = 0;
         let steer = 0;
@@ -4006,6 +4110,14 @@ export class SchoolEngine {
           this.settings.sound && this.started && !this.paused,
         );
         if (this.mapMode === 'highway') this.highwayCity?.update(dt);
+        if (this.mapMode === 'kasbi' && this.town) {
+          const walls = this.town.update(this.paused ? 0 : dt, this.pos.x, this.pos.z);
+          if (walls) {
+            this.col = walls;
+            this.transport.setColliders(walls);
+          }
+          this.skyMesh.position.set(this.pos.x, 0, this.pos.z);
+        }
         if (rideCam) {
           this.pos.copy(rideCam.vehiclePos);
           if (this.mapMode === 'highway' && this.highwayCity) {
@@ -4209,6 +4321,8 @@ export class SchoolEngine {
     this.kasbiDistrict?.dispose();
     this.kasbiDistrict = null;
     this.highwayCity?.dispose();
+    this.town?.dispose();
+    this.town = null;
     this.showroom?.dispose();
     this.showroomEnvRT?.dispose();
     disposeCarTemplates();
