@@ -108,8 +108,8 @@ export async function createKasbiTown(initial: QualityPreset): Promise<KasbiTown
   const roads = new RoadNet(data);
   const special = landmarks(data);
 
-  // Boards on two public buildings.
-  const board = (x: number, z: number, row: number) => {
+  // Boards on the public buildings.
+  const board = (x: number, z: number, row: number, layer: number = TEX.boards) => {
     let best: { b: TownTile['buildings'][number]; d: number } | null = null;
     for (const t of data.tiles.values()) for (const b of t.buildings) if (b.kind === BUILDING.public) {
       const d = Math.hypot(b.x - x, b.z - z);
@@ -130,9 +130,11 @@ export async function createKasbiTown(initial: QualityPreset): Promise<KasbiTown
     const y0 = b.h - 0.6;
     const y1 = y0 + half / 4;
     const key = `${Math.floor(b.x / TILE)},${Math.floor(b.z / TILE)}`;
-    special.draw.set(key, [...(special.draw.get(key) ?? []), (_, d) => d.quad(at(-half, y0), at(half, y0), at(half, y1), at(-half, y1), [0, 1, (7 - row) / 8, (8 - row) / 8], WHITE, TEX.boards, 1)]);
+    special.draw.set(key, [...(special.draw.get(key) ?? []), (_, d) => d.quad(at(-half, y0), at(half, y0), at(half, y1), at(-half, y1), [0, 1, (7 - row) / 8, (8 - row) / 8], WHITE, layer, 1)]);
   };
-  board(20, -40, 6);
+  board(660, -291, 6);
+  board(1710, 220, 0, TEX.boards2);
+  board(1532, 230, 3, TEX.boards2);
   board(1100, 700, 7);
 
   // Bus stops on both sides of the main road, a little after the junction.
@@ -465,11 +467,16 @@ export async function createKasbiTown(initial: QualityPreset): Promise<KasbiTown
   };
 
   const names: Array<[number, number, number, string]> = [
-    [data.place.hand.bazaar[0], data.place.hand.bazaar[1], 46, 'Bozor'],
+    [data.place.hand.bazaar[0], data.place.hand.bazaar[1], 70, 'Bozor'],
+    [1710, 190, 120, 'Markaziy shifoxona'],
+    [660, -245, 62, 'Hokimlik maydoni'],
+    [data.place.hand.stadium[0], data.place.hand.stadium[1], 105, 'Stadion'],
+    [data.place.hand.stadium2[0], data.place.hand.stadium2[1], 68, 'Sport majmuasi'],
     [data.place.hand.teahouse[0], data.place.hand.teahouse[1], 16, 'Choyxona'],
     [data.place.mosque[0][0], data.place.mosque[0][1], 60, "Jome masjidi"],
     [data.place.mosque[1][0], data.place.mosque[1][1], 45, 'Mulla Nur masjidi'],
     [51, 13, 60, 'Markaziy chorraha'],
+    [1160, 60, 170, "Istirohat bog'i"],
     ...data.place.school.map(([x0, z0, x1, z1], i): [number, number, number, string] => [(x0 + x1) / 2, (z0 + z1) / 2, Math.hypot(x1 - x0, z1 - z0) / 2, i === 0 ? 'Kollej' : '13-maktab']),
   ];
 
@@ -508,7 +515,15 @@ export async function createKasbiTown(initial: QualityPreset): Promise<KasbiTown
       wallsAt.z = z;
       return near(x, z);
     },
-    placeName: (x, z) => names.find(([nx, nz, r]) => Math.hypot(x - nx, z - nz) < r)?.[3] ?? "Mug'lon shaharchasi",
+    placeName: (x, z) => {
+      const place = names.find(([nx, nz, r]) => Math.hypot(x - nx, z - nz) < r)?.[3];
+      if (place) return place;
+      const spot = roads.nearest(x, z);
+      const { cls } = data.edges[spot.edge];
+      const p = roads.point(spot, 0, null);
+      if (cls < 2 && Math.hypot(p.x - x, p.z - z) < 16) return cls === 0 ? "Mustaqillik shoh ko'chasi" : Math.abs(x) < 170 ? "Amir Temur ko'chasi" : "Mug'lon shaharchasi";
+      return "Mug'lon shaharchasi";
+    },
     surfaceAt,
     sleep: () => {
       wallsAt.x = Infinity;

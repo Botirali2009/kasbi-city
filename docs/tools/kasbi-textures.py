@@ -211,20 +211,23 @@ def gate(base, trim, ornament):
 add(gate((44, 92, 74), (196, 178, 110), True))  # 15 green gate
 add(gate((104, 62, 44), (204, 186, 140), False))  # 16 brown gate
 
-# 17 boards over shops and public buildings, eight rows
-im, d = canvas((255, 255, 255)); g = Image.new('L', im.size, 0); gd = ImageDraw.Draw(g)
-BOARDS = [('OZIQ-OVQAT', (22, 122, 70), (255, 255, 255)), ('DORIXONA', (246, 250, 247), (18, 138, 74)), ('NON', (150, 74, 28), (255, 232, 180)),
-          ('CHOYXONA', (22, 84, 128), (255, 255, 255)), ('SARTAROSHXONA', (40, 40, 46), (240, 206, 120)), ('BOZOR', (186, 50, 40), (255, 255, 255)),
-          ('KASBI TUMANI HOKIMLIGI', (238, 240, 243), (22, 60, 128)), ('MAKTAB', (238, 240, 243), (22, 60, 128))]
-for i, (text, bg, fg) in enumerate(BOARDS):
-    y = i * 128
-    d.rectangle((0, y, 1023, y + 127), fill=bg); d.rectangle((6, y + 6, 1017, y + 121), outline=tuple(int(v * .8) for v in bg), width=5)
-    s = 84
-    while d.textlength(text, font=font(s)) > 940: s -= 2
-    for dr, col in ((d, fg), (gd, 255)): dr.text((512, y + 64), text, font=font(s), fill=col, anchor='mm')
-    gd.rectangle((0, y, 1023, y + 127), outline=0, width=2)
-g = Image.fromarray(np.maximum(np.asarray(g), 70).astype(np.uint8))
-add(im, g)
+def boards(rows):
+    """Boards over shops and public buildings, eight rows."""
+    im, d = canvas((255, 255, 255)); g = Image.new('L', im.size, 0); gd = ImageDraw.Draw(g)
+    for i, (text, bg, fg) in enumerate(rows):
+        y = i * 128
+        d.rectangle((0, y, 1023, y + 127), fill=bg); d.rectangle((6, y + 6, 1017, y + 121), outline=tuple(int(v * .8) for v in bg), width=5)
+        s = 84
+        while d.textlength(text, font=font(s)) > 940: s -= 2
+        for dr, col in ((d, fg), (gd, 255)): dr.text((512, y + 64), text, font=font(s), fill=col, anchor='mm')
+        gd.rectangle((0, y, 1023, y + 127), outline=0, width=2)
+    return im, Image.fromarray(np.maximum(np.asarray(g), 70).astype(np.uint8))
+
+
+PALE, NAVY, WHITE = (238, 240, 243), (22, 60, 128), (255, 255, 255)
+add(*boards([('OZIQ-OVQAT', (22, 122, 70), WHITE), ('DORIXONA', (246, 250, 247), (18, 138, 74)), ('NON', (150, 74, 28), (255, 232, 180)),
+             ('CHOYXONA', (22, 84, 128), WHITE), ('SARTAROSHXONA', (40, 40, 46), (240, 206, 120)), ('BOZOR', (186, 50, 40), WHITE),
+             ('KASBI TUMANI HOKIMLIGI', PALE, NAVY), ('MAKTAB', PALE, NAVY)]))  # 17
 
 # 18 road signs, four by two: give way, main road, crossing, children, 40, stop, bus stop, back of a sign
 im, d = canvas((120, 124, 128)); C = 256
@@ -277,6 +280,8 @@ def girih():
 
 
 add(girih())  # 21
+add(*boards([('MARKAZIY SHIFOXONA', (246, 250, 248), (176, 30, 36)), ('STADION', (24, 84, 150), WHITE), ("ISTIROHAT BOG'I", (26, 110, 62), WHITE), ('POLIKLINIKA', (246, 250, 248), (176, 30, 36)),
+             ('TEZ TIBBIY YORDAM', (190, 34, 38), WHITE), ('SUPERMARKET', (222, 120, 22), WHITE), ('KIYIMLAR', (90, 44, 110), WHITE), ('MEBEL', (92, 58, 36), WHITE)]))  # 22
 print(len(layers), 'layers')
 s = Image.new('RGB', (6 * 256, 4 * 256))
 for i, l in enumerate(layers): s.paste(l.convert('RGB').resize((256, 256)), (i % 6 * 256, i // 6 * 256))

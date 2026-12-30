@@ -124,5 +124,7 @@ Yangi xarita "Kasbi tumani" (`mapMode: 'kasbi'`), Mug'lon shaharchasi, 3,4 x 3,2
 - Manba: Overture Maps (OpenStreetMap va Microsoft binolari). `docs/tools/kasbi-fetch.py` oladi, `kasbi-map.py` bitta binar faylga yig'adi. Fayl o'zgarsa `src/world/kasbi/kasbiFiles.ts` dagi raqamni oshirish shart (kesh).
 - Kod: `src/world/kasbi`. `town.ts` 200 m kvadratlarni o'yinchi atrofida quradi, `tileBuilder.ts` ko'rinish, `landmarks.ts` masjid, bozor, choyxona, bekat, `roads.ts` trafik yo'li va svetofor.
 - Devorlar burchak ostida ham bo'ladi: `CollisionBox` ning 7-qiymati burchak.
-- Taxminiy joylar: bozor, choyxona, hokimiyat binosi va bekatlar. Haqiqiy suratlar bilan hali solishtirilmagan; foydalanuvchidan nuqta yoki surat kerak. Kichik mahalla ko'chalari ochiq xaritada yo'q.
+- Sun'iy yo'ldosh suratiga (Esri World Imagery, faqat ko'z bilan qarab) solishtirildi. Ochiq ma'lumotda yo'q narsalar `docs/tools/kasbi-hand.py` da: 108 ko'cha (jami 101 km), yopiq bozor, maydon va favvora, ikki stadion, istirohat bog'i va ko'l, shifoxona hovlisi, 5-9 qavatli uylar.
+- Shifoxona o'rni: hokimlik e'lonidagi "Mustaqillik shoh ko'chasi Markaziy shifoxona chorrahasigacha" va suratdagi majmua bo'yicha. Hokimlik binosi (markaziy maydon) va choyxona o'rni taxmin.
+- Ixtisoslashtirilgan maktab (Oqqamish MFY, 1-uy) o'rni aniqlanmagan: suratda bir nechta maktab binosi bor, foydalanuvchi ko'rsatadi.
 - Qolgani: ko'chada odamlar (4-bosqich), kichik xarita.

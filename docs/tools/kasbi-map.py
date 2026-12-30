@@ -2,6 +2,7 @@
 
 Input: parquet extracts of the Overture Maps release (OpenStreetMap + Microsoft buildings, ODbL), made by kasbi-fetch.py.
   python3 docs/tools/kasbi-map.py <folder with *.parquet> public/world/kasbi.bin [preview.png [x0,z0,x1,z1]]
+Streets, squares and houses missing in the open data are in kasbi-hand.py (read off satellite pictures).
 Needs pyarrow, shapely, numpy, pillow (preview only).
 
 World frame: metres, x east, z south, origin beside the main junction. File: gzip of a uint32 header length, a JSON header
@@ -13,6 +14,10 @@ from shapely.geometry import Polygon, LineString, Point, MultiPolygon, box
 from shapely.ops import unary_union, linemerge, substring
 from shapely.strtree import STRtree
 from shapely import affinity
+
+sys.path.insert(0, __file__.rsplit('/', 1)[0])
+from importlib import import_module
+hand = import_module('kasbi-hand')
 
 LON0, LAT0 = 65.4030, 38.9231
 KX, KZ = 111320 * math.cos(math.radians(LAT0)), 110990
@@ -70,11 +75,61 @@ for e in edges:
         if l.length > 1: inside.append(e[:4] + [l])
 edges = inside
 
+# Lanes drawn by hand: their ends snap to the nearest street, and every crossing becomes a junction.
+code, width, speed = ROAD['residential']
+osm = [e[4] for e in edges]
+drawn = [LineString(l) for l in hand.LANES]
+def snap(l, i):
+    c = list(l.coords)
+    for k in (0, -1):
+        p = Point(c[k]); others = osm + drawn[:i] + drawn[i + 1:]
+        t = min(others, key=lambda o: o.distance(p)); d = t.distance(p)
+        if d > 26: continue
+        q = t.interpolate(t.project(p)); q = (q.x, q.y)
+        for end in (t.coords[0], t.coords[-1]):
+            if math.dist(end, q) < 5: q = end
+        if d < 7: c[k] = q
+        elif k == 0: c.insert(0, q)
+        else: c.append(q)
+    return LineString([p for j, p in enumerate(c) if j == 0 or math.dist(p, c[j - 1]) > .3])
+for i in range(len(drawn)): drawn[i] = snap(drawn[i], i)
+edges += [[code, width, speed, False, l] for l in drawn]
+cuts = collections.defaultdict(list)
+for i in range(len(osm), len(edges)):
+    a = edges[i][4]
+    for j, e in enumerate(edges):
+        b = e[4]
+        if j == i or a.distance(b) > .6: continue
+        x = a.intersection(b)
+        pts = [q for q in getattr(x, 'geoms', [x]) if q.geom_type == 'Point'] if not x.is_empty else []
+        pts += [Point(c) for c in (a.coords[0], a.coords[-1]) if b.distance(Point(c)) < .6] + [Point(c) for c in (b.coords[0], b.coords[-1]) if a.distance(Point(c)) < .6]
+        for q in pts:
+            q = (q.x, q.y)
+            for end in (a.coords[0], a.coords[-1], b.coords[0], b.coords[-1]):
+                if math.dist(end, q) < 4: q = end; break
+            cuts[i].append(q); cuts[j].append(q)
+split = []
+for i, e in enumerate(edges):
+    l = e[4]; at = [(0, l.coords[0]), (l.length, l.coords[-1])]
+    for q in cuts[i]:
+        t = l.project(Point(q))
+        if all(abs(t - u) > 3 for u, _ in at): at.append((t, q))
+    at.sort()
+    for (a, p), (b, q) in zip(at, at[1:]):
+        m = substring(l, a, b)
+        if m.length > .5: split.append(e[:4] + [LineString([p, *m.coords[1:-1], q])] + [i >= len(osm)])
+print('hand lanes', len(drawn), 'pieces', sum(e[5] for e in split))
+ends = collections.Counter(tuple(round(v) for v in e[4].coords[k]) for e in split for k in (0, -1))
+edges = [e[:5] for e in split if not (e[5] and e[4].length < 14 and min(ends[tuple(round(v) for v in e[4].coords[k])] for k in (0, -1)) < 2)]
+
 nodes, node_pt = {}, []
 def node(p):
-    k = (round(p[0] * 2), round(p[1] * 2))
-    if k not in nodes:
-        nodes[k] = len(node_pt); node_pt.append((p[0], p[1]))
+    k = (round(p[0]), round(p[1]))
+    for i in (0, -1, 1):
+        for j in (0, -1, 1):
+            n = nodes.get((k[0] + i, k[1] + j))
+            if n is not None and math.dist(node_pt[n], p) < .8: return n
+    nodes[k] = len(node_pt); node_pt.append((p[0], p[1]))
     return nodes[k]
 graph = [(node(e[4].coords[0]), node(e[4].coords[-1]), e) for e in edges]
 # Drop the pieces that do not hang together with the town.
@@ -114,8 +169,10 @@ all_road = unary_union([paved, dirt])
 road_tree_g = [e[4] for _, _, e in graph]; road_tree = STRtree(road_tree_g)
 
 # ---------------------------------------------------------------- places set by hand (not in the open data): x, z, yaw, half sizes
-HAND = {'bazaar': (118, -52, -0.10, 36, 24), 'teahouse': (92, -92, -0.10, 9, 8)}
+HAND = hand.SITES
 sites = unary_union([shapely.transform(box(-w, -d, w, d), lambda p, x=x, z=z, t=t: np.column_stack([x + p[:, 0] * math.cos(t) - p[:, 1] * math.sin(t), z + p[:, 0] * math.sin(t) + p[:, 1] * math.cos(t)])) for x, z, t, w, d in HAND.values()]).buffer(2)
+lawns, paths, ponds, grounds = ([Polygon(p) for p in v] for v in (hand.LAWNS, hand.PATHS, hand.PONDS, hand.PITCHES))
+parks = unary_union(lawns + paths + ponds + grounds); shapely.prepare(parks)
 
 # ---------------------------------------------------------------- land use and water
 fields, orchards, pitches, schools, homes = [], [], [], [], []
@@ -134,7 +191,9 @@ water = []
 for r, g in rows('water'):
     for l in lines(g.intersection(AREA)):
         if l.length > 8: water.append((l.simplify(0.3), 5.0 if r['class'] == 'canal' else 1.6))
-canal = unary_union([l.buffer(w / 2) for l, w in water])
+pond = unary_union(ponds)
+canal = unary_union([l.buffer(w / 2) for l, w in water] + ponds)
+pitches += grounds
 
 # ---------------------------------------------------------------- buildings: every footprint becomes a few boxes
 def boxes_of(p):
@@ -155,10 +214,10 @@ def boxes_of(p):
         for x in sorted(v):
             if not out or x - out[-1] > 0.9: out.append(x)
         return out
-    xs, zs = ticks([x for x, _ in q.exterior.coords]), ticks([z for _, z in q.exterior.coords])
+    rim = [c for r in (q.exterior, *q.interiors) for c in r.coords]; xs, zs = ticks([x for x, _ in rim]), ticks([z for _, z in rim])
     free = {(i, j) for i in range(len(xs) - 1) for j in range(len(zs) - 1) if q.contains(Point((xs[i] + xs[i + 1]) / 2, (zs[j] + zs[j + 1]) / 2))}
     res = []
-    while free and len(res) < 4:
+    while free and len(res) < (9 if q.interiors else 4):
         top = None
         for i, j in free:
             i1 = i
@@ -189,8 +248,12 @@ keep_g = all_road.buffer(0.7)
 shapely.prepare(keep_g)
 mosques = []
 raw = 0
-for r, g in rows('building'):
+no_house = unary_union(lawns[:2] + ponds + grounds)  # marks that the open data takes for houses
+known = unary_union([Point(b[0], b[1]).buffer(3) for b in hand.BUILDINGS])
+extra = [rect([*b[:5]]) for b in hand.BUILDINGS]
+for r, g in [*rows('building'), *(({}, p) for p in extra)]:
     for p in polys(g):
+        if r and (p.intersects(known) or p.intersection(no_house).area > p.area * .3): continue
         if p.area < 7 or not AREA.contains(p) or p.intersects(sites): continue
         raw += 1
         sub = r.get('class')
@@ -225,8 +288,14 @@ for r, g in rows('building'):
             elif code <= MAJOR and gap < 22 and 18 < area < 420 and min(b[2], b[3]) > 2: kind = 2
             elif area < 24: kind = 1
             else: kind = 0
+            tall = next(((f, red) for x, z, w, d, _, f, red in hand.BUILDINGS if abs(x - b[0]) < w and abs(z - b[1]) < d and not r), None) or next(((f, red) for x, z, f, red in hand.FLOORS if p.distance(Point(x, z)) < 1.5), None)
+            if tall is None and area > 90 and any(x0 < cen.x < x1 and z0 < cen.y < z1 for x0, z0, x1, z1 in hand.FLATS): tall = (2, 0)
+            if tall: kind = 3 if tall[0] else 2
             h = {0: 3.3 + rnd.random() * 0.6, 1: 2.3 + rnd.random() * 0.4, 2: 3.7 + rnd.random() * 0.8, 3: 7.2, 4: 6.0 + rnd.random() * 1.5, 5: 6.5}[kind]
             if kind == 0 and area > 90 and rnd.random() < 0.1: h = 6.6
+            if tall and tall[0]: h = tall[0] * 3.6
+            if any(p.distance(Point(q)) < 1.5 for q in hand.SOUTH): front = max(range(4), key=lambda i: (s, -s, c, -c)[i])
+            if tall and tall[1]: front += 4  # red roof
             B.append(b + [h, kind, front, rnd.randrange(256)])
         if sub == 'mosque': mosques.append((cen.x, cen.y, p.area))
 print('footprints', raw, 'boxes', len(B), collections.Counter(b[6] for b in B), 'mosques', mosques)
@@ -246,7 +315,7 @@ VERGE = {0: 6.2, 1: 5.2, 2: 4.2, 3: 1.7, 4: 1.0}
 W, gates = [], []  # x0,z0,x1,z1, height, kind(0 wall, 1 gate, 2 school fence, 3 canal: height is its width), style
 shapely.prepare(house_zone)
 block = unary_union([sites, all_road.buffer(1.0), built.buffer(0.25), canal.buffer(0.8), walk.buffer(0.2)])
-blocked_zone = unary_union([q.buffer(2) for q, _ in schools] + list(special.values()) + fields + orchards)
+blocked_zone = unary_union([q.buffer(2) for q, _ in schools] + list(special.values()) + fields + orchards + [parks.buffer(3)])
 def lots(l, style_seed):
     """Cuts one stretch of street front into yards, each with its own wall and a gate."""
     r = random.Random(style_seed); at = 0
@@ -311,8 +380,8 @@ gardens = unary_union(hovli)
 def forecourt(b):
     i = road_tree.nearest(Point(b[0], b[1])); l = road_tree_g[i]; gap = l.distance(Point(b[0], b[1])) + 1
     if b[6] != 2 or gap > 40: return rect(b, 3)
-    c, s_ = math.cos(b[4]), math.sin(b[4]); u, v = [(1, 0), (-1, 0), (0, 1), (0, -1)][b[7]]; k = gap / 2
-    return rect(b, 1.5).union(rect([b[0] + (u * c - v * s_) * k, b[1] + (u * s_ + v * c) * k, k if b[7] < 2 else b[2], b[3] if b[7] < 2 else k, b[4]], .5))
+    c, s_ = math.cos(b[4]), math.sin(b[4]); u, v = [(1, 0), (-1, 0), (0, 1), (0, -1)][b[7] & 3]; k = gap / 2
+    return rect(b, 1.5).union(rect([b[0] + (u * c - v * s_) * k, b[1] + (u * s_ + v * c) * k, k if b[7] & 3 < 2 else b[2], b[3] if b[7] & 3 < 2 else k, b[4]], .5))
 apron = unary_union([forecourt(b) for b in B if b[6] in (2, 3, 4)])
 print('yards', len(hovli))
 for q, _ in schools:
@@ -328,6 +397,13 @@ for l, w in water:  # cars and people do not fall into the big canal; roads brid
         for m in lines(l.difference(all_road.buffer(0.6))):
             for p, q in zip(m.coords, m.coords[1:]):
                 if math.dist(p, q) > .5: W.append((*p, *q, w, 3, 0))
+for q in ponds:
+    c = list(q.buffer(-.4).exterior.coords); W += [(*a, *b, .8, 3, 0) for a, b in zip(c, c[1:])]
+for l in hand.FENCES:
+    l = LineString(l).difference(all_road.buffer(.6)); n = max(1, round(l.length / 12))
+    for m in lines(l):
+        n = max(1, round(m.length / 12)); c = [m.interpolate(i / n, normalized=True) for i in range(n + 1)]
+        W += [(a.x, a.y, b.x, b.y, 1.8, 2, 0) for a, b in zip(c, c[1:])]
 print('wall pieces', len(W), 'gates', len(gates))
 
 # ---------------------------------------------------------------- junctions: signals, crossings, signs
@@ -454,6 +530,7 @@ for a, b, e in graph:
             for at in np.arange(14 if sd > 0 else 30, e[4].length - 8, 32):
                 p = e[4].offset_curve(sd * (e[1] / 2 + .7)).interpolate(float(at)); c0 = e[4].interpolate(e[4].project(p))
                 if free(p.x, p.y, .2, 0): lamps.append((p.x, p.y, math.atan2(c0.x - p.x, c0.y - p.y)))
+walk_paths = unary_union(paths + grounds).buffer(1.5); shapely.prepare(walk_paths)
 T = []  # x, z, kind (0 round, 1 poplar, 2 fruit), size
 grid = collections.defaultdict(list)
 def tree(x, z, kind, size, gap):
@@ -495,6 +572,17 @@ for l, w in water:
                 p = m.interpolate(at)
                 if free(p.x, p.y, .6, 2.5): tree(p.x, p.y, 1 if rnd.random() < .7 else 0, rnd.uniform(.8, 1.25), 4)
                 at += rnd.uniform(5, 16)
+for zone, step, poplar in hand.TREES:
+    x0, z0, x1, z1 = zone
+    for x in np.arange(x0, x1, step):
+        for z in np.arange(z0, z1, step):
+            x_, z_ = x + rnd.uniform(-.4, .4) * step, z + rnd.uniform(-.4, .4) * step
+            if rnd.random() < .72 and free(x_, z_, 1.2, 0) and not walk_paths.contains(Point(x_, z_)): tree(x_, z_, 1 if rnd.random() < poplar else 0, rnd.uniform(.75, 1.2), 5)
+for l, step, kd in hand.ALLEYS:
+    l = LineString(l)
+    for at in np.arange(step / 2, l.length, step):
+        q = l.interpolate(float(at))
+        if free(q.x, q.y, .8, 0): tree(q.x, q.y, kd, rnd.uniform(.8, 1.05), 3.5)
 print('trees', len(T), 'lamps', len(lamps), 'pole chains', len(Q), sum(map(len, Q)), 'signs', collections.Counter(s[3] for s in S), 'marks', collections.Counter(m[0] for m in M))
 
 # ---------------------------------------------------------------- write
@@ -523,7 +611,7 @@ def poly_layer(name, items, tile=200):
     layer(name, v, n)
 # The ground is one flat jigsaw: every spot belongs to one surface, so nothing flickers.
 rest, parts = AREA, []
-for kind, g in ((0, paved), (1, dirt), (2, walk), (7, canal), (5, unary_union(pitches)), (8, apron), (4, gardens), (3, unary_union(fields)), (4, unary_union(orchards))):
+for kind, g in ((0, paved), (1, dirt), (2, walk), (7, canal), (8, unary_union(paths)), (5, unary_union(pitches)), (8, apron), (9, unary_union(lawns)), (4, gardens), (3, unary_union(fields)), (4, unary_union(orchards))):
     parts.append((kind, g.simplify(0.05).intersection(rest))); rest = rest.difference(parts[-1][1])
 parts.append((6, rest))
 poly_layer('ground', parts)

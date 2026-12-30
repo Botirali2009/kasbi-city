@@ -7,7 +7,7 @@ import { asset } from './kasbiFiles';
  */
 export const TILE = 200;
 
-export const GROUND = { paved: 0, dirt: 1, walk: 2, field: 3, orchard: 4, pitch: 5, soil: 6, water: 7, apron: 8 } as const;
+export const GROUND = { paved: 0, dirt: 1, walk: 2, field: 3, orchard: 4, pitch: 5, soil: 6, water: 7, apron: 8, lawn: 9 } as const;
 export const BUILDING = { house: 0, shed: 1, shop: 2, public: 3, hall: 4, mosque: 5 } as const;
 export const WALL = { wall: 0, gate: 1, fence: 2, canal: 3 } as const;
 
@@ -27,6 +27,7 @@ export interface Building {
   kind: number;
   /** Side facing the street: 0 +u, 1 -u, 2 +v, 3 -v. */
   front: number;
+  redRoof: boolean;
   seed: number;
 }
 export interface Wall {
@@ -133,7 +134,7 @@ export async function loadTown(): Promise<TownData> {
     tile((x + x1) / 2, (z + z1) / 2).ground.push({ kind, rings });
   });
   each('box', () => {
-    const b: Building = { x: v[i] / 10, z: v[i + 1] / 10, w: v[i + 2] / 100, d: v[i + 3] / 100, angle: v[i + 4] / 10000, h: v[i + 5] / 10, kind: v[i + 6] >> 3, front: v[i + 6] & 7, seed: v[i + 7] };
+    const b: Building = { x: v[i] / 10, z: v[i + 1] / 10, w: v[i + 2] / 100, d: v[i + 3] / 100, angle: v[i + 4] / 10000, h: v[i + 5] / 10, kind: v[i + 6] >> 3, front: v[i + 6] & 3, redRoof: (v[i + 6] & 4) !== 0, seed: v[i + 7] };
     i += 8;
     tile(b.x, b.z).buildings.push(b);
   });

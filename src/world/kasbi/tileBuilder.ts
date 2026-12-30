@@ -16,6 +16,7 @@ const GROUND_LOOK: Record<number, { y: number; layer: number; size: number; colo
   [GROUND.field]: { y: GROUND_Y, layer: TEX.field, size: 7, color: WHITE },
   [GROUND.orchard]: { y: GROUND_Y, layer: TEX.grass, size: 6, color: [0.86, 0.95, 0.76] },
   [GROUND.pitch]: { y: GROUND_Y, layer: TEX.field, size: 5, color: [0.92, 1.12, 0.92] },
+  [GROUND.lawn]: { y: GROUND_Y, layer: TEX.field, size: 6, color: [0.98, 1.24, 0.86] },
   [GROUND.soil]: { y: GROUND_Y, layer: TEX.soil, size: 7, color: WHITE },
   [GROUND.apron]: { y: GROUND_Y, layer: TEX.paving, size: 4, color: [0.94, 0.92, 0.88] },
   [GROUND.water]: { y: WATER_Y, layer: TEX.water, size: 5, color: WHITE },
@@ -111,7 +112,7 @@ function addBuilding(base: MeshBuffer, detail: MeshBuffer, b: Building): void {
   }
 
   // Roof
-  const roof = roofLook(b.kind, r);
+  const roof = b.redRoof ? { layer: TEX.metalRoof, size: 3, color: [0.96, 0.32, 0.26] as RGB } : roofLook(b.kind, r);
   const flat = shop || (b.kind === BUILDING.shed && r() < 0.35);
   if (flat) {
     const o = shop ? 0.12 : 0.25;

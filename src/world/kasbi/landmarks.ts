@@ -131,54 +131,163 @@ function mosque(base: MeshBuffer, detail: MeshBuffer, x: number, z: number, angl
   block(porch[0], porch[2], pw, 1, ph, angle);
 }
 
+/** Two-sided roof on posts: `along` is the direction of the ridge. */
+function canopy(base: MeshBuffer, at: (u: number, y: number, v: number) => P3, along: 'u' | 'v', c: [number, number], half: number, wide: number, eave: number, rise: number, color: RGB): void {
+  const p = (l: number, y: number, w: number): P3 => (along === 'u' ? at(c[0] + l, y, c[1] + w) : at(c[0] - w, y, c[1] + l));
+  const slope = Math.hypot(wide, rise) / 3;
+  for (const s of [1, -1]) {
+    base.quad(p(-s * half, eave, s * wide), p(s * half, eave, s * wide), p(s * half, eave + rise, 0), p(-s * half, eave + rise, 0), [0, (2 * half) / 3, 0, slope], color, TEX.metalRoof);
+    // Light sheets below, so that the shade under the roof stays bright.
+    base.quad(p(s * half, eave - 0.05, s * wide), p(-s * half, eave - 0.05, s * wide), p(-s * half, eave + rise - 0.06, 0), p(s * half, eave + rise - 0.06, 0), [0, (2 * half) / 3, 0, slope], [2.1, 2.15, 2.1], TEX.metalRoof);
+    base.tri(p(s * half, eave, s * wide), p(s * half, eave, -s * wide), p(s * half, eave + rise, 0), [[0, 0], [wide / 1.5, 0], [wide / 3, rise / 3]], color, TEX.metalRoof);
+    base.bar(p(-half, eave, s * wide), p(half, eave, s * wide), 0.09, [0.8, 0.82, 0.82], TEX.metalRoof, 4);
+  }
+}
+
+/** Entrance arch with a name board, readable from both sides. */
+function portal(base: MeshBuffer, at: (u: number, y: number, v: number) => P3, u: number, v: number, wide: number, high: number, row: number, layer: number, facing: 'u' | 'v', angle: number, block: Block): void {
+  const p = (l: number, y: number, o: number): P3 => (facing === 'v' ? at(u + l, y, v + o) : at(u + o, y, v - l));
+  const box = (l: number, hl: number, ho: number, y0: number, y1: number) => {
+    const q = (a: number, b: number, e: number, f: number) => base.quad(p(a, y0, b), p(e, y0, f), p(e, y1, f), p(a, y1, b), [0, Math.hypot(e - a, f - b) / 3, 0, (y1 - y0) / 3], LIGHT, TEX.plaster);
+    q(l - hl, ho, l + hl, ho);
+    q(l + hl, ho, l + hl, -ho);
+    q(l + hl, -ho, l - hl, -ho);
+    q(l - hl, -ho, l - hl, ho);
+    base.quad(p(l - hl, y1, ho), p(l + hl, y1, ho), p(l + hl, y1, -ho), p(l - hl, y1, -ho), [0, hl, 0, ho], LIGHT, TEX.plaster);
+  };
+  for (const s of [-1, 1]) {
+    box(s * wide, 0.5, 0.5, GROUND_Y, high);
+    const c = p(s * wide, 0, 0);
+    block(c[0], c[2], 0.5, 0.5, high, angle);
+  }
+  box(0, wide + 0.8, 0.42, high - 0.2, high + 1.9);
+  const hw = Math.min(wide * 0.92, 6.2);
+  for (const s of [1, -1])
+    base.quad(p(-hw * s, high + 0.85 - hw / 8, s * 0.46), p(hw * s, high + 0.85 - hw / 8, s * 0.46), p(hw * s, high + 0.85 + hw / 8, s * 0.46), p(-hw * s, high + 0.85 + hw / 8, s * 0.46), [0, 1, (7 - row) / 8, (8 - row) / 8], WHITE, layer, 1);
+}
+
+/** The covered market: a green roof all round, a yard with shops, and a closed hall in the middle. */
 function bazaar(base: MeshBuffer, detail: MeshBuffer, x: number, z: number, angle: number, w: number, d: number, block: Block): void {
   const { at, boxed } = site(x, z, angle);
-  base.quad(at(-w, 0.075, d), at(w, 0.075, d), at(w, 0.075, -d), at(-w, 0.075, -d), [0, w / 1.5, 0, d / 1.5], [0.92, 0.9, 0.87], TEX.paving);
-  // Four rows of roofed counters
-  const rows = [-0.66, -0.22, 0.22, 0.66];
-  const roofs: RGB[] = [[0.42, 0.58, 0.78], [0.66, 0.32, 0.26], [0.42, 0.58, 0.78], [0.46, 0.6, 0.46]];
+  const green: RGB = [0.3, 0.6, 0.54];
+  const steel: RGB = [0.7, 0.72, 0.74];
   const goods: RGB[] = [[1.0, 0.32, 0.2], [1.15, 0.72, 0.16], [0.44, 0.66, 0.22], [0.7, 0.24, 0.4], [1.0, 0.88, 0.62], [0.88, 0.5, 0.2]];
-  rows.forEach((r, i) => {
-    const v = r * d;
-    const x0 = -w * 0.86;
-    const x1 = w * 0.86;
-    const o = 3.1;
-    for (const s of [1, -1])
-      base.quad(at(s > 0 ? x0 : x1, 3.25, v + s * o), at(s > 0 ? x1 : x0, 3.25, v + s * o), at(s > 0 ? x1 : x0, 4.3, v), at(s > 0 ? x0 : x1, 4.3, v), [0, (x1 - x0) / 3, 0, o / 3], roofs[i], TEX.metalRoof);
-    const n = 11;
+  base.quad(at(-w, 0.075, d), at(w, 0.075, d), at(w, 0.075, -d), at(-w, 0.075, -d), [0, w / 1.5, 0, d / 1.5], [0.92, 0.9, 0.87], TEX.paving);
+  const ring = 10;
+  const wings: Array<['u' | 'v', number, number, number, number]> = [
+    ['v', -(w - ring), 0, d, 0],
+    ['v', w - ring, 0, d, 1],
+    ['u', 0, d - ring, w - 2 * ring, 2],
+    ['u', 0, -(d - ring), w - 2 * ring, 3],
+  ];
+  for (const [along, cu, cv, half, i] of wings) {
+    canopy(base, at, along, [cu, cv], half, ring, 4.3, 1.9, green);
+    const n = Math.round((2 * half) / 7.6);
+    const step = (2 * half) / n;
+    const spot = (l: number, o: number): [number, number] => (along === 'v' ? [cu - o, cv + l] : [cu + l, cv + o]);
     for (let k = 0; k <= n; k++) {
-      const u = x0 + ((x1 - x0) * k) / n;
-      for (const s of [1, -1]) base.bar(at(u, GROUND_Y, v + s * 2.7), at(u, 3.35, v + s * 2.7), 0.06, [0.7, 0.72, 0.74], TEX.metalRoof, 5);
-      detail.bar(at(u, 3.32, v - 2.9), at(u, 3.32, v + 2.9), 0.045, [0.7, 0.72, 0.74], TEX.metalRoof, 4);
-      if (k === n) continue;
+      const l = -half + 0.2 + ((2 * half - 0.4) * k) / n;
       for (const s of [1, -1]) {
-        const cu = u + (x1 - x0) / n / 2;
-        const cv = v + s * 1.35;
-        boxed(detail, cu, cv, 2.35, 0.5, GROUND_Y, 0.86, [0.8, 0.78, 0.74], TEX.concrete);
-        // Heaps of fruit and vegetables
+        const [u, v] = spot(l, s * (ring - 0.5));
+        base.bar(at(u, GROUND_Y, v), at(u, 4.4, v), 0.09, steel, TEX.metalRoof, 5);
+        const c = at(u, 0, v);
+        block(c[0], c[2], 0.12, 0.12, 4, angle);
+      }
+      const [a, b] = [spot(l, ring - 0.5), spot(l, 0.5 - ring)];
+      detail.bar(at(a[0], 4.3, a[1]), at(b[0], 4.3, b[1]), 0.06, steel, TEX.metalRoof, 4);
+      if (k === n) continue;
+      for (const o of [-4.2, 4.2]) {
+        // The way in stays free on every side.
+        if (Math.abs(-half + (k + 0.5) * step) < step * 0.6) continue;
+        const [u, v] = spot(-half + (k + 0.5) * step, o);
+        const [hu, hv] = along === 'v' ? [0.55, 2.8] : [2.8, 0.55];
+        boxed(detail, u, v, hu, hv, GROUND_Y, 0.86, [0.8, 0.78, 0.74], TEX.concrete);
+        const c = at(u, 0, v);
+        block(c[0], c[2], hu, hv, 1, angle);
         for (let g = 0; g < 4; g++) {
-          const c = goods[(k * 3 + g * 5 + i + (s > 0 ? 2 : 0)) % goods.length];
-          const p = at(cu - 1.75 + g * 1.17, 0.86, cv);
-          lathe(detail, p, [[0.48, 0], [0.44, 0.12], [0.3, 0.27], [0.1, 0.37], [0.0, 0.38]], 8, c, TEX.brick, 3);
+          const t = -2.1 + g * 1.4;
+          lathe(detail, along === 'v' ? at(u, 0.86, v + t) : at(u + t, 0.86, v), [[0.5, 0], [0.46, 0.12], [0.3, 0.27], [0.0, 0.38]], 7, goods[(k * 3 + g * 5 + i * 2 + (o > 0 ? 2 : 0)) % goods.length], TEX.brick, 3);
         }
       }
     }
-    for (const s of [1, -1]) {
-      const c = at(0, 0, v + s * 1.35);
-      block(c[0], c[2], (x1 - x0) / 2, 0.55, 1, angle);
+  }
+  const front = (u: number, v: number, s: number, layer: number, wide: number, y1: number, glow: number) =>
+    detail.quad(at(u, GROUND_Y, v + (wide / 2) * s), at(u, GROUND_Y, v - (wide / 2) * s), at(u, y1, v - (wide / 2) * s), at(u, y1, v + (wide / 2) * s), [0, 1, 0, 1], WHITE, layer, glow);
+  // Shops in the yard, doors towards the hall
+  for (const s of [-1, 1]) {
+    boxed(base, s * 18.6, -4, 2.6, 46, GROUND_Y, 3.1, [0.95, 0.95, 0.93], TEX.plaster);
+    const c = at(s * 18.6, 0, -4);
+    block(c[0], c[2], 2.6, 46, 3, angle);
+    for (let k = 0; k < 23; k++) front(s * 15.96, -48 + k * 4, -s, k % 3 === 1 ? TEX.shopfront : k % 2 ? TEX.gateGreen : TEX.gateBrown, 3.1, 2.7, k % 3 === 1 ? 0.8 : 0);
+  }
+  // The hall
+  boxed(base, 0, 0, 7.6, 34, GROUND_Y, 4.6, LIGHT, TEX.plaster);
+  canopy(base, at, 'v', [0, 0], 34.6, 8.3, 4.6, 2.2, [0.12, 0.36, 0.33]);
+  const h = at(0, 0, 0);
+  block(h[0], h[2], 7.6, 34, 5, angle);
+  for (const s of [-1, 1]) for (let k = 0; k < 15; k++) front(s * 7.66, -30.8 + k * 4.4, s, TEX.shopfront, 3.8, 3, 0.9);
+  portal(base, at, 0, d + 0.6, 6.4, 6.4, 5, TEX.boards, 'v', angle, block);
+  portal(base, at, w + 0.6, 0, 5.4, 6.4, 5, TEX.boards, 'u', angle, block);
+}
+
+/** Running track, steps for the spectators and goals round a pitch that lies in the ground layer. */
+function stadium(base: MeshBuffer, detail: MeshBuffer, x: number, z: number, rx: number, rz: number, k: number, steps: number, block: Block): void {
+  const n = 64;
+  const e = (v: number) => Math.sign(v) * Math.abs(v) ** (2 / k);
+  const p = (i: number, grow: number, y: number): P3 => {
+    const t = (i / n) * Math.PI * 2;
+    return [x + (rx + grow) * e(Math.sin(t)), y, z + (rz + grow) * e(Math.cos(t))];
+  };
+  const seat: RGB[] = [[0.92, 0.92, 0.9], [0.4, 0.58, 0.82]];
+  // The gap for the gate looks north, to the street.
+  const open = (i: number) => Math.abs(i + 0.5 - n / 2) < 1.6;
+  for (let i = 0; i < n; i++) {
+    base.quad(p(i, 0.2, 0.09), p(i, 6.6, 0.09), p(i + 1, 6.6, 0.09), p(i + 1, 0.2, 0.09), [0, 2, 0, 1.4], [0.86, 0.42, 0.33], TEX.concrete);
+    for (const g of [0.5, 2.5, 4.5, 6.4]) detail.quad(p(i, g, 0.1), p(i, g + 0.09, 0.1), p(i + 1, g + 0.09, 0.1), p(i + 1, g, 0.1), [0, 0.1, 0, 0.1], [1.2, 1.2, 1.2], TEX.plaster);
+    if (open(i)) continue;
+    const from = 7.4;
+    for (let s = 0; s < steps; s++) {
+      const y = 0.45 + s * 0.45;
+      const a = from + s * 1.2;
+      base.quad(p(i + 1, a, y - 0.45), p(i, a, y - 0.45), p(i, a, y), p(i + 1, a, y), [0, 2, 0, 0.15], [0.8, 0.8, 0.78], TEX.concrete);
+      base.quad(p(i, a, y), p(i, a + 1.2, y), p(i + 1, a + 1.2, y), p(i + 1, a, y), [0, 0.4, 0, 2], seat[(s + (i >> 2)) & 1], TEX.concrete);
     }
-  });
-  // Entrance arch with the board, on the side of the main road
-  for (const u of [-5, 5]) {
-    boxed(base, u, d + 0.5, 0.45, 0.45, GROUND_Y, 5.4, LIGHT, TEX.plaster);
-    const c = at(u, 0, d + 0.5);
-    block(c[0], c[2], 0.45, 0.45, 5, angle);
+    const top = from + steps * 1.2;
+    base.quad(p(i, top, 0), p(i + 1, top, 0), p(i + 1, top, steps * 0.45 + 0.9), p(i, top, steps * 0.45 + 0.9), [0, 2, 0, 1], [0.9, 0.89, 0.86], TEX.plaster);
+    base.quad(p(i + 1, top - 0.02, steps * 0.45), p(i, top - 0.02, steps * 0.45), p(i, top - 0.02, steps * 0.45 + 0.9), p(i + 1, top - 0.02, steps * 0.45 + 0.9), [0, 2, 0, 0.3], [0.9, 0.89, 0.86], TEX.plaster);
+    const a = p(i, (from + top) / 2, 0);
+    const b = p(i + 1, (from + top) / 2, 0);
+    block((a[0] + b[0]) / 2, (a[2] + b[2]) / 2, Math.hypot(b[0] - a[0], b[2] - a[2]) / 2, (steps * 1.2) / 2, steps * 0.45 + 0.9, Math.atan2(b[2] - a[2], b[0] - a[0]));
   }
-  boxed(base, 0, d + 0.5, 5.45, 0.35, 4.5, 6.1, LIGHT, TEX.plaster);
-  for (const s of [1, -1]) {
-    const f = d + 0.5 + s * 0.38;
-    base.quad(at(-4 * s, 4.75, f), at(4 * s, 4.75, f), at(4 * s, 5.85, f), at(-4 * s, 5.85, f), [0, 1, 2 / 8, 3 / 8], WHITE, TEX.boards, 1);
+  // Goals on the short sides and white lines
+  const tall = rz > rx;
+  const g = (l: number, y: number, o: number): P3 => (tall ? [x + o, y, z + l] : [x + l, y, z + o]);
+  const L = (tall ? rz : rx) - 7;
+  const W = (tall ? rx : rz) * 0.72;
+  for (const s of [-1, 1]) {
+    for (const o of [-3.66, 3.66]) detail.bar(g(s * L, GROUND_Y, o), g(s * L, 2.44, o), 0.06, [1.2, 1.2, 1.2], TEX.plaster, 6);
+    detail.bar(g(s * L, 2.44, -3.66), g(s * L, 2.44, 3.66), 0.06, [1.2, 1.2, 1.2], TEX.plaster, 6);
   }
+  const mark = (l0: number, o0: number, l1: number, o1: number) => {
+    const q = [g(l0, 0.085, o0), g(l1, 0.085, o0), g(l1, 0.085, o1), g(l0, 0.085, o1)];
+    detail.quad(q[0], q[1], q[2], q[3], [0, 0.1, 0, 0.1], [1.15, 1.15, 1.15], TEX.plaster);
+  };
+  for (const s of [-1, 1]) {
+    mark(-L, s * W - 0.06, L, s * W + 0.06);
+    mark(s * L - 0.06, -W, s * L + 0.06, W);
+    mark(s * (L - 16) - 0.06, -16, s * (L - 16) + 0.06, 16);
+    for (const o of [-16, 16]) mark(Math.min(s * L, s * (L - 16)), o - 0.06, Math.max(s * L, s * (L - 16)), o + 0.06);
+  }
+  mark(-0.06, -W, 0.06, W);
+}
+
+function fountain(base: MeshBuffer, x: number, z: number, r: number, block: Block): void {
+  lathe(base, [x, 0, z], [[r, GROUND_Y], [r, 0.62], [r - 0.45, 0.62], [r - 0.45, 0.4]], 36, LIGHT, TEX.concrete, 14);
+  lathe(base, [x, 0, z], [[r - 0.45, 0.48], [0.4, 0.48]], 36, WHITE, TEX.water, 1);
+  lathe(base, [x, 0, z], [[0.9, 0.4], [0.5, 0.7], [0.35, 1.5], [r * 0.3, 1.75], [r * 0.32, 1.95], [r * 0.28, 1.85], [0.3, 1.8], [0.24, 2.7], [r * 0.15, 2.85], [r * 0.16, 3.0], [0, 2.95]], 20, LIGHT, TEX.plaster, 3);
+  // Two boxes make an eight-cornered block.
+  for (const a of [0, Math.PI / 4]) block(x, z, r * 0.93, r * 0.93 * 0.72, 0.7, a);
+  for (const a of [Math.PI / 2, -Math.PI / 4]) block(x, z, r * 0.93, r * 0.93 * 0.72, 0.7, a);
 }
 
 function teahouse(base: MeshBuffer, detail: MeshBuffer, x: number, z: number, angle: number, block: Block): void {
@@ -245,9 +354,20 @@ export function landmarks(data: TownData): { draw: Map<string, Draw[]>; solids: 
     add(x, z, (b, d, block) => mosque(b, d, x, z, i === 0 ? 1.5 : -0.1, Math.sqrt(area) / 2 + (i === 0 ? 0 : 2), i === 0, block));
   });
   const [bx, bz, ba, bw, bd] = data.place.hand.bazaar;
-  add(bx, bz, (b, d, block) => bazaar(b, d, bx, bz, ba, bw, bd - 2, block));
+  add(bx, bz, (b, d, block) => bazaar(b, d, bx, bz, ba, bw, bd, block));
   const [tx, tz, ta] = data.place.hand.teahouse;
   add(tx, tz, (b, d, block) => teahouse(b, d, tx, tz, ta, block));
+  const hand = data.place.hand;
+  add(hand.stadium[0], hand.stadium[1], (b, d, block) => {
+    const [x, z] = hand.stadium;
+    stadium(b, d, x, z, 48, 88, 2.6, 6, block);
+    portal(b, site(x, z, Math.PI).at, 0, 106, 5, 5.4, 1, TEX.boards2, 'v', 0, block);
+  });
+  add(hand.stadium2[0], hand.stadium2[1], (b, d, block) => stadium(b, d, hand.stadium2[0], hand.stadium2[1], 52, 33, 3, 2, block));
+  add(654, -228, (b, _, block) => fountain(b, 654, -228, 8, block));
+  add(-11, 66, (b, _, block) => fountain(b, -11, 66, 5.5, block));
+  add(1130, 92, (b, _, block) => fountain(b, 1130, 92, 6, block));
+  add(1130, -113, (b, _, block) => portal(b, site(1130, -113, Math.PI).at, 0, 0, 10, 6.6, 2, TEX.boards2, 'v', 0, block));
   return { draw, solids };
 }
 
