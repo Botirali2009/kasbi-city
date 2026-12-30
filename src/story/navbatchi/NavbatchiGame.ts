@@ -7,6 +7,7 @@ import type { StudentChairSpec, StudentDeskSpec } from '../../engine/geometryBui
 import { buildClassroomFurniture } from '../../world/classroomFurniture';
 import { buildTeacherAndBoards } from '../../world/teacherAndBoards';
 import { drawOn, loadProp } from './models';
+import { buildHomeRoom } from './homeRoom';
 import { createPropMaterials } from './props';
 import { buildExterior, type ExteriorHandle } from './exterior';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -1562,103 +1563,13 @@ export class NavbatchiGame {
 
   /** Your bedroom on the morning of 25 May: you wake on the pillow, sit up and reach for the phone. */
   private buildHome() {
-    const g = new THREE.Group();
-    g.position.set(200, 0, 0);
-    const wall = new THREE.MeshStandardMaterial({ color: 0xe9dcc4, roughness: 0.85, side: THREE.BackSide });
-    const ceil = new THREE.MeshStandardMaterial({ color: 0xf6f1e6, roughness: 0.9, side: THREE.BackSide });
-    const floorM = this.mats.wood.clone();
-    floorM.side = THREE.BackSide;
-    const RW = 3.4, RD = 4.0, RH = 2.7;
-    const shell = new THREE.Mesh(new THREE.BoxGeometry(RW, RH, RD), [wall, wall, ceil, floorM, wall, wall]);
-    shell.position.y = RH / 2;
-    g.add(shell);
-    const B = (w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number) => {
-      const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
-      b.position.set(x, y, z);
-      g.add(b);
-      return b;
-    };
-    // window on the east wall: morning sun behind light curtains
-    const sun = new THREE.MeshBasicMaterial({ color: 0xfff3d6 });
-    const win = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 1.3), sun);
-    win.position.set(RW / 2 - 0.01, 1.55, -0.4);
-    win.rotation.y = -Math.PI / 2;
-    g.add(win);
-    const curtain = new THREE.MeshStandardMaterial({ color: 0xf0e2c6, roughness: 0.9, transparent: true, opacity: 0.85, side: THREE.DoubleSide });
-    for (const dz of [-0.95, 0.15]) {
-      const cg = new THREE.PlaneGeometry(0.6, 1.9, 12, 1);
-      const pos = cg.attributes.position as THREE.BufferAttribute;
-      for (let i = 0; i < pos.count; i++) pos.setZ(i, Math.sin(pos.getX(i) * 26) * 0.03);
-      cg.computeVertexNormals();
-      const c = new THREE.Mesh(cg, curtain);
-      c.position.set(RW / 2 - 0.08, 1.55, dz);
-      c.rotation.y = -Math.PI / 2;
-      g.add(c);
-    }
-    // bed along the west wall, head at the north wall
-    const frame = new THREE.MeshStandardMaterial({ color: 0x7a5a3e, roughness: 0.6 });
-    const sheet = new THREE.MeshStandardMaterial({ color: 0xf1eee6, roughness: 0.95 });
-    const blanket = new THREE.MeshStandardMaterial({ color: 0x3c5d86, roughness: 0.95 });
-    B(1.0, 0.3, 2.05, frame, -RW / 2 + 0.55, 0.15, -RD / 2 + 1.1);
-    B(0.94, 0.2, 2.0, sheet, -RW / 2 + 0.55, 0.4, -RD / 2 + 1.1);
-    B(1.0, 0.75, 0.06, frame, -RW / 2 + 0.55, 0.45, -RD / 2 + 0.06);
-    const pillow = new THREE.Mesh(new RoundedBoxGeometry(0.62, 0.14, 0.38, 3, 0.06), sheet);
-    pillow.position.set(-RW / 2 + 0.55, 0.56, -RD / 2 + 0.32);
-    g.add(pillow);
-    const bl = new THREE.Mesh(new RoundedBoxGeometry(0.98, 0.08, 1.35, 3, 0.035), blanket);
-    bl.position.set(-RW / 2 + 0.56, 0.53, -RD / 2 + 1.38);
-    g.add(bl);
-    // nightstand with a lamp and the phone (screen glows with the alarm)
-    const ns = new THREE.MeshStandardMaterial({ color: 0x8a6a4c, roughness: 0.55 });
-    B(0.42, 0.5, 0.38, ns, -RW / 2 + 1.33, 0.25, -RD / 2 + 0.3);
-    const phoneBody = B(0.075, 0.009, 0.155, new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.3, metalness: 0.5 }), -RW / 2 + 1.28, 0.505, -RD / 2 + 0.28);
-    phoneBody.rotation.y = 0.4;
-    this.homePhone = new THREE.MeshBasicMaterial({ color: 0x9fc3ff, side: THREE.DoubleSide });
-    const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.068, 0.145), this.homePhone);
-    scr.rotation.x = -Math.PI / 2;
-    scr.position.y = 0.0051;
-    phoneBody.add(scr);
-    const lampBase = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.03, 18), this.mats.metal);
-    lampBase.position.set(-RW / 2 + 1.42, 0.515, -RD / 2 + 0.22);
-    const lampShade = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 0.14, 18, 1, true), new THREE.MeshStandardMaterial({ color: 0xf3e4c8, roughness: 0.9, side: THREE.DoubleSide }));
-    lampShade.position.set(-RW / 2 + 1.42, 0.78, -RD / 2 + 0.22);
-    const lampPole = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.25, 8), this.mats.metal);
-    lampPole.position.set(-RW / 2 + 1.42, 0.64, -RD / 2 + 0.22);
-    g.add(lampBase, lampShade, lampPole);
-    // desk, chair with the white shirt and graduate sash ready for today, wardrobe
-    B(1.1, 0.04, 0.55, frame, RW / 2 - 0.6, 0.74, RD / 2 - 0.4);
-    for (const lx of [-0.5, 0.5]) B(0.04, 0.72, 0.5, frame, RW / 2 - 0.6 + lx, 0.36, RD / 2 - 0.4);
-    B(0.42, 0.04, 0.42, frame, RW / 2 - 0.6, 0.46, RD / 2 - 0.95);
-    B(0.42, 0.5, 0.04, frame, RW / 2 - 0.6, 0.72, RD / 2 - 1.15);
-    const shirt = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.5, 0.04), new THREE.MeshStandardMaterial({ color: 0xfafaf6, roughness: 0.9 }));
-    shirt.position.set(RW / 2 - 0.6, 0.78, RD / 2 - 1.18);
-    const sash = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.62, 0.045), new THREE.MeshStandardMaterial({ color: 0xb3141c, roughness: 0.45 }));
-    sash.position.set(RW / 2 - 0.62, 0.78, RD / 2 - 1.19);
-    sash.rotation.z = 0.6;
-    g.add(shirt, sash);
-    B(0.9, 2.0, 0.55, new THREE.MeshStandardMaterial({ color: 0xd8c8ac, roughness: 0.7 }), -RW / 2 + 0.5, 1.0, RD / 2 - 0.3);
-    // the bedroom door (south wall), the way out to school
-    const doorM = new THREE.MeshStandardMaterial({ color: 0xb08a62, roughness: 0.6 });
-    B(0.86, 2.02, 0.05, doorM, -0.05, 1.01, RD / 2 - 0.03);
-    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.03, 12, 10), this.mats.metal);
-    knob.position.set(0.28, 1.0, RD / 2 - 0.08);
-    g.add(knob);
-    this.homeObstacles = [
-      { minX: -RW / 2, maxX: -RW / 2 + 1.06, minZ: -RD / 2, maxZ: -RD / 2 + 2.15 }, // bed
-      { minX: -RW / 2 + 1.12, maxX: -RW / 2 + 1.54, minZ: -RD / 2, maxZ: -RD / 2 + 0.5 }, // nightstand
-      { minX: RW / 2 - 1.16, maxX: RW / 2, minZ: RD / 2 - 0.68, maxZ: RD / 2 }, // desk
-      { minX: RW / 2 - 0.82, maxX: RW / 2 - 0.38, minZ: RD / 2 - 1.2, maxZ: RD / 2 - 0.74 }, // chair
-      { minX: -RW / 2, maxX: -RW / 2 + 0.95, minZ: RD / 2 - 0.58, maxZ: RD / 2 }, // wardrobe
-    ];
-    // sunlight and soft room fill
-    const sunL = new THREE.PointLight(0xffe7bd, 5, 7, 1.4);
-    sunL.position.set(RW / 2 - 0.4, 1.8, -0.4);
-    const fill = new THREE.PointLight(0xfff4e4, 2.6, 6, 1.4);
-    fill.position.set(-0.4, 2.3, 0.6);
-    g.add(sunL, fill);
-    g.visible = false;
-    this.scene.add(g);
-    this.home = g;
+    const home = buildHomeRoom(this.mats);
+    this.home = home.group;
+    this.home.position.set(200, 0, 0);
+    this.home.visible = false;
+    this.homePhone = home.phone;
+    this.homeObstacles = home.obstacles;
+    this.scene.add(this.home);
   }
 
   /** Waking up: lying with the ceiling above, then sitting up and turning to the phone on the nightstand. */

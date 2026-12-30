@@ -158,7 +158,7 @@ export function createSharedMaterials(): SharedMaterials {
  * Merge every mesh that never changes into one mesh per material, so a module costs a few
  * dozen draw calls instead of hundreds (matters on phones). Objects in `keep` stay live.
  */
-function bakeStatic(group: THREE.Group, keep: THREE.Object3D[]): void {
+export function bakeStatic(group: THREE.Group, keep: THREE.Object3D[]): void {
   const keepSet = new Set(keep);
   const isKept = (o: THREE.Object3D): boolean => {
     for (let p: THREE.Object3D | null = o; p && p !== group; p = p.parent) if (keepSet.has(p)) return true;
