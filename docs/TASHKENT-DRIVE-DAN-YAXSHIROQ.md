@@ -95,5 +95,5 @@ Qoldi:
 | Lochin (malibu13) | 8,8 (8,6) | 211 (210) | 25,9 | 0,87 | 3,2° | 10,3 |
 | Toshkent (malibu19) | 6,6 (6,1) | 250 (248) | 23,7 | 0,98 | 1,8° | 10,8 |
 
-- Tovush: shina g'iyqillashi va to'qnashuv, haqiqiy CC0 yozuvlar (`public/audio/car`).
+- Tovush: dvigatel (bitta motorning 4 xil aylanishdagi yozuvi, aylanish va gazga qarab aralashadi, har mashinada ohangi boshqa), shina g'iyqillashi va to'qnashuv. Hammasi haqiqiy CC0 yozuv (`public/audio/car`, `src/engine/carAudio.ts`).
 - Qolgani: yer hamma joyda tekis (yo'lak cheti va "yotgan politsiyachi" mashinani silkitmaydi).

@@ -39,8 +39,7 @@ export interface ActiveVehicleHud {
 /** What the sound system needs to know about the driven car. */
 export interface CarSoundState {
   model: CarModelId;
-  /** 0..1 between idle and the red line. */
-  revs: number;
+  rpm: number;
   throttle: number;
   speed: number;
   squeal: number;
@@ -1515,7 +1514,7 @@ export function buildTransportSystem(
       const t = CAR_TUNING[car.model];
       return {
         model: car.model,
-        revs: clamp((car.rpm - t.idleRpm) / (t.redlineRpm - t.idleRpm), 0, 1),
+        rpm: Math.max(car.rpm, t.idleRpm * 0.9),
         throttle: car.throttle,
         speed: Math.abs(car.speed),
         squeal: car.squeal,

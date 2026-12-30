@@ -53,7 +53,7 @@ Yangilangan: 2026-12-29. Bu hujjat Claude Duet'dagi "gta-in-uzbekistan" kanalida
 1. Mashinalar nomi va logotipini o'zgartirish.
 2. 1-bobni yana uzunroq qilish (ovozga bog'liq bo'lmagan qismlari; birinchi bosqich 375b893 da qilingan).
 3. 2-bob: marosim va bob oxiri.
-4. Yengillashtirish: asosiy qismi qilindi (2026-12-29). Umumiy reja, o'lchovlar va qolgani: **docs/TASHKENT-DRIVE-DAN-YAXSHIROQ.md**.
+4. Yengillashtirish (1-bosqich, 2026-12-29) va haydash fizikasi (2-bosqich, 2026-12-30) qilindi. Umumiy reja, o'lchovlar va qolgani: **docs/TASHKENT-DRIVE-DAN-YAXSHIROQ.md**.
 5. Foydalanuvchi o'zi yasaydigan 3D modellarni qo'shish (GPT-6.3 Astra + Blender bilan yasayapti). To'liq reja va promptlar: **docs/3D-MODELLAR.md**. Ustuvor: eski qo'l qo'ng'irog'i, Dilnozaning buyumlari (daftar, qizil lenta, sumka, telefon), 110-muzey vitrinalari, Rocketbox odamlari uchun o'zbekcha kiyim (forma, do'ppi, qorovul formasi, ro'mol), Damas, velosiped, mahalla uylari, do'kon/bekat/choyxona.
    - Byudjet: mashina 15–25k uchburchak + 2–3k LOD, 2048 tekstura; buyum 0.5–3k uchburchak, 512–1024 tekstura; GLB, metr, markaz pastda, Y yuqoriga, g'ildiraklar alohida.
 6. VoiceLab krediti bo'lganda: qolgan ovozlar va qahramon ovozi.
