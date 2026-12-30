@@ -200,10 +200,10 @@ function makeHeadLensMat(preset: HeadlightPreset): THREE.MeshStandardMaterial {
 
 function makeTailLensMat(): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({
-    color: 0x7e0e0e,
-    emissive: 0xff1e1e,
-    emissiveIntensity: 0.24,
-    roughness: 0.14,
+    color: 0x6e0a0a,
+    emissive: 0xff0000,
+    emissiveIntensity: 0.12,
+    roughness: 0.3,
     metalness: 0.18,
     side: THREE.FrontSide,
   });
@@ -258,6 +258,8 @@ export function overhaulCarMaterials(
     }),
   );
   const glassMat = reg(makeGlassMat(tintLevel));
+  // Its panes are stored with some triangles facing inwards; drawn from one side they look full of holes.
+  if (modelId === 'onix') glassMat.side = THREE.DoubleSide;
   const headMat = reg(makeHeadLensMat(headlightPreset));
   const tailMat = reg(makeTailLensMat());
   const amberMat = reg(makeAmberMat());
@@ -400,6 +402,8 @@ export function overhaulCarMaterials(
         obj.material = headMat;
         if (!headMats.includes(headMat)) headMats.push(headMat);
       } else if (n === 'orange') obj.material = amberMat;
+      else if (n === 'tyre') obj.material = tireMat;
+      else if (n === 'material') assignRim();
       else if (n === 'chrome_mat' || n === 'chrome_light') obj.material = chromeMat;
       else if (n === 'black_P' || n === 'chassis1' || n === 'plastic_B') obj.material = trimMat;
       else if (n === 'black_glass1') obj.material = glassMat;

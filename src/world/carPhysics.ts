@@ -24,6 +24,8 @@ export interface DriveInput {
   /** -1..1, + is left */
   steer: number;
   handbrake: boolean;
+  /** Gas and brake pressed together: spins the driven wheels on the spot. */
+  burnout: boolean;
 }
 
 export interface WheelState {
@@ -58,6 +60,12 @@ export interface CrashInfo {
   car: boolean;
   /** -1 (or any other car key) when `car` is true. */
   key: number;
+  /** Where it was hit and which way it was pushed in, in the car's own frame (origin on the road, +Z forward). */
+  at: [number, number, number];
+  push: [number, number, number];
+  /** The same for the struck car. */
+  otherAt: [number, number, number];
+  otherPush: [number, number, number];
 }
 
 export interface Bounds {
@@ -96,6 +104,8 @@ export class CarPhysics {
   public throttle = 0;
   public braking = false;
   public handbrake = false;
+  /** 0..1, how hard the driven wheels are being spun on the spot. */
+  public burn = 0;
   /** 0..1, loudest tyre slide of the four wheels. */
   public squeal = 0;
 
@@ -221,7 +231,20 @@ export class CarPhysics {
           o.still = 0;
         }
       }
-      if (!this.crash || speed > this.crash.speed) this.crash = { speed, car, key };
+      if (!this.crash || speed > this.crash.speed) {
+        const c = e.contact;
+        const first = c.bi === this.chassis;
+        const local = (body: CANNON.Body, arm: CANNON.Vec3, sign: number, drop: number) => {
+          const inv = body.quaternion.inverse();
+          const at = inv.vmult(arm);
+          const push = inv.vmult(c.ni);
+          return { at: [at.x, at.y + drop, at.z] as [number, number, number], push: [push.x * sign, push.y * sign, push.z * sign] as [number, number, number] };
+        };
+        // ni points from bi to bj, so each body is pushed away from the other one.
+        const me = local(this.chassis, first ? c.ri : c.rj, first ? -1 : 1, t.comHeight);
+        const it = local(e.body, first ? c.rj : c.ri, first ? 1 : -1, 0.85);
+        this.crash = { speed, car, key, at: me.at, push: me.push, otherAt: it.at, otherPush: it.push };
+      }
     });
 
     this.prevPos.copy(this.chassis.position);
@@ -378,9 +401,18 @@ export class CarPhysics {
       gas = brake;
       brake = 0;
     }
-    if (input.handbrake && t.drive === 'rear') gas = 0;
+    const burning = ground < 2.2 && (input.burnout || (input.handbrake && input.gas > 0.6));
+    if (burning) {
+      gas = 1;
+      brake = 1;
+      this.gear = 1;
+    } else if (input.burnout) {
+      gas = 0;
+      brake = 1;
+    } else if (input.handbrake && t.drive === 'rear') gas = 0;
+    this.burn = approach(this.burn, burning ? this.throttle : 0, STEP * (burning ? 1.6 : 3));
     this.throttle = approach(this.throttle, gas, STEP * (gas > this.throttle ? 5 : 9));
-    this.braking = brake > 0.02 || input.handbrake;
+    this.braking = brake > 0.02;
 
     // Steering: the faster the car, the less lock is useful; in a slide the wheels turn into it by themselves a little.
     const v2 = Math.max(1, vLong * vLong);
@@ -415,9 +447,10 @@ export class CarPhysics {
     // Pulling away, the clutch or converter lets the engine turn faster than the wheels.
     const launch = t.idleRpm + this.throttle * t.redlineRpm * 0.42;
     if (engineRpm < launch) engineRpm = launch;
+    if (burning) engineRpm = Math.max(engineRpm, t.redlineRpm * (0.5 + 0.38 * this.burn));
     let driveForce = 0;
-    if (this.shift <= 0 && this.throttle > 0.01) {
-      const power = gearbox.peakPower * DRIVELINE * powerShare(engineRpm, gearbox.peakRpm) * this.throttle;
+    if (this.throttle > 0.01) {
+      const power = gearbox.peakPower * DRIVELINE * powerShare(engineRpm, gearbox.peakRpm) * this.throttle * (this.shift > 0 ? 0.45 : 1);
       const wheelSpeed = (engineRpm / ratio) * ((2 * Math.PI * t.wheelRadius) / 60);
       driveForce = power / Math.max(0.5, wheelSpeed);
       if (wheelRpm * ratio > t.redlineRpm) driveForce = 0;
@@ -469,7 +502,14 @@ export class CarPhysics {
       let slide = 0;
       w.surface = along;
 
-      if (input.handbrake && !w.front) {
+      if (burning) {
+        // The wheels that do not drive hold the car while the driven ones spin.
+        const f = driven ? 0 : Math.min(limit, slip * stop * 0.5);
+        fAlong = slip > 1e-4 ? (-along / slip) * f : 0;
+        fAcross = slip > 1e-4 ? (-across / slip) * f : 0;
+        w.surface = driven ? 3 + this.burn * 15 : 0;
+        slide = driven ? this.burn : 0;
+      } else if (input.handbrake && !w.front) {
         // Locked wheel: drags straight against wherever it is sliding.
         const f = Math.min(limit * 0.72, slip * stop * 0.5);
         fAlong = slip > 1e-4 ? (-along / slip) * f : 0;
@@ -497,7 +537,7 @@ export class CarPhysics {
         fAcross = -Math.sign(across) * Math.min(room * curve, Math.abs(across) * stop * 0.45);
         slide = Math.max(slide, clamp((angle - PEAK_SLIP * 1.15) / 0.3, 0, 1) * clamp((slip - 3) / 4, 0, 1));
       }
-      w.slide += (slide - w.slide) * 0.2;
+      w.slide += (slide - w.slide) * (burning ? 0.05 : 0.2);
       squeal = Math.max(squeal, w.slide * clamp(load / (t.mass * G * 0.2), 0.3, 1));
 
       this.tmpF.set(fAlong * s + fAcross * c, 0, fAlong * c - fAcross * s);
@@ -508,7 +548,7 @@ export class CarPhysics {
     this.squeal = squeal;
     this.spinning = spin > 0 ? this.spinning + STEP : Math.max(0, this.spinning - STEP * 0.5);
     engineRpm += spin * 1400;
-    this.rpm += (Math.min(engineRpm, t.redlineRpm * 1.02) - this.rpm) * (this.shift > 0 ? 0.06 : 0.12);
+    this.rpm += (Math.min(engineRpm, t.redlineRpm * 1.02) - this.rpm) * (this.shift > 0 ? 0.035 : 0.12);
 
     // Stability aid: calms the spin unless the driver asked for one.
     if (grounded > 1) {

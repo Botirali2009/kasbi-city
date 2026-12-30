@@ -20,7 +20,9 @@ import {
 import { CarLod, type CarLook } from './carLod';
 import { CarPhysics, type OtherCar } from './carPhysics';
 import { CAR_TUNING } from './carTuning';
+import { CrashBits } from './crashBits';
 import { SkidMarks } from './skidMarks';
+import { TyreSmoke } from './tyreSmoke';
 
 export type VehicleKind = 'bike' | 'car';
 
@@ -42,6 +44,8 @@ export interface CarSoundState {
   rpm: number;
   throttle: number;
   speed: number;
+  /** 0..1 while the wheels are spun on the spot. */
+  burn: number;
   squeal: number;
 }
 
@@ -63,6 +67,8 @@ export interface VehicleInput {
   /** Freezes the driven car. */
   paused: boolean;
   handbrake: boolean;
+  /** Gas and brake together. */
+  burnout: boolean;
 }
 
 export interface TransportHandle {
@@ -108,6 +114,8 @@ interface CarVisual {
   wheels: THREE.Mesh[];
   headMats: THREE.MeshStandardMaterial[];
   tailMats: THREE.MeshStandardMaterial[];
+  tailLevel: number;
+  halos: Array<THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>>;
   doorPanel: THREE.Mesh;
   /** Wheel pivots baked into the car GLB (kc_wheel_* nodes): steer around Y, spin around the axle. */
   glbWheels: GlbWheel[];
@@ -168,6 +176,54 @@ function rollWheels(cv: CarVisual, speed: number, dt: number): void {
 }
 
 /** Steering, spinning, locking and spring travel of each wheel, as the physics has them. */
+/**
+ * 0 dark .. 1 braking. The light stays pure red at a modest brightness: tone mapping turns anything brighter pink,
+ * so the glow around it comes from the halos instead.
+ */
+function setTail(cv: CarVisual, level: number): void {
+  if (cv.tailLevel === level) return;
+  cv.tailLevel = level;
+  for (const m of cv.tailMats) {
+    m.emissiveIntensity = 0.06 + level * 0.94;
+    m.color.setHex(level === 1 ? 0x2a0000 : 0x6e0a0a);
+  }
+  for (const h of cv.halos) {
+    h.visible = level > 0.3;
+    h.material.opacity = level === 1 ? 0.8 : 0.25;
+  }
+}
+
+function haloTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(255,0,0,0.75)');
+  grad.addColorStop(0.3, 'rgba(255,0,0,0.28)');
+  grad.addColorStop(1, 'rgba(255,0,0,0)');
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+}
+
+/** Middle of the left and right tail light, in the car's frame. */
+function tailCentres(level: THREE.Object3D, root: THREE.Object3D, tail: THREE.Material[]): THREE.Vector3[] {
+  root.updateWorldMatrix(true, true);
+  const inv = root.matrixWorld.clone().invert();
+  const p = new THREE.Vector3();
+  const boxes = [new THREE.Box3(), new THREE.Box3()];
+  level.traverse((o) => {
+    if (!(o instanceof THREE.Mesh) || !tail.includes(o.material as THREE.Material)) return;
+    const a = o.geometry.attributes.position;
+    const m = inv.clone().multiply(o.matrixWorld);
+    for (let i = 0; i < a.count; i += 3) {
+      p.fromBufferAttribute(a as THREE.BufferAttribute, i).applyMatrix4(m);
+      if (p.z < 0 && Math.abs(p.x) > 0.35) boxes[p.x < 0 ? 0 : 1].expandByPoint(p);
+    }
+  });
+  return boxes.filter((b) => !b.isEmpty()).map((b) => b.getCenter(new THREE.Vector3()).setZ(b.min.z - 0.06));
+}
+
 function poseWheels(cv: CarVisual, car: CarPhysics, dt: number): void {
   for (const w of cv.glbWheels) {
     const st = car.wheels.find((k) => k.front === w.front && k.left === w.left);
@@ -513,6 +569,8 @@ function createBrandFreeCar(
     wheels,
     headMats: [headMat],
     tailMats: [tailMat],
+    tailLevel: -1,
+    halos: [],
     doorPanel,
     targetLength: length,
     targetWidth: width,
@@ -682,11 +740,33 @@ export function buildTransportSystem(
 
   const allCarVisuals: CarVisual[] = [playerCar, ...trafficCars.map((t) => t.visual)];
 
+  const haloGeo = new THREE.PlaneGeometry(0.8, 0.8).rotateY(Math.PI);
+  const haloMat = new THREE.MeshBasicMaterial({ map: haloTexture(), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
+  const clearHalos = (cv: CarVisual) => {
+    for (const h of cv.halos) {
+      h.removeFromParent();
+      h.material.dispose();
+    }
+    cv.halos = [];
+  };
+
   /** Puts the real model (with its far copies) into a car; the simple body hides once the first copy is in. */
   const attachModel = (cv: CarVisual, modelId: CarModelId, look: () => CarLook, onLevel?: () => void): CarLod => {
     const lod = new CarLod(modelId, cv.targetLength, look, (level, scale) => {
       cv.headMats = lod.headMats;
       cv.tailMats = lod.tailMats;
+      cv.tailLevel = -1;
+      if (!cv.halos.length) {
+        cv.halos = tailCentres(level, cv.root, lod.tailMats).map((at) => {
+          // A flat disc facing backwards, so the glow does not show from the front.
+          const halo = new THREE.Mesh(haloGeo, haloMat.clone());
+          halo.renderOrder = 5;
+          halo.position.copy(at);
+          halo.visible = false;
+          cv.root.add(halo);
+          return halo;
+        });
+      }
       cv.glbWheels.push(...collectGlbWheels(level, cv.root));
       cv.glbScale = scale;
       cv.fallbackGroup.visible = false;
@@ -694,6 +774,7 @@ export function buildTransportSystem(
     });
     cv.lod?.dispose();
     cv.lod = lod;
+    clearHalos(cv);
     cv.glbWheels.length = 0;
     cv.wheelRadius = CAR_TUNING[modelId].wheelRadius;
     lod.setCastShadow(lastShadowCast === true);
@@ -729,7 +810,9 @@ export function buildTransportSystem(
   let camShake = 0;
   let camTime = 0;
   const skids = new SkidMarks(0.079);
-  group.add(skids.mesh);
+  const smoke = new TyreSmoke();
+  const bits = new CrashBits(0.085);
+  group.add(skids.mesh, smoke.mesh, bits.mesh);
   let lastLightState: 'green' | 'yellow' | 'red' = 'green';
   let hijack: HijackAnim | null = null;
   const ejectedDrivers: EjectedDriver[] = [];
@@ -830,8 +913,9 @@ export function buildTransportSystem(
             brake: Math.max(0, -pedal),
             steer: input.steer,
             handbrake: input.handbrake,
+            burnout: input.burnout,
           }
-        : { gas: 0, brake: car.speed > 0.6 ? 0.7 : 0, steer: 0, handbrake: Math.abs(car.speed) < 2 },
+        : { gas: 0, brake: car.speed > 0.6 ? 0.7 : 0, steer: 0, handbrake: Math.abs(car.speed) < 2, burnout: false },
       activeColliders,
     );
 
@@ -851,6 +935,18 @@ export function buildTransportSystem(
     if (crash && crash.speed > 0.8) {
       camShake = Math.max(camShake, Math.min(0.28, crash.speed * 0.02));
       callbacks.onCrash?.(crash.speed);
+      if (crash.speed > 3) {
+        const at = new THREE.Vector3(...crash.at);
+        info.visual.lod?.dent(info.visual.root, at.clone(), new THREE.Vector3(...crash.push), crash.speed);
+        if (crash.car) {
+          const other = getCarTransform(crash.key).visual;
+          other.lod?.dent(other.root, new THREE.Vector3(...crash.otherAt), new THREE.Vector3(...crash.otherPush), crash.speed);
+        }
+        if (crash.speed > 5) {
+          info.visual.root.localToWorld(at);
+          bits.burst(at.x, Math.max(0.3, at.y), at.z, crash.speed, info.visual.colorHex);
+        }
+      }
       if (input && crash.speed > 2.5 && crashToastCooldown <= 0) {
         crashToastCooldown = 1.2;
         callbacks.onStatusToast(crash.car ? 'Avtomobilga urildingiz!' : 'To‘qnashuv!');
@@ -862,6 +958,13 @@ export function buildTransportSystem(
     info.visual.root.quaternion.set(car.quaternion.x, car.quaternion.y, car.quaternion.z, car.quaternion.w);
     poseWheels(info.visual, car, dt);
     skids.update(car.wheels);
+    for (const w of car.wheels) {
+      const strength = w.grounded ? clamp((w.slide - 0.4) / 0.6, 0, 1) * Math.max(car.burn, clamp((Math.abs(car.speed) - 3) / 8, 0, 0.75)) : 0;
+      if (strength < 0.06) continue;
+      // Spinning tyres throw the smoke backwards; a sliding car leaves it behind.
+      const back = car.burn * 2.4;
+      smoke.emit(w.x, w.z, -Math.sin(car.yaw) * back, -Math.cos(car.yaw) * back, strength, dt);
+    }
   };
 
   /** Longest clear distance for the chase camera behind the car, so it never sits inside a wall. */
@@ -1012,6 +1115,9 @@ export function buildTransportSystem(
     activeVehicle = null;
     parkCar();
     skids.clear();
+    smoke.clear();
+    bits.clear();
+    allCarVisuals.forEach((cv) => cv.lod?.repair());
     drivenCarIndex = -1;
     bikeSpeed = 0;
     mapMode = mode;
@@ -1084,6 +1190,7 @@ export function buildTransportSystem(
   const setPlayerCarSelection = (modelId: CarModelId, colorHex: number) => {
     playerColorHex = colorHex;
     playerCar.colorHex = colorHex;
+    playerLod.repair();
     if (modelId === playerModelId) {
       applyPlayerPaint();
       return;
@@ -1163,6 +1270,10 @@ export function buildTransportSystem(
     lastLightState = trafficLight;
     const clampedDt = Math.min(0.05, Math.max(0.001, dt));
     if (crashToastCooldown > 0) crashToastCooldown -= clampedDt;
+    if (!input.paused) {
+      smoke.update(clampedDt, nightLevel);
+      bits.update(clampedDt);
+    }
     const headIntensity = nightLevel > 0.25 ? 2.2 * nightLevel : 0.25;
     const wantShadow = quality !== 'low';
     if (lastShadowCast !== wantShadow) {
@@ -1260,9 +1371,7 @@ export function buildTransportSystem(
 
       if (!tc.aiActive || tc.parkedByPlayer) {
         tc.speed = Math.max(0, tc.speed - 12 * clampedDt);
-        tc.visual.tailMats.forEach((m) => {
-          m.emissiveIntensity = 0.28;
-        });
+        setTail(tc.visual, 0.1);
         tc.visual.headMats.forEach((m) => {
           m.emissiveIntensity = headIntensity;
         });
@@ -1272,9 +1381,7 @@ export function buildTransportSystem(
       if (tc.dazed > 0) {
         // Just been hit: lights on, engine stalled, then back to its lane.
         tc.dazed -= clampedDt;
-        tc.visual.tailMats.forEach((m) => {
-          m.emissiveIntensity = 3.2;
-        });
+        setTail(tc.visual, 1);
         continue;
       }
 
@@ -1337,9 +1444,7 @@ export function buildTransportSystem(
         m.emissiveIntensity = headIntensity;
       });
       const braking = wantSpeed < tc.speed - 0.5 || tc.speed < 0.5;
-      tc.visual.tailMats.forEach((m) => {
-        m.emissiveIntensity = braking ? 3.2 : nightLevel > 0.25 ? 0.95 : 0.15;
-      });
+      setTail(tc.visual, braking ? 1 : nightLevel > 0.25 ? 0.4 : 0.05);
     }
 
     // Update headlights on Sardor if not actively driven
@@ -1347,9 +1452,7 @@ export function buildTransportSystem(
       playerCar.headMats.forEach((m) => {
         m.emissiveIntensity = headIntensity;
       });
-      playerCar.tailMats.forEach((m) => {
-        m.emissiveIntensity = nightLevel > 0.25 ? 0.75 : 0.12;
-      });
+      setTail(playerCar, nightLevel > 0.25 ? 0.4 : 0.05);
     }
 
     // A car whose driver just got out rolls to a stop by itself.
@@ -1456,9 +1559,7 @@ export function buildTransportSystem(
       info.visual.headMats.forEach((m) => {
         m.emissiveIntensity = Math.max(0.85, headIntensity);
       });
-      info.visual.tailMats.forEach((m) => {
-        m.emissiveIntensity = car!.braking ? 3.6 : nightLevel > 0.25 ? 1.1 : 0.2;
-      });
+      setTail(info.visual, car.braking ? 1 : nightLevel > 0.25 ? 0.4 : 0.05);
 
       // Chase camera: swings round after the car, looks into slides, and backs off with speed.
       const spec = CAR_CATALOG[car.model];
@@ -1501,7 +1602,13 @@ export function buildTransportSystem(
     if (hijack?.standIn) group.remove(hijack.standIn.root);
     hijack = null;
     allCarVisuals.forEach((cv) => cv.lod?.dispose());
+    allCarVisuals.forEach(clearHalos);
+    haloMat.map?.dispose();
+    haloMat.dispose();
+    haloGeo.dispose();
     skids.dispose();
+    smoke.dispose();
+    bits.dispose();
     geos.forEach((g) => g.dispose());
     mats.forEach((m) => m.dispose());
   };
@@ -1517,6 +1624,7 @@ export function buildTransportSystem(
         rpm: Math.max(car.rpm, t.idleRpm * 0.9),
         throttle: car.throttle,
         speed: Math.abs(car.speed),
+        burn: car.burn,
         squeal: car.squeal,
       };
     },

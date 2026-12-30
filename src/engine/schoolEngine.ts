@@ -1918,10 +1918,11 @@ export class SchoolEngine {
   }
 
   /** On-screen touch pedals and steering buttons (each -1..1, steer +left). */
-  private touchDrive = { throttle: 0, steer: 0, handbrake: false };
+  private touchDrive = { throttle: 0, steer: 0, handbrake: false, burnout: false };
 
-  public setTouchDrive(throttle: number, steer: number, handbrake = false): void {
+  public setTouchDrive(throttle: number, steer: number, handbrake = false, burnout = false): void {
     this.touchDrive.handbrake = handbrake;
+    this.touchDrive.burnout = burnout;
     this.touchDrive.throttle = throttle;
     this.touchDrive.steer = steer;
   }
@@ -3964,6 +3965,7 @@ export class SchoolEngine {
         let throttle = 0;
         let steer = 0;
         let handbrake = false;
+        let burnout = false;
         if (this.transport.isRiding() && this.started && !this.paused && !this.phoneOpen) {
           if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) throttle += 1;
           if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) throttle -= 1;
@@ -3978,6 +3980,9 @@ export class SchoolEngine {
           throttle = clamp(throttle, -1, 1);
           steer = clamp(steer, -1, 1);
           handbrake = this.keys.has('Space') || this.touchDrive.handbrake;
+          burnout =
+            this.touchDrive.burnout ||
+            ((this.keys.has('KeyW') || this.keys.has('ArrowUp')) && (this.keys.has('KeyS') || this.keys.has('ArrowDown')));
         }
         const rideCam = this.transport.update(
           dt,
@@ -3991,6 +3996,7 @@ export class SchoolEngine {
             sprint: this.run || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'),
             fullGas: this.run || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchDrive.throttle > 0,
             handbrake,
+            burnout,
             paused: this.paused,
           },
         );
