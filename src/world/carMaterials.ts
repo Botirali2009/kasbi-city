@@ -194,7 +194,7 @@ function makeHeadLensMat(preset: HeadlightPreset): THREE.MeshStandardMaterial {
     transparent: true,
     opacity: 0.56,
     depthWrite: false,
-    side: THREE.FrontSide,
+    side: THREE.DoubleSide
   });
 }
 
@@ -205,7 +205,8 @@ function makeTailLensMat(): THREE.MeshStandardMaterial {
     emissiveIntensity: 0.12,
     roughness: 0.3,
     metalness: 0.18,
-    side: THREE.FrontSide,
+    // Some lamps are stored inside out on one side of the car.
+    side: THREE.DoubleSide,
   });
 }
 

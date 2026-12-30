@@ -103,16 +103,20 @@ for (const [name, cfg] of Object.entries(LEVELS)) {
     steer.addChild(spin); sc.addChild(steer); pivots.set(w, spin);
   }
   for (const part of parts.values()) {
-    const target = part.wheel ? (cfg.wheel[part.cls] ?? cfg.wheel.other) : cfg.budget[part.cls]; if (!target) continue;
-    const flat = (part.cls === 'paint' && (name === 'lo' || FRESH.includes(model))) || (['glass', 'trim'].includes(part.cls) && model === 'onix');
+    let target = part.wheel ? (cfg.wheel[part.cls] ?? cfg.wheel.other) : cfg.budget[part.cls]; if (!target) continue;
+    // The big flat boot lid of this one folds when it is cut down as far as the others.
+    const fine = model === 'onix' && name === 'mid' && !part.wheel && ['paint', 'bare'].includes(part.cls);
+    if (fine) target *= 1.7;
+    const err = fine ? 0.0012 : cfg.err;
+    const flat = (part.cls === 'paint' && (name === 'lo' || FRESH.includes(model))) || (['glass', 'trim'].includes(part.cls) && model === 'onix') || (part.cls === 'trim' && model === 'cobalt');
     let { P, N, I } = weld(part, !flat); let R = I;
     if (I.length / 3 > target) {
       // Normals weigh in, so the body keeps its highlights and does not look dented. The far body is simplified by
       // shape alone and gets fresh normals: stretched old ones make big panels look bent.
       // The onix body is stored with some panels facing inwards, so it needs fresh normals at both levels;
       // its glass tears into holes unless it is welded by position alone.
-      [R] = flat ? MeshoptSimplifier.simplify(I, P, 3, target * 3, cfg.err, ['Prune']) : MeshoptSimplifier.simplifyWithAttributes(I, P, 3, N, 3, [0.35, 0.35, 0.35], null, target * 3, cfg.err, ['Prune']);
-      if (R.length / 3 > target * 1.5) [R] = MeshoptSimplifier.simplifySloppy(R, P, 3, null, target * 3, cfg.err * 2);
+      [R] = flat ? MeshoptSimplifier.simplify(I, P, 3, target * 3, err, ['Prune']) : MeshoptSimplifier.simplifyWithAttributes(I, P, 3, N, 3, [0.35, 0.35, 0.35], null, target * 3, err, ['Prune']);
+      if (R.length / 3 > target * 1.5) [R] = MeshoptSimplifier.simplifySloppy(R, P, 3, null, target * 3, err * 2);
     }
     if (flat) ({ P, N, R } = creaseNormals(P, R));
     if (!R.length) continue;
