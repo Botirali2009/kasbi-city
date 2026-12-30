@@ -1,0 +1,2 @@
+import { NodeIO } from '@gltf-transform/core';import { ALL_EXTENSIONS } from '@gltf-transform/extensions';import fs from 'fs';import {MeshoptDecoder} from 'meshoptimizer';await MeshoptDecoder.ready;const io=new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({'meshopt.decoder':MeshoptDecoder});
+const d=await io.read('full.glb');for(const t of d.getRoot().listTextures())fs.writeFileSync('tx_'+t.getName()+(t.getMimeType().includes('png')?'.png':'.jpg'),t.getImage());

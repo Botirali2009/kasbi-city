@@ -723,10 +723,10 @@ Technical rules, follow all of them:
 
 - **Fayl:** `public/models/story/clothes/uniform_girl.glb`
 - **Qayerda:** Dilnozaning o'zi (halqa ichida ko'rinishi, final) va marosimdagi sinfdosh qizlar.
-- **Kod:** `people.ts`ga yangi `createDilnoza()`; hozir uning modeli yo'q. Qizlar uchun `npcAvatars.ts` ham.
+- **Holat:** Dilnozaning o'zi TAYYOR: `public/models/story/dilnoza.glb`, `people.ts` dagi `createDilnoza()` (kremrang sviter, ko'k yubka, ko'k sharf; forma emas). Pastdagi prompt endi faqat marosimdagi sinfdosh qizlar formasi uchun.
+- **Kod:** qizlar uchun `npcAvatars.ts`.
 - **O'lcham (kenglik x balandlik x chuqurlik):** avatar gavdasi bo'yicha (taxminan 0,60 x 1,50 x 0,35 m)
 - **Chegara:** 6 000 uchburchak, tekstura 1024 px
-- **Eslatma:** Avval Dilnozaga Rocketbox avatarini tanlash kerak (odamlar haqiqiy modellar qoidasi). Taklifim: o'yinda hali ishlatilmagan yosh ayol avatari. Tanlovni sizga rasm bilan ko'rsataman.
 
 ```text
 Make a game-ready 3D model for a realistic browser game (three.js).

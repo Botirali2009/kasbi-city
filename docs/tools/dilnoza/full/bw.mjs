@@ -1,0 +1,2 @@
+import { NodeIO } from '@gltf-transform/core';import { ALL_EXTENSIONS } from '@gltf-transform/extensions';import fs from 'fs';
+const d=await new NodeIO().registerExtensions(ALL_EXTENSIONS).read('full.glb');const p=d.getRoot().listNodes().find(n=>n.getName()==='brows').getMesh().listPrimitives()[0];fs.writeFileSync('brow.json',JSON.stringify({v:[...p.getAttribute('POSITION').getArray()],u:[...p.getAttribute('TEXCOORD_0').getArray()],i:[...p.getIndices().getArray()]}))
