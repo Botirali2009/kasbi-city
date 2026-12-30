@@ -1,3 +1,2 @@
 import { NodeIO } from '@gltf-transform/core';import { ALL_EXTENSIONS } from '@gltf-transform/extensions';import fs from 'fs';import {MeshoptDecoder} from 'meshoptimizer';await MeshoptDecoder.ready;const io=new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({'meshopt.decoder':MeshoptDecoder});
 const d=await io.read('full.glb');for(const t of d.getRoot().listTextures())fs.writeFileSync('tx_'+t.getName()+(t.getMimeType().includes('png')?'.png':'.jpg'),t.getImage());
-const s=await io.read('public/models/story/shadow.glb');console.log(s.getRoot().listAnimations().map(a=>a.getName()),s.getRoot().listTextures().map(t=>[t.getMimeType(),t.getSize()]));
