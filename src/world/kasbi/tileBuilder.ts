@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { BUILDING, GROUND, WALL, type Building, type TownTile, type Wall } from './kasbiData';
-import { MeshBuffer, TEX, WHITE, type RGB } from './meshBuffer';
+import { BULB, MeshBuffer, TEX, WHITE, piece, type Prop, type RGB } from './meshBuffer';
+import { WARM, type Lamp } from './nightLight';
+import { TRADES, box, bulb, face, outside, shopFace } from './stalls';
 
 /** Every surface of the town is flat at this height, like the other maps. */
 export const GROUND_Y = 0.06;
@@ -165,19 +167,25 @@ function addBuilding(base: MeshBuffer, detail: MeshBuffer, b: Building): void {
     detail.quad(q(along - w / 2, y0), q(along + w / 2, y0), q(along + w / 2, y0 + hh), q(along - w / 2, y0 + hh), uv, color, layer, glow);
   };
   const full: [number, number, number, number] = [0, 1, 0, 1];
+  const wall = (side: number) => face(at, (sides[side].a[0] + sides[side].b[0]) / 2, (sides[side].a[1] + sides[side].b[1]) / 2, sides[side].n);
   if (shop) {
-    const len = sides[b.front].len;
-    const n = Math.max(1, Math.floor(len / 3.6));
-    const w = Math.min(3.4, len / n - 0.25);
-    for (let k = 0; k < n; k++) place(b.front, ((k + 0.5) * len) / n, GROUND_Y, w, 2.65, TEX.shopfront, full, WHITE, 0.9);
-    const row = 7 - (b.seed % 5); // boards 0..4 read from the top of the picture
-    const bw = Math.min(5.6, len * 0.8);
-    place(b.front, len / 2, 2.85, bw, bw / 8 + 0.12, TEX.boards, [0, 1, row / 8, (row + 1) / 8], WHITE, 1, 0.12);
+    shopRow(detail, b);
     return;
   }
   if (office) {
     const len = sides[b.front].len;
     place(b.front, len / 2, GROUND_Y, 2.2, 2.6, TEX.door, full, WHITE, 0, 0.06);
+    const p = wall(b.front);
+    box(detail, p, 0, 0.7, 1.7, 0.7, 2.85, 3.0, [0.86, 0.86, 0.85], TEX.concrete);
+    box(detail, p, 0, 0.7, 1.7, 0.7, 0.04, 0.16, [0.86, 0.86, 0.85], TEX.concrete);
+    for (const t of [-1.55, 1.55]) detail.bar(p(t, 0.1, 1.25), p(t, 2.85, 1.25), 0.06, [0.9, 0.9, 0.9], TEX.plaster, 6);
+    bulb(detail, p, 0, 2.82, 0.8, 0);
+    for (let i = 0; i < 4; i++) {
+      const q = wall(i);
+      const l = sides[i].len / 2;
+      box(detail, q, 0, 0.03, l + 0.06, 0.03, GROUND_Y - 0.05, 0.55, [0.52, 0.48, 0.46], TEX.concrete);
+      if (sides[i].len > 7 && r() < 0.6) detail.prop('aircon', q((r() - 0.5) * 2 * (l - 1), 3.55, 0.17), out4(q));
+    }
     return;
   }
   if (b.kind === BUILDING.shed) {
@@ -190,17 +198,113 @@ function addBuilding(base: MeshBuffer, detail: MeshBuffer, b: Building): void {
   }
   const win = r() < 0.6 ? TEX.windowNew : TEX.windowOld;
   const facing = b.front ^ 1; // houses look into the yard, the street side has fewer windows
+  const trim: RGB = win === TEX.windowOld ? [0.5, 0.74, 0.86] : r() < 0.5 ? [1.12, 1.12, 1.1] : [0.86, 0.74, 0.56];
+  const foot: RGB = r() < 0.5 ? [0.46, 0.44, 0.44] : [0.6, 0.42, 0.34];
+  const veranda = floors === 1 && sides[facing].len > 6.5 && r() < 0.55;
   sides.forEach((s, i) => {
+    const q = wall(i);
+    const half = s.len / 2;
+    // Foot of the wall and a moulding under the eaves
+    box(detail, q, 0, 0.03, half + 0.05, 0.03, GROUND_Y - 0.05, 0.48, foot, TEX.concrete);
+    if (look.layer === TEX.plaster) box(detail, q, 0, 0.05, half + 0.08, 0.05, h - 0.3, h - 0.1, trim, TEX.plaster);
     if (s.len < 2.6 || (i !== facing && i !== b.front && s.len < 6)) return;
-    const n = Math.min(7, Math.floor(s.len / (i === facing ? 2.7 : 4)));
+    const n = Math.max(1, Math.min(7, Math.floor(s.len / (i === facing ? 2.7 : 4))));
     const doorAt = i === facing && n > 1 ? Math.floor(r() * n) : -1;
     for (let fl = 0; fl < floors; fl++)
-      for (let k = 0; k < Math.max(1, n); k++) {
-        const t = ((k + 0.5) * s.len) / Math.max(1, n);
+      for (let k = 0; k < n; k++) {
+        const t = ((k + 0.5) * s.len) / n;
         if (fl === 0 && k === doorAt) place(i, t, GROUND_Y, 1.15, 2.15, TEX.door, full, WHITE, 0);
-        else place(i, t, 0.95 + fl * 3.2, 1.35, 1.4, win, full, WHITE, r() < 0.7 ? lit : 0);
+        else {
+          // Every room has its own light: bulb, white lamp or a television
+          const room = r();
+          detail.hue = room < 0.62 ? 0 : room < 0.86 ? 90 : 240;
+          place(i, t, 0.95 + fl * 3.2, 1.35, 1.4, win, full, WHITE, r() < 0.62 ? lit * (room < 0.86 ? 1 : 0.6) : 0);
+          detail.hue = 0;
+          surround(detail, q, t - half, 0.95 + fl * 3.2, 1.35, 1.4, trim);
+        }
       }
+    if (i === facing && doorAt >= 0 && lit) bulb(detail, q, ((doorAt + 0.5) * s.len) / n - half, 2.5, 0.12, 0);
+    if (i === facing && veranda) ayvon(base, detail, q, half - 0.2, Math.min(h, 3.4), roof);
+    if (s.len > 6 && r() < 0.35) detail.prop('aircon', q(half - 1.1, 2.0, 0.17), out4(q));
   });
+  // Rain pipe, chimney and a dish turned to the south
+  const c = wall(b.front);
+  const e = sides[b.front].len / 2;
+  detail.bar(c(e - 0.06, 0.2, 0.12), c(e - 0.06, h - 0.05, 0.12), 0.045, [0.8, 0.82, 0.84], TEX.metalRoof, 5);
+  if (r() < 0.45) {
+    const x = (r() - 0.5) * b.w;
+    const z = (r() - 0.5) * b.d;
+    box(detail, at, x, z, 0.24, 0.24, h - 0.2, h + Math.min(2.6, Math.min(b.w, b.d) * 0.4) + 0.7, WHITE, TEX.brick);
+  }
+  if (r() < 0.5) dish(detail, at((r() < 0.5 ? -1 : 1) * b.w, h - 0.1, (r() < 0.5 ? -1 : 1) * b.d));
+}
+
+/** Direction in which a wall looks. */
+function out4(q: (l: number, y: number, o: number) => P3): [number, number] {
+  const a = q(0, 0, 0);
+  const b = q(0, 0, 1);
+  return [b[0] - a[0], b[2] - a[2]];
+}
+
+/** Raised frame and sill round a window, so that the glass lies deep in the wall. */
+function surround(m: MeshBuffer, q: (l: number, y: number, o: number) => P3, t: number, y: number, w: number, h: number, color: RGB): void {
+  const [x0, x1, y0, y1, e, o] = [t - w / 2, t + w / 2, y, y + h, 0.13, 0.12];
+  const uv: [number, number, number, number] = [0, 0.4, 0, 0.05];
+  const dim: RGB = [color[0] * 0.72, color[1] * 0.72, color[2] * 0.72];
+  m.quad(q(x0 - e, y0, o), q(x0, y0, o), q(x0, y1, o), q(x0 - e, y1, o), uv, color, TEX.plaster);
+  m.quad(q(x1, y0, o), q(x1 + e, y0, o), q(x1 + e, y1, o), q(x1, y1, o), uv, color, TEX.plaster);
+  m.quad(q(x0 - e, y1, o), q(x1 + e, y1, o), q(x1 + e, y1 + e, o), q(x0 - e, y1 + e, o), uv, color, TEX.plaster);
+  m.quad(q(x0, y0, o), q(x0, y0, 0), q(x0, y1, 0), q(x0, y1, o), uv, dim, TEX.plaster);
+  m.quad(q(x1, y0, 0), q(x1, y0, o), q(x1, y1, o), q(x1, y1, 0), uv, dim, TEX.plaster);
+  m.quad(q(x0, y1, 0), q(x1, y1, 0), q(x1, y1, o), q(x0, y1, o), uv, dim, TEX.plaster);
+  box(m, q, t, 0.11, w / 2 + e + 0.05, 0.11, y0 - 0.09, y0, color, TEX.plaster);
+}
+
+/** Veranda on wooden columns along the yard side. */
+function ayvon(base: MeshBuffer, detail: MeshBuffer, q: (l: number, y: number, o: number) => P3, half: number, h: number, roof: { layer: number; size: number; color: RGB }): void {
+  const deep = 2.1;
+  const wood: RGB = [0.62, 0.42, 0.26];
+  box(base, q, 0, deep / 2, half, deep / 2, GROUND_Y - 0.05, 0.3, [0.86, 0.84, 0.8], TEX.concrete);
+  base.quad(q(-half - 0.2, h - 0.62, deep + 0.35), q(half + 0.2, h - 0.62, deep + 0.35), q(half + 0.2, h - 0.06, 0), q(-half - 0.2, h - 0.06, 0), [0, (2 * half) / roof.size, 0, 0.8], roof.color, roof.layer);
+  box(detail, q, 0, deep - 0.1, half, 0.08, h - 0.78, h - 0.6, wood, TEX.cloth, piece(0, 3));
+  const n = Math.max(2, Math.round((2 * half) / 2.6));
+  for (let k = 0; k <= n; k++) {
+    const t = -half + 0.12 + ((2 * half - 0.24) * k) / n;
+    detail.bar(q(t, 0.3, deep - 0.1), q(t, 0.62, deep - 0.1), 0.13, wood, TEX.plaster, 6, 0.09);
+    detail.bar(q(t, 0.62, deep - 0.1), q(t, h - 0.95, deep - 0.1), 0.09, wood, TEX.plaster, 6, 0.065);
+    detail.bar(q(t, h - 0.95, deep - 0.1), q(t, h - 0.76, deep - 0.1), 0.07, wood, TEX.plaster, 6, 0.17);
+  }
+}
+
+function dish(m: MeshBuffer, p: P3): void {
+  const c: P3 = [p[0], p[1] + 0.95, p[2]];
+  m.bar(p, c, 0.03, STEEL, TEX.metalRoof, 4);
+  const ring = (r: number, d: number, k: number): P3 => {
+    const a = (k / 10) * Math.PI * 2;
+    // Looks to the south-east and a little up
+    return [c[0] + Math.cos(a) * r * 0.8 + d * 0.5, c[1] + Math.sin(a) * r * 0.86 + d * 0.5, c[2] - Math.cos(a) * r * 0.6 + d * 0.7];
+  };
+  for (let k = 0; k < 10; k++) m.quad(ring(0.12, 0.02, k), ring(0.12, 0.02, k + 1), ring(0.48, 0.16, k + 1), ring(0.48, 0.16, k), [0, 0.1, 0, 0.1], [0.92, 0.93, 0.94], TEX.metalRoof);
+  m.bar([c[0], c[1] - 0.3, c[2]], [c[0] + 0.25, c[1] + 0.22, c[2] + 0.35], 0.014, STEEL, TEX.metalRoof, 3);
+}
+
+/** The shops of one building, side by side. */
+function shopRow(detail: MeshBuffer, b: Building): void {
+  const at = frameOf(b);
+  const s = sidesOf(b.w, b.d)[b.front];
+  const front = face(at, (s.a[0] + s.b[0]) / 2, (s.a[1] + s.b[1]) / 2, s.n);
+  const n = Math.max(1, Math.floor(s.len / 4.2));
+  const step = s.len / n;
+  for (let k = 0; k < n; k++) {
+    const seed = b.seed * 5 + k * 3 + Math.round(Math.abs(b.x) + Math.abs(b.z));
+    const p: typeof front = (l, y, o) => front((k + 0.5) * step - s.len / 2 + l, y, o);
+    const trade = TRADES[seed % TRADES.length];
+    const half = Math.min(1.75, step / 2 - 0.22);
+    shopFace(detail, p, half, b.h, trade, seed);
+    outside(detail, p, half, trade, seed);
+    if (step > 4.6) detail.prop('aircon', p(half + 0.55, 2.3, 0.17), out4(p));
+  }
+  for (let k = 0; k <= n; k++) box(detail, front, Math.min(s.len / 2 - 0.12, Math.max(0.12 - s.len / 2, k * step - s.len / 2)), 0.06, 0.12, 0.07, GROUND_Y, b.h, [0.94, 0.93, 0.9], TEX.plaster);
 }
 
 function normalOf(p: (l: number, y: number, w: number) => P3, e: number, W: number, rise: number): P3 {
@@ -247,6 +351,25 @@ function addWall(base: MeshBuffer, detail: MeshBuffer, w: Wall): void {
       detail.bar(p(t, w.h + 0.12, 0), p(t, w.h + 0.26, 0), 0.3, [0.8, 0.8, 0.78], TEX.concrete, 4, 0.02);
     }
     if (r() < 0.5) detail.bar(p(0, w.h + 0.06, 0), p(len, w.h + 0.06, 0), 0.09, WHITE, TEX.concrete);
+    if (w.style % 5 < 2) {
+      // Small tin roof over the gate
+      const y = w.h + 0.2;
+      const tin = ROOF_PAINT[w.style % ROOF_PAINT.length];
+      detail.bar(p(-0.1, y, 0), p(len + 0.1, y, 0), 0.08, [0.6, 0.44, 0.3], TEX.plaster);
+      for (const e of [1, -1]) detail.quad(p(e > 0 ? -0.25 : len + 0.25, y + 0.02, 0.62 * e), p(e > 0 ? len + 0.25 : -0.25, y + 0.02, 0.62 * e), p(e > 0 ? len + 0.25 : -0.25, y + 0.38, 0), p(e > 0 ? -0.25 : len + 0.25, y + 0.38, 0), [0, len / 3, 0, 0.25], tin, TEX.metalRoof);
+    }
+    if (hasGateLamp(w)) {
+      const g = p(0.05, w.h - 0.08, 0.16);
+      detail.bar(p(0.05, w.h, 0.12), p(0.05, w.h, 0.26), 0.03, [0.2, 0.2, 0.22], TEX.metalRoof, 4);
+      bulb(detail, (l, y, o) => [g[0] + l, g[1] + y, g[2] + o], 0, 0.05, 0, 0);
+    }
+    if (w.style % 3 === 0) {
+      // Bench where the neighbours sit in the evening
+      const l = -1.3;
+      for (const t of [l - 0.6, l + 0.6]) detail.bar(p(t, y0, 0.42), p(t, 0.46, 0.42), 0.06, [0.6, 0.6, 0.6], TEX.concrete);
+      box(detail, (a, y, o) => p(a, y, o), l, 0.42, 0.85, 0.17, 0.46, 0.51, [0.9, 0.74, 0.56], TEX.cloth, piece(0, 3));
+    }
+    detail.quad(p(len + 0.32, 1.72, 0.125), p(len + 0.62, 1.72, 0.125), p(len + 0.62, 1.92, 0.125), p(len + 0.32, 1.92, 0.125), [0, 0.1, 0, 0.1], [0.16, 0.3, 0.62], TEX.plaster);
     if (w.style >= 128) addGasPipe(detail, p, len, w.h, true);
     return;
   }
@@ -261,7 +384,47 @@ function addWall(base: MeshBuffer, detail: MeshBuffer, w: Wall): void {
   const cap: RGB = r() < 0.5 ? [0.8, 0.8, 0.78] : [0.62, 0.42, 0.36];
   base.quad(p(0, w.h + 0.03, 0.17), p(len, w.h + 0.03, 0.17), p(len, w.h + 0.1, 0), p(0, w.h + 0.1, 0), [0, len / 3, 0, 0.1], cap, TEX.concrete);
   base.quad(p(len, w.h + 0.03, -0.17), p(0, w.h + 0.03, -0.17), p(0, w.h + 0.1, 0), p(len, w.h + 0.1, 0), [0, len / 3, 0, 0.1], cap, TEX.concrete);
+  // Foot, pillars and pressed panels: hardly two walls of a street look the same.
+  const foot: RGB = r() < 0.5 ? [0.5, 0.47, 0.46] : [0.62, 0.44, 0.36];
+  const front = (t: number, y: number, o: number) => p(t, y, o + 0.11);
+  if (len > 1.2 && k < 0.9) box(detail, front, len / 2, 0.02, len / 2, 0.02, y0, 0.42, foot, TEX.concrete);
+  const n = Math.round(len / 3.4);
+  const style = r();
+  if (n > 0 && layer !== TEX.clay && style < 0.75) {
+    const post: RGB = layer === TEX.plaster ? [Math.min(1.1, color[0] * 1.12), Math.min(1.1, color[1] * 1.12), Math.min(1.1, color[2] * 1.12)] : [0.92, 0.9, 0.86];
+    for (let i = 0; i <= n; i++) box(detail, front, Math.min(len - 0.15, Math.max(0.15, (i * len) / n)), 0.045, 0.15, 0.045, y0, w.h + 0.02, post, TEX.plaster);
+    if (style < 0.3 && w.h > 1.7) {
+      const m = n * 2;
+      for (let i = 0; i < m; i++) {
+        const a = (i * len) / m + 0.24;
+        const b = ((i + 1) * len) / m - 0.24;
+        detail.quad(p(a, 0.56, 0.125), p(b, 0.56, 0.125), p(b, w.h - 0.18, 0.125), p(a, w.h - 0.18, 0.125), piece(style < 0.1 ? 3 : 2, 3), post, TEX.cloth);
+      }
+    }
+  }
   if (w.style >= 128) addGasPipe(detail, p, len, w.h, false);
+}
+
+const hasGateLamp = (w: Wall) => w.kind === WALL.gate && w.style % 3 !== 1;
+
+/** A lamp on the power pole of a lane: where it hangs and which way its arm points. */
+export interface PoleLamp {
+  x: number;
+  z: number;
+  yaw: number;
+}
+
+/** Every light of a tile, known before the tile is built. */
+export function lampsOf(t: TownTile, poles: readonly PoleLamp[]): Lamp[] {
+  const m = new MeshBuffer();
+  for (const l of t.lamps) m.lamp([l.x + Math.sin(l.yaw) * 1.95, 8.25, l.z + Math.cos(l.yaw) * 1.95], 16, [2.3, 1.56, 0.84]);
+  for (const l of poles) m.lamp([l.x + Math.sin(l.yaw) * 1.15, 5.7, l.z + Math.cos(l.yaw) * 1.15], 15, [1.0, 0.64, 0.3]);
+  for (const w of t.walls) if (hasGateLamp(w)) {
+    const l = Math.hypot(w.x1 - w.x0, w.z1 - w.z0);
+    m.lamp([w.x0 - ((w.z1 - w.z0) / l) * 0.3, w.h - 0.1, w.z0 + ((w.x1 - w.x0) / l) * 0.3], 4.5, WARM);
+  }
+  for (const b of t.buildings) if (b.kind === BUILDING.shop) shopRow(m, b);
+  return m.lamps;
 }
 
 /** The yellow gas pipe on posts that runs along every mahalla street and jumps over the gates. */
@@ -356,7 +519,15 @@ function addMarks(out: MeshBuffer, t: TownTile): void {
   }
 }
 
-function addStreetFurniture(base: MeshBuffer, detail: MeshBuffer, t: TownTile, wires: number[]): void {
+function addStreetFurniture(base: MeshBuffer, detail: MeshBuffer, t: TownTile, wires: number[], poleLamps: readonly PoleLamp[]): void {
+  for (const l of poleLamps) {
+    const q = (o: number, y: number): P3 => [l.x + Math.sin(l.yaw) * o, y, l.z + Math.cos(l.yaw) * o];
+    detail.bar(q(0, 5.4), q(1.05, 5.85), 0.03, STEEL, TEX.metalRoof, 4);
+    detail.bar(q(0.9, 5.82), q(1.4, 5.86), 0.09, [0.55, 0.57, 0.6], TEX.metalRoof, 4);
+    detail.hue = BULB;
+    detail.bar(q(1.0, 5.77), q(1.32, 5.79), 0.055, WHITE, TEX.plaster, 5, 0.055, 1);
+    detail.hue = 0;
+  }
   for (const l of t.lamps) {
     const fx = Math.sin(l.yaw);
     const fz = Math.cos(l.yaw);
@@ -366,8 +537,9 @@ function addStreetFurniture(base: MeshBuffer, detail: MeshBuffer, t: TownTile, w
     const hx = l.x + fx * 1.95;
     const hz = l.z + fz * 1.95;
     base.bar([hx - fx * 0.35, 8.36, hz - fz * 0.35], [hx + fx * 0.35, 8.42, hz + fz * 0.35], 0.11, [0.4, 0.42, 0.45], TEX.metalRoof, 4);
-    // The lamp glass borrows a bright spot of a window picture, so it shines at night with them.
-    base.quad([hx - fx * 0.3 + fz * 0.1, 8.27, hz - fz * 0.3 - fx * 0.1], [hx + fx * 0.3 + fz * 0.1, 8.31, hz + fz * 0.3 - fx * 0.1], [hx + fx * 0.3 - fz * 0.1, 8.31, hz + fz * 0.3 + fx * 0.1], [hx - fx * 0.3 - fz * 0.1, 8.27, hz - fz * 0.3 + fx * 0.1], [0.24, 0.3, 0.4, 0.46], [2, 2, 2], TEX.windowNew, 1);
+    base.hue = BULB;
+    base.quad([hx - fx * 0.3 + fz * 0.1, 8.27, hz - fz * 0.3 - fx * 0.1], [hx + fx * 0.3 + fz * 0.1, 8.31, hz + fz * 0.3 - fx * 0.1], [hx + fx * 0.3 - fz * 0.1, 8.31, hz + fz * 0.3 + fx * 0.1], [hx - fx * 0.3 - fz * 0.1, 8.27, hz - fz * 0.3 + fx * 0.1], [0, 0.1, 0, 0.1], WHITE, TEX.plaster, 1);
+    base.hue = 0;
   }
   for (const span of t.poles) {
     span.slice(0, span.length === 3 ? 2 : 1).forEach(([x, z]) => {
@@ -418,9 +590,10 @@ export interface TileMeshes {
   base: THREE.BufferGeometry | null;
   detail: THREE.BufferGeometry | null;
   wires: THREE.BufferGeometry | null;
+  props: Prop[];
 }
 
-export function buildTile(t: TownTile, extra?: (base: MeshBuffer, detail: MeshBuffer) => void): TileMeshes {
+export function buildTile(t: TownTile, poles: readonly PoleLamp[], extra?: (base: MeshBuffer, detail: MeshBuffer) => void): TileMeshes {
   const ground = new MeshBuffer();
   const marks = new MeshBuffer();
   const base = new MeshBuffer();
@@ -430,7 +603,7 @@ export function buildTile(t: TownTile, extra?: (base: MeshBuffer, detail: MeshBu
   addMarks(marks, t);
   for (const b of t.buildings) addBuilding(base, detail, b);
   for (const w of t.walls) addWall(base, detail, w);
-  addStreetFurniture(base, detail, t, wires);
+  addStreetFurniture(base, detail, t, wires, poles);
   extra?.(base, detail);
   let wire: THREE.BufferGeometry | null = null;
   if (wires.length) {
@@ -438,5 +611,5 @@ export function buildTile(t: TownTile, extra?: (base: MeshBuffer, detail: MeshBu
     wire.setAttribute('position', new THREE.BufferAttribute(new Float32Array(wires), 3));
     wire.computeBoundingSphere();
   }
-  return { ground: ground.build(), marks: marks.build(), base: base.build(), detail: detail.build(), wires: wire };
+  return { ground: ground.build(), marks: marks.build(), base: base.build(), detail: detail.build(), wires: wire, props: detail.props };
 }

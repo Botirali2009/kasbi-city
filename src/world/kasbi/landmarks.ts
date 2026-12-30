@@ -1,7 +1,9 @@
 import type { CollisionBox } from '../../engine/geometryBuilder';
 import { tileKey, type TownData } from './kasbiData';
 import { MeshBuffer, TEX, WHITE, type RGB } from './meshBuffer';
+import type { Lamp } from './nightLight';
 import { TURN, toGame } from './place';
+import { FRUIT, SACKS, TRADES, VEGETABLES, awning, breadTable, bulb, cart, face, garland, hangings, heap, outside, sack, shopFace, stand } from './stalls';
 import { GROUND_Y, addRoadSign } from './tileBuilder';
 
 type P3 = [number, number, number];
@@ -197,7 +199,9 @@ function bazaarFront(base: MeshBuffer, detail: MeshBuffer, at: (u: number, y: nu
       for (const side of [1, -1]) {
         const o = v + side * (deep + 0.05);
         const quad = (hw: number, y0: number, y1: number, uv: [number, number, number, number], layer: number, glow: number) => base.quad(at(u - side * hw, y0, o), at(u + side * hw, y0, o), at(u + side * hw, y1, o), at(u - side * hw, y1, o), uv, WHITE, layer, glow);
-        quad(step / 2 - 0.25, 0.15, 3.1, [0, 1, 0, 1], TEX.shopfront, 1);
+        const trade = TRADES[(k * 5 + (side > 0 ? 3 : 0) + (s > 0 ? 7 : 0)) % TRADES.length];
+        shopFace(detail, face(at, u, v + side * deep, [0, side]), step / 2 - 0.25, 3.3, trade, k * 4 + (s > 0 ? 2 : 0), true);
+        if (side < 0 || k % 2) outside(detail, face(at, u, v + side * (deep + 0.5), [0, side]), step / 2 - 0.25, trade, k);
         quad(step / 2, 4, 6.2, DARK_GLASS, TEX.front, 0.4);
       }
     }
@@ -256,6 +260,13 @@ function globes(detail: MeshBuffer, x0: number, x1: number, z: number, n: number
   }
 }
 
+/** A direction of the local frame, on the map. */
+function dirOf(at: (u: number, y: number, v: number) => P3, out: readonly [number, number]): [number, number] {
+  const a = at(0, 0, 0);
+  const b = at(out[0], 0, out[1]);
+  return [b[0] - a[0], b[2] - a[2]];
+}
+
 /** The covered market: a green roof all round, a yard with shops, and a closed hall in the middle. */
 function bazaar(base: MeshBuffer, detail: MeshBuffer, x: number, z: number, angle: number, w: number, d: number, block: Block): void {
   const { at, boxed } = site(x, z, angle);
@@ -290,13 +301,37 @@ function bazaar(base: MeshBuffer, detail: MeshBuffer, x: number, z: number, angl
         if (Math.abs(-half + (k + 0.5) * step) < step * 0.6) continue;
         const [u, v] = spot(-half + (k + 0.5) * step, o);
         const [hu, hv] = along === 'v' ? [0.55, 2.8] : [2.8, 0.55];
-        boxed(detail, u, v, hu, hv, GROUND_Y, 0.86, [0.8, 0.78, 0.74], TEX.concrete);
         const c = at(u, 0, v);
         block(c[0], c[2], hu, hv, 1, angle);
-        for (let g = 0; g < 4; g++) {
-          const t = -2.1 + g * 1.4;
-          lathe(detail, along === 'v' ? at(u, 0.86, v + t) : at(u + t, 0.86, v), [[0.5, 0], [0.46, 0.12], [0.3, 0.27], [0.0, 0.38]], 7, goods[(k * 3 + g * 5 + i * 2 + (o > 0 ? 2 : 0)) % goods.length], TEX.brick, 3);
-        }
+        // The seller stands behind, the goods look at the aisle in the middle of the wing.
+        const out: [number, number] = along === 'v' ? [cu > u ? 1 : -1, 0] : [0, cv > v ? 1 : -1];
+        const f = face(at, u, v, out);
+        const seed = k * 3 + i * 5 + (o > 0 ? 2 : 0);
+        if (i === 3 && k % 3 === 0) {
+          breadTable(detail, f, 0, 0, 2.7);
+        } else if (i === 1 && k % 2) {
+          for (let g = 0; g < 10; g++) sack(detail, f, -2.35 + (g % 5) * 1.05 + (g > 4 ? 0.3 : 0), 0.075, g > 4 ? -0.3 : 0.25, SACKS[(seed + g * 3) % 8]);
+        } else if (k % 5 === 4) {
+          heap(detail, f, -1.6, 0.075, 0, 'watermelons');
+          heap(detail, f, 0, 0.075, 0, 'melons');
+          heap(detail, f, 1.6, 0.075, 0, 'watermelons');
+        } else stand(detail, f, 0, 0, 2.75, i === 1 ? FRUIT : seed % 3 ? VEGETABLES : FRUIT, seed);
+        // Empty boxes and a chair behind the table
+        detail.prop(seed % 2 ? 'box' : 'pcrate', f(-2, 0.075, -1.2), dirOf(at, out));
+        detail.prop('chair', f(0.6, 0.075, -1.35), dirOf(at, out));
+        bulb(detail, f, -1.4, 3.0, 0.3, 1.5, 9);
+        bulb(detail, f, 1.4, 3.0, 0.3, 1.5);
+      }
+      // Two rows back to back in the middle, an aisle on either side
+      if (Math.abs(-half + (k + 0.5) * step) < step * 0.6 || k === 0 || k === n - 1) continue;
+      const [mu, mv] = spot(-half + (k + 0.5) * step, 0);
+      const mid = at(mu, 0, mv);
+      block(mid[0], mid[2], along === 'v' ? 1.05 : 2.6, along === 'v' ? 2.6 : 1.05, 1, angle);
+      for (const s of [1, -1]) {
+        const f = face(at, along === 'v' ? mu + s * 0.55 : mu, along === 'v' ? mv : mv + s * 0.55, along === 'v' ? [s, 0] : [0, s]);
+        if ((k + i) % 4 === 1) for (let g = 0; g < 5; g++) sack(detail, f, -2.1 + g * 1.05, 0.075, 0, SACKS[(k + g + (s > 0 ? 4 : 0)) % 8]);
+        else if ((k + i) % 4 === 3) hangings(detail, f, 0, 0, 2.5, k + s + 2, k % 8 > 3 ? 2 : 0);
+        else stand(detail, f, 0, 0, 2.6, s > 0 ? FRUIT : VEGETABLES, k * 2 + i + s + 1);
       }
     }
   }
@@ -307,14 +342,37 @@ function bazaar(base: MeshBuffer, detail: MeshBuffer, x: number, z: number, angl
     boxed(base, s * 18.6, -4, 2.6, 46, GROUND_Y, 3.1, [0.95, 0.95, 0.93], TEX.plaster);
     const c = at(s * 18.6, 0, -4);
     block(c[0], c[2], 2.6, 46, 3, angle);
-    for (let k = 0; k < 23; k++) front(s * 15.96, -48 + k * 4, -s, k % 3 === 1 ? TEX.shopfront : k % 2 ? TEX.gateGreen : TEX.gateBrown, 3.1, 2.7, k % 3 === 1 ? 0.8 : 0);
+    for (let k = 0; k < 23; k++) {
+      const v = -48 + k * 4;
+      const f = face(at, s * 16, v, [-s, 0]);
+      if (k % 4 === 3) {
+        front(s * 15.96, v, -s, k % 8 === 3 ? TEX.gateGreen : TEX.gateBrown, 3.1, 2.7, 0);
+        if (k % 8 === 3) hangings(detail, f, 0, 0.35, 1.5, k);
+        continue;
+      }
+      const trade = TRADES[(k * 3 + (s > 0 ? 5 : 0)) % TRADES.length];
+      shopFace(detail, f, 1.6, 3.6, trade, k + 1, k % 2 === 0);
+      outside(detail, f, 1.6, trade, k + (s > 0 ? 3 : 0));
+    }
+    // Bulbs on wires over the yard
+    for (let k = 0; k < 8; k++) garland(detail, at(s * 8.4, 4.4, -42 + k * 10.5), at(s * 15.9, 3.4, -40 + k * 10.5), 4, k % 2 ? 0 : 5);
+    for (let k = 0; k < 3; k++) {
+      const f = face(at, s * 12, -30 + k * 24, [s, 0]);
+      cart(detail, f, 0, 0, k % 2 ? 'melons' : 'watermelons');
+      const c1 = f(0, 0, 0);
+      block(c1[0], c1[2], 0.6, 1.2, 1, angle);
+      awning(detail, face(at, s * 12, -18 + k * 24, [s, 0]), 0, 1.5, 2.6, 1.4, (k + (s > 0 ? 1 : 0)) % 4, true);
+      stand(detail, face(at, s * 12.6, -18 + k * 24, [s, 0]), 0, 0.1, 1.4, k % 2 ? FRUIT : VEGETABLES, k * 3 + (s > 0 ? 1 : 0));
+      const c2 = at(s * 12.6, 0, -18 + k * 24);
+      block(c2[0], c2[2], 0.5, 1.4, 1, angle);
+    }
   }
   // The hall
   boxed(base, 0, 0, 7.6, 34, GROUND_Y, 4.6, LIGHT, TEX.plaster);
   canopy(base, at, 'v', [0, 0], 34.6, 8.3, 4.6, 2.2, [0.12, 0.36, 0.33]);
   const h = at(0, 0, 0);
   block(h[0], h[2], 7.6, 34, 5, angle);
-  for (const s of [-1, 1]) for (let k = 0; k < 15; k++) front(s * 7.66, -30.8 + k * 4.4, s, TEX.shopfront, 3.8, 3, 0.9);
+  for (const s of [-1, 1]) for (let k = 0; k < 15; k++) shopFace(detail, face(at, s * 7.62, -30.8 + k * 4.4, [s, 0]), 1.9, 4.4, TRADES[(k * 5 + (s > 0 ? 2 : 0)) % TRADES.length], k * 4 + (s > 0 ? 1 : 0), k % 2 === 1);
   bazaarFront(base, detail, at, boxed, w, d, angle, block);
   portal(base, at, w + 0.6, 0, 5.4, 6.4, 5, TEX.boards, 'u', angle, block);
 }
@@ -428,15 +486,19 @@ function busStop(base: MeshBuffer, detail: MeshBuffer, x: number, z: number, ang
 }
 
 /** Boxes that the hand-made places add to the walls, and what to draw in each tile. */
-export function landmarks(data: TownData): { draw: Map<string, Draw[]>; solids: CollisionBox[] } {
+export function landmarks(data: TownData): { draw: Map<string, Draw[]>; solids: CollisionBox[]; lamps: Lamp[] } {
+  const lamps: Lamp[] = [];
   const draw = new Map<string, Draw[]>();
   const solids: CollisionBox[] = [];
   const add = (x: number, z: number, make: (base: MeshBuffer, detail: MeshBuffer, block: Block) => void) => {
     const key = tileKey(...toGame(x, z));
-    make(new MeshBuffer(), new MeshBuffer(), (mx, mz, hx, hz, h, a) => {
+    const [first, second] = [new MeshBuffer(), new MeshBuffer()];
+    first.onMap = second.onMap = true;
+    make(first, second, (mx, mz, hx, hz, h, a) => {
       const [bx, bz] = toGame(mx, mz);
       solids.push([bx - hx, bz - hz, bx + hx, bz + hz, 0, h, a - TURN]);
     });
+    lamps.push(...first.lamps, ...second.lamps);
     const list = draw.get(key) ?? [];
     list.push((base, detail) => {
       base.onMap = detail.onMap = true;
@@ -466,7 +528,7 @@ export function landmarks(data: TownData): { draw: Map<string, Draw[]>; solids: 
   add(-11, 66, (b, _, block) => fountain(b, -11, 66, 5.5, block));
   add(1130, 92, (b, _, block) => fountain(b, 1130, 92, 6, block));
   add(1130, -113, (b, _, block) => portal(b, site(1130, -113, Math.PI).at, 0, 0, 10, 6.6, 2, TEX.boards2, 'v', 0, block));
-  return { draw, solids };
+  return { draw, solids, lamps };
 }
 
 export { busStop };
