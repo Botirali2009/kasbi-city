@@ -350,35 +350,54 @@ export async function createWoman(kind: 'teacher' | 'mom' | 'tursunoy'): Promise
 }
 
 /**
- * The long-haired girl of the anomalies, Rocketbox (MIT): `dark` is the silhouette at the end of the corridor,
- * otherwise she stands in the yard in her school clothes.
+ * Dilnoza Karimova, 11-B: our own model (docs/tools/dilnoza), on the Rocketbox skeleton. The hair is drawn twice,
+ * a solid core and a soft blended edge, so the hairline is not jagged. `tint` changes the materials first.
  */
-export async function createShadowGirl(dark: boolean): Promise<Person> {
-  const { scene, clips } = await loadPerson('shadow.glb');
+export async function createDilnoza(tint?: (m: THREE.MeshStandardMaterial) => void): Promise<Person> {
+  const { scene, clips } = await loadPerson('dilnoza.glb');
   const model = SkeletonUtils.clone(scene);
   fitHeight(model, 1.64);
+  const hair: THREE.SkinnedMesh[] = [];
   model.traverse((o) => {
-    const m = o as THREE.Mesh;
+    const m = o as THREE.SkinnedMesh;
     if (!m.isMesh) return;
-    const tint = (mat: THREE.Material) => {
-      const c = mat.clone() as THREE.MeshStandardMaterial;
-      c.envMapIntensity = 0;
-      if (dark) {
-        c.color.setHex(0x060608);
-        c.roughness = 1;
-      } else {
-        // the yard is almost black at night: a little of her own colour keeps her visible from the window
-        c.emissive.setHex(0x3a3936);
-        c.emissiveMap = c.map;
-      }
-      return c;
-    };
-    m.material = Array.isArray(m.material) ? m.material.map(tint) : tint(m.material);
+    const mat = (m.material as THREE.MeshStandardMaterial).clone();
+    tint?.(mat);
+    m.material = mat;
+    if (mat.name === 'hair') {
+      mat.alphaTest = 0.6;
+      hair.push(m);
+    }
   });
   const person = new Person(model, clips);
+  for (const m of hair) {
+    const edge = m.clone();
+    const mat = (m.material as THREE.MeshStandardMaterial).clone();
+    mat.transparent = true;
+    mat.depthWrite = false;
+    mat.alphaTest = 0.03;
+    edge.material = mat;
+    edge.renderOrder = 2;
+    m.parent?.add(edge);
+  }
   person.play('Idle', 0.01);
   person.update(0.01);
   return person;
+}
+
+/** Dilnoza in the anomalies: `dark` is the silhouette at the end of the corridor, otherwise she stands in the yard. */
+export function createShadowGirl(dark: boolean): Promise<Person> {
+  return createDilnoza((c) => {
+    c.envMapIntensity = 0;
+    if (dark) {
+      c.color.setHex(0x060608);
+      c.roughness = 1;
+    } else {
+      // the yard is almost black at night: a little of her own colour keeps her visible from the window
+      c.emissive.setHex(0x3a3936);
+      c.emissiveMap = c.map;
+    }
+  });
 }
 
 /** Dilnoza's phone from the guard's lost-property box: soft blue case with a "D.K." sticker on the back. */

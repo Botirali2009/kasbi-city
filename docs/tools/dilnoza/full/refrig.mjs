@@ -1,0 +1,3 @@
+import { NodeIO } from '@gltf-transform/core';import fs from 'fs';const d=await new NodeIO().read('dilnoza_ref.glb');const J=d.getRoot().listSkins()[0].listJoints();fs.writeFileSync('refrig.json',JSON.stringify(J.map(j=>({n:j.getName(),p:j.getParentNode()?.getName()??'',w:j.getWorldMatrix()}))));
+for(const j of J){const p=j.getParentNode();if(!J.includes(p))console.log('root',j.getName(),'<-',p?.getName(),p?.getWorldMatrix().map(x=>+x.toFixed(4)).join())}
+for(const a of d.getRoot().listAnimations())for(const c of a.listChannels())if(c.getTargetPath()==='translation'){const o=c.getSampler().getOutput();console.log(a.getName(),c.getTargetNode().getName(),o.getElement(0,[]),o.getElement(o.getCount()>>1,[]))}

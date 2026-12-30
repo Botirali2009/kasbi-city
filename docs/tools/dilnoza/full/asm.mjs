@@ -1,0 +1,19 @@
+import { NodeIO } from '@gltf-transform/core';import { ALL_EXTENSIONS } from '@gltf-transform/extensions';import { mergeDocuments,prune,unpartition } from '@gltf-transform/functions';import fs from 'fs';import * as T from 'three';
+const io=new NodeIO().registerExtensions(ALL_EXTENSIONS);const d=await io.read('dilnoza_ref.glb');const m=await io.read('full2.glb');const R=d.getRoot(),rig=JSON.parse(fs.readFileSync('rig.json'));
+const sk=R.listSkins()[0],J=sk.listJoints(),B=new Map(J.map(j=>[j.getName(),new T.Matrix4().fromArray(rig.bind[j.getName()])]));
+const oldP=new T.Vector3().setFromMatrixPosition(new T.Matrix4().fromArray(J.find(j=>j.getName()==='Bip01_Pelvis').getWorldMatrix()));
+const root=J.find(j=>j.getName()==='Bip01_Pelvis').getParentNode();{const pw=new T.Matrix4().fromArray(root.getParentNode()?.getWorldMatrix?.()??new T.Matrix4().elements);root.setTranslation(new T.Vector3().setFromMatrixPosition(B.get('Bip01_Pelvis')).applyMatrix4(pw.invert()).toArray())}
+const par=J.map(j=>{const p=j.getParentNode();return [j,p,new T.Matrix4().fromArray(p.getWorldMatrix())]});
+for(const [j,p,pw] of par){const M=B.get(p.getName())??pw;const v=new T.Vector3().setFromMatrixPosition(B.get(j.getName())).applyMatrix4(M.clone().invert());j.setTranslation(v.toArray())}
+sk.getInverseBindMatrices().setArray(new Float32Array(J.flatMap(j=>B.get(j.getName()).clone().invert().elements)));
+// the root path was recorded for longer legs
+const newP=new T.Vector3().setFromMatrixPosition(B.get('Bip01_Pelvis'));const ank=.078,k=(.870-ank)/(.923-.100);
+const done=new Set();for(const a of R.listAnimations())for(const c of a.listChannels()){if(c.getTargetPath()!=='translation')continue;const n=c.getTargetNode(),pw=new T.Matrix4().fromArray(n.getParentNode().getWorldMatrix()),inv=pw.clone().invert(),o=c.getSampler().getOutput();if(done.has(o))continue;done.add(o);for(let i=0;i<o.getCount();i++){const v=new T.Vector3().fromArray(o.getElement(i,[])).applyMatrix4(pw);v.set(v.x*k,ank+(v.y-.100)*k,v.z*k+Number(process.env.DZ??0));o.setElement(i,v.applyMatrix4(inv).toArray())}console.log(a.getName(),n.getName())}
+// arms a little further from the wide skirt
+for(const a of R.listAnimations())for(const c of a.listChannels()){const m=/Bip01_([LR])_UpperArm$/.exec(c.getTargetNode().getName());if(!m||c.getTargetPath()!=='rotation')continue;const w=a.getName()==='f_walk'?3:7;const q=new T.Quaternion();new T.Matrix4().fromArray(c.getTargetNode().getParentNode().getWorldMatrix()).decompose(new T.Vector3(),q,new T.Vector3());const r=q.clone().invert().multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(0,0,1),(m[1]==='L'?1:-1)*w*Math.PI/180)).multiply(q),o=c.getSampler().getOutput();for(let i=0;i<o.getCount();i++)o.setElement(i,r.clone().multiply(new T.Quaternion().fromArray(o.getElement(i,[]))).normalize().toArray())}
+const holder=R.listNodes().find(n=>n.getMesh());holder.getMesh().dispose();
+mergeDocuments(d,m);const parts=R.listNodes().filter(n=>n!==holder&&n.getMesh()&&n.getName()!=='teeth');const buf=R.listBuffers()[0],mesh=d.createMesh('dilnoza');
+for(const n of parts){const p=n.getMesh().listPrimitives()[0],w=rig.parts[n.getName()];if(!w)throw n.getName();const q=p.clone();q.setAttribute('JOINTS_0',d.createAccessor().setType('VEC4').setArray(new Uint8Array(w.j)).setBuffer(buf)).setAttribute('WEIGHTS_0',d.createAccessor().setType('VEC4').setArray(new Float32Array(w.w)).setBuffer(buf));q.setName(n.getName());mesh.addPrimitive(q)}
+for(const n of parts){n.getMesh().dispose();n.dispose()}R.listNodes().find(n=>n.getName()==='teeth').dispose();holder.setMesh(mesh).setSkin(sk).setMatrix([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
+const s0=R.listScenes()[0];for(const s of R.listScenes())if(s!==s0)s.dispose();R.setDefaultScene(s0);
+await d.transform(prune({keepLeaves:true}),unpartition());await io.write('dil.glb',d);console.log('done');
