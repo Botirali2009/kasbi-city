@@ -49,6 +49,16 @@ const CLIP_SOURCE: Record<NpcAvatarState, { m: string; f: string }> = {
   dust: { m: 'm_dust', f: 'f_idle' },
 };
 
+/** Hip height the clips were recorded at, in the model's own centimetres. */
+const CLIP_HIP = { m: 89.5, f: 92.3 };
+
+/** The same motion for a shorter body: hips lower and strides shorter, or the feet would hang in the air. */
+function clipForLegs(clip: THREE.AnimationClip, ratio: number): THREE.AnimationClip {
+  const out = clip.clone();
+  for (const t of out.tracks) if (t.name === 'Bip01.position') t.values = t.values.map((v) => v * ratio);
+  return out;
+}
+
 export interface NpcAvatarRequest {
   model: string;
   female: boolean;
@@ -157,10 +167,16 @@ export function createNpcAvatarLoader(castShadow: () => boolean) {
         };
         const mixer = new THREE.AnimationMixer(object);
         const actions = new Map<NpcAvatarState, THREE.AnimationAction>();
+        const hip = object.getObjectByName('Bip01')?.position.y ?? 0;
+        const legs = hip / (req.female ? CLIP_HIP.f : CLIP_HIP.m);
+        const short = legs > 0.5 && legs < 0.95;
         (Object.keys(CLIP_SOURCE) as NpcAvatarState[]).forEach((state) => {
           const src = CLIP_SOURCE[state];
           const clip = clips.get(req.female ? src.f : src.m) ?? clips.get(src.m);
-          if (clip) actions.set(state, mixer.clipAction(clip));
+          if (!clip) return;
+          // Chairs are the same height for everybody, so sitting hips come down less than standing ones.
+          const seated = state === 'sitTable' || state === 'sitChair';
+          actions.set(state, mixer.clipAction(short ? clipForLegs(clip, seated ? (legs + 1) / 2 : legs) : clip));
         });
         req.onReady({ object, mixer, actions, current: null, modelHeight, pendingDt: 0, setNear });
       })

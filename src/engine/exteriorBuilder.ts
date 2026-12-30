@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createRng, L1, ROOF_Y } from './constants';
 import { GeometryBuilder } from './geometryBuilder';
 
@@ -633,12 +634,17 @@ export function buildExteriorDynamic(
   // --- 2. Shaded Curved Bench Canopies ---
   {
     const canopyMat = new THREE.MeshStandardMaterial({
-      color: 0x242a30,
-      roughness: 0.42,
-      metalness: 0.72,
+      // Smoked blue polycarbonate on a steel frame: daylight comes through.
+      color: 0x6d93a8,
+      roughness: 0.32,
+      metalness: 0,
+      transparent: true,
+      opacity: 0.6,
+      depthWrite: false,
       side: THREE.DoubleSide,
     });
-    disposables.push(canopyMat);
+    const ribMat = new THREE.MeshStandardMaterial({ color: 0x3c444b, roughness: 0.5, metalness: 0.4 });
+    disposables.push(canopyMat, ribMat);
     [
       [-11.4, 17.2, 1],
       [-11.4, 21.3, 1],
@@ -654,6 +660,19 @@ export function buildExteriorDynamic(
       m.receiveShadow = true;
       scene.add(m);
       disposables.push(geo);
+      const ribs = [-1.13, -0.38, 0.38, 1.13].map((z) => {
+        const g = new THREE.TorusGeometry(1.8, 0.024, 6, 20, 0.68 * Math.PI);
+        g.rotateZ(start - Math.PI / 2);
+        g.translate(0, 0, z);
+        return g;
+      });
+      const ribGeo = mergeGeometries(ribs)!;
+      ribs.forEach((g) => g.dispose());
+      const frame = new THREE.Mesh(ribGeo, ribMat);
+      frame.position.copy(m.position);
+      frame.castShadow = true;
+      scene.add(frame);
+      disposables.push(ribGeo);
     });
   }
 
