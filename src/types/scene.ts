@@ -243,7 +243,7 @@ export interface HudSnapshot {
   quizSubject: string | null;
   daySummaryOpen: boolean;
   vehicle: ActiveVehicleHud | null;
-  mapMode: 'school' | 'highway';
+  mapMode: 'school' | 'highway' | 'kasbi';
 }
 
 export interface LifeHudSnapshot {

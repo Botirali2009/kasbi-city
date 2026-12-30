@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { clamp } from '../engine/constants';
 import { isTouchDevice } from '../engine/deviceTier';
-import type { CollisionBox } from '../engine/geometryBuilder';
+import { intoBox, type CollisionBox } from '../engine/geometryBuilder';
+import type { RoadSpot } from './kasbi/roads';
+import type { KasbiTown } from './kasbi/town';
 import type { InteractionRegistry } from '../engine/interaction';
 import type { QualityPreset } from '../types/scene';
 import {
@@ -74,13 +76,15 @@ export interface VehicleInput {
 export interface TransportHandle {
   group: THREE.Group;
   getActiveVehicle: () => ActiveVehicleHud | null;
+  /** Where the other cars are: for tests and the map. */
+  trafficPositions: () => Array<{ x: number; z: number; yaw: number; speed: number }>;
   getCarSound: () => CarSoundState | null;
   /** The car knocked something light over. */
   slowCar: (share: number) => void;
   isRiding: () => boolean;
   isAnimatingEnter: () => boolean;
   exitCurrentVehicle: () => void;
-  setMapMode: (mode: 'school' | 'highway') => void;
+  setMapMode: (mode: 'school' | 'highway' | 'kasbi', town?: KasbiTown | null) => void;
   setColliders: (next: CollisionBox[]) => void;
   setPlayerCarSelection: (modelId: import('./carCatalog').CarModelId, colorHex: number) => void;
   setPlayerCarTint: (tinted: boolean) => void;
@@ -214,6 +218,10 @@ interface TrafficCarState {
   /** Knocked out of its lane; > 0 counts down until it drives on (s). */
   dazed: number;
   visual: CarVisual;
+  /** Lane and next turn on the town map. */
+  way?: { now: RoadSpot; next: RoadSpot } | null;
+  /** Seconds spent standing behind something. */
+  held?: number;
 }
 
 interface EjectedDriver {
@@ -550,7 +558,8 @@ function isBoxBlocked(
   for (let i = 0; i < colliders.length; i++) {
     const [x0, z0, x1, z1, y0, y1] = colliders[i];
     if (y1 < 0.25 || y0 > 2.2) continue;
-    if (x + halfSize > x0 && x - halfSize < x1 && z + halfSize > z0 && z - halfSize < z1) {
+    const [lx, lz] = intoBox(colliders[i], x, z);
+    if (lx + halfSize > x0 && lx - halfSize < x1 && lz + halfSize > z0 && lz - halfSize < z1) {
       return true;
     }
   }
@@ -616,7 +625,8 @@ export function buildTransportSystem(
   let activeColliders: CollisionBox[] = colliders;
   let disposedFlag = false;
   let lastShadowCast: boolean | null = null;
-  let mapMode: 'school' | 'highway' = 'school';
+  let mapMode: 'school' | 'highway' | 'kasbi' = 'school';
+  let town: KasbiTown | null = null;
   let crashToastCooldown = 0;
   let playerModelId: CarModelId = 'onix';
   let playerColorHex = 0x1e40af;
@@ -809,7 +819,9 @@ export function buildTransportSystem(
     const info = getCarTransform(idx);
     const m = 0.9;
     car = new CarPhysics(modelOf(idx), 0.072, info.x, info.z, info.yaw,
-      mapMode === 'highway'
+      mapMode === 'kasbi' && town
+        ? town.bounds
+        : mapMode === 'highway'
         ? { minX: -224 - m, maxX: 224 + m, minZ: -72 - m, maxZ: 72 + m }
         : { minX: -116 - m, maxX: 116 + m, minZ: 46.5 - m, maxZ: 108.5 + m });
     coasting = 0;
@@ -912,11 +924,101 @@ export function buildTransportSystem(
     }
   };
 
+  /** One frame of a car that follows the streets of the town. */
+  const driveInTown = (tc: TrafficCarState, i: number, map: KasbiTown, playerPos: THREE.Vector3, dt: number, head: number, night: number) => {
+    const roads = map.roads;
+    if (!tc.way || Math.hypot(tc.x - playerPos.x, tc.z - playerPos.z) > 280) {
+      // First ride or left far behind: appear on a street out of sight, further along.
+      const spot = roads.around(playerPos.x, playerPos.z, tc.way === undefined ? 35 : 130, 220);
+      if (!spot) return;
+      const p = roads.point(spot, 0, null);
+      for (let j = -1; j < trafficCars.length; j++) {
+        if (j === i) continue;
+        const o = getCarTransform(j);
+        if (Math.hypot(o.x - p.x, o.z - p.z) < 14) return;
+      }
+      tc.way = { now: spot, next: roads.choose(spot) };
+      tc.x = p.x;
+      tc.z = p.z;
+      tc.yaw = p.yaw;
+      tc.speed = roads.speed(spot.edge) * 0.6;
+    }
+    const way = tc.way;
+    const length = roads.edgeLength(way.now.edge);
+    // Aim at a point ahead on the lane; the car turns as fast as its wheels allow, so corners come out round.
+    const look = 3 + tc.speed * 0.42;
+    const goal = roads.point(way.now, look, way.next);
+    const far = roads.point(way.now, look + 7 + tc.speed, way.next);
+    const err = Math.atan2(Math.sin(Math.atan2(goal.x - tc.x, goal.z - tc.z) - tc.yaw), Math.cos(Math.atan2(goal.x - tc.x, goal.z - tc.z) - tc.yaw));
+    const bend = Math.abs(Math.atan2(Math.sin(far.yaw - tc.yaw), Math.cos(far.yaw - tc.yaw)));
+    let want = roads.speed(way.now.edge) * (0.62 + (i % 3) * 0.09);
+    if (bend > 0.25) want = Math.min(want, bend > 0.9 ? 4.2 : 7.5);
+    if (roads.givesWay(way.now) && length - way.now.s < 18) want = Math.min(want, 3.2);
+    const line = roads.stopAhead(way.now);
+    if (line !== null && line < 26) want = Math.min(want, line < 1.2 ? 0 : line * 0.5);
+    const fx = Math.sin(tc.yaw);
+    const fz = Math.cos(tc.yaw);
+    const mind = (x: number, z: number, stopAt: number, facing = 0) => {
+      const ahead = (x - tc.x) * fx + (z - tc.z) * fz;
+      const side = Math.abs((x - tc.x) * fz - (z - tc.z) * fx);
+      // While it pulls out it looks only at what is straight in its new path.
+      if (tc.held !== undefined && tc.held < 0 && side > 0.9) return;
+      if (ahead > 0 && ahead < stopAt + 8 + tc.speed * 0.8 && side < (Math.cos(facing - tc.yaw) < -0.5 ? 1.15 : 1.75)) want = Math.min(want, ahead < stopAt ? 0 : (ahead - stopAt) * 0.7);
+    };
+    for (let j = -1; j < trafficCars.length; j++) {
+      if (j === i) continue;
+      const o = getCarTransform(j);
+      mind(o.x, o.z, 5.8, o.yaw);
+    }
+    if (activeVehicle !== 'car') mind(playerPos.x, playerPos.z, 4.4, tc.yaw);
+    // Something stands in the lane: go round it by the other one, or give up when nobody sees it.
+    const playerFar = Math.hypot(tc.x - playerPos.x, tc.z - playerPos.z) > 9;
+    const held = tc.held ?? 0;
+    tc.held = held < 0 ? Math.min(0, held + dt) : tc.speed < 0.4 && line === null ? held + dt : 0;
+    if (tc.held > 1.6 && roads.hasTwoLanes(way.now.edge)) {
+      way.now.lane = way.next.lane = 1 - way.now.lane;
+      tc.held = -4;
+      tc.speed = 2;
+    } else if (tc.held > 3 && playerFar) {
+      // Two cars wait for each other in a narrow place: one squeezes past.
+      tc.held = -3;
+    } else if (tc.held > 12 && Math.hypot(tc.x - playerPos.x, tc.z - playerPos.z) > 60) tc.way = null;
+    const braking = want < tc.speed - 0.4 || tc.speed < 0.3;
+    tc.speed = want < tc.speed ? Math.max(want, tc.speed - 7.5 * dt) : Math.min(want, tc.speed + 2.6 * dt);
+    const most = (tc.speed / 4.4) * dt;
+    tc.yaw += clamp(err * Math.min(1, dt * 7), -most, most);
+    tc.x += Math.sin(tc.yaw) * tc.speed * dt;
+    tc.z += Math.cos(tc.yaw) * tc.speed * dt;
+    // Progress along the lane, measured where the car really is.
+    const here = roads.point(way.now, 0, way.next);
+    way.now.s += Math.max(-0.2, (tc.x - here.x) * Math.sin(here.yaw) + (tc.z - here.z) * Math.cos(here.yaw));
+    if (way.now.s >= length) {
+      const over = way.now.s - length;
+      way.now = { ...way.next, s: Math.min(over, 3) };
+      way.next = roads.choose(way.now);
+    }
+    // Lost its lane (hit by the player and pushed away): find the nearest one again.
+    if (Math.hypot(tc.x - here.x, tc.z - here.z) > 16) {
+      way.now = roads.nearest(tc.x, tc.z, tc.yaw);
+      way.next = roads.choose(way.now);
+    }
+    tc.visual.root.position.set(tc.x, 0.072, tc.z);
+    tc.visual.root.rotation.set(0, tc.yaw, 0);
+    rollWheels(tc.visual, tc.speed, dt);
+    tc.visual.headMats.forEach((m) => {
+      m.emissiveIntensity = head;
+    });
+    setTail(tc.visual, braking ? 1 : night > 0.25 ? 0.4 : 0.05);
+  };
+
   /** Longest clear distance for the chase camera behind the car, so it never sits inside a wall. */
-  const clearBehind = (x: number, z: number, dx: number, dz: number, want: number): number => {
+  const clearBehind = (px: number, pz: number, ux: number, uz: number, want: number): number => {
     let best = want;
-    for (const [x0, z0, x1, z1, y0, y1] of activeColliders) {
+    for (const box of activeColliders) {
+      const [x0, z0, x1, z1, y0, y1] = box;
       if (y1 < 1.7 || y0 > 2.4) continue;
+      const [x, z] = intoBox(box, px, pz);
+      const [dx, dz] = intoBox(box, ux, uz, true);
       let t0 = 0;
       let t1 = best;
       if (Math.abs(dx) < 1e-5) {
@@ -1052,7 +1154,8 @@ export function buildTransportSystem(
     );
   });
 
-  const setMapMode = (mode: 'school' | 'highway') => {
+  const setMapMode = (mode: 'school' | 'highway' | 'kasbi', map: KasbiTown | null = null) => {
+    town = map;
     if (hijack) {
       if (hijack.standIn) group.remove(hijack.standIn.root);
       hijack = null;
@@ -1067,7 +1170,21 @@ export function buildTransportSystem(
     bikeSpeed = 0;
     mapMode = mode;
 
-    if (mode === 'highway') {
+    if (mode === 'kasbi' && town) {
+      bike.root.visible = false;
+      ({ x: playerCarX, z: playerCarZ, yaw: playerCarYaw } = town.start);
+      playerCar.root.position.set(playerCarX, 0.072, playerCarZ);
+      playerCar.root.rotation.set(0, playerCarYaw, 0);
+      trafficCars.forEach((tc) => {
+        tc.way = undefined;
+        tc.parkedByPlayer = false;
+        tc.aiActive = true;
+        tc.dazed = 0;
+        // Out of the way until its first street is found.
+        tc.x = playerCarX;
+        tc.z = -9000;
+      });
+    } else if (mode === 'highway') {
       bike.root.visible = false;
       playerCarX = 0;
       playerCarZ = 3.2;
@@ -1181,6 +1298,8 @@ export function buildTransportSystem(
       callbacks.onExitVehicle('car', sideX, 0.072, sideZ, info.yaw);
     }
   };
+
+  const trafficPositions = () => trafficCars.map((t) => ({ x: t.x, z: t.z, yaw: t.yaw, speed: t.speed }));
 
   const getActiveVehicle = (): ActiveVehicleHud | null => {
     if (!activeVehicle && !hijack) return null;
@@ -1309,12 +1428,18 @@ export function buildTransportSystem(
     const maxLoopX = mapMode === 'highway' ? 226 : 118;
     for (let i = 0; i < trafficCars.length; i++) {
       const tc = trafficCars[i];
-      const active = mapMode === 'highway' || !isLow || i % 2 === 0 || !tc.aiActive;
+      const active = mapMode !== 'school' || !isLow || i % 2 === 0 || !tc.aiActive;
       tc.visual.root.visible = active;
       if (!active || (activeVehicle === 'car' && drivenCarIndex === i)) continue;
       if (hijack && hijack.carIndex === i) continue;
 
       if (!tc.aiActive || tc.parkedByPlayer) {
+        // In the big town a car left far behind goes back to its rounds.
+        if (mapMode === 'kasbi' && Math.hypot(tc.x - playerPos.x, tc.z - playerPos.z) > 260) {
+          tc.aiActive = true;
+          tc.parkedByPlayer = false;
+          tc.way = null;
+        }
         tc.speed = Math.max(0, tc.speed - 12 * clampedDt);
         setTail(tc.visual, 0.1);
         tc.visual.headMats.forEach((m) => {
@@ -1327,6 +1452,11 @@ export function buildTransportSystem(
         // Just been hit: lights on, engine stalled, then back to its lane.
         tc.dazed -= clampedDt;
         setTail(tc.visual, 1);
+        continue;
+      }
+
+      if (mapMode === 'kasbi' && town) {
+        driveInTown(tc, i, town, playerPos, clampedDt, headIntensity, nightLevel);
         continue;
       }
 
@@ -1557,6 +1687,7 @@ export function buildTransportSystem(
   return {
     group,
     getActiveVehicle,
+    trafficPositions,
     getCarSound: () => {
       if (!car || activeVehicle !== 'car') return null;
       const t = CAR_TUNING[car.model];

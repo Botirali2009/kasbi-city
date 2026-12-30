@@ -105,3 +105,27 @@ Qoldi:
 - Joyida tutatish: gaz va tormoz birga. Tutun `tyreSmoke.ts` da.
 - Zarba: `carDents.ts` kuzovni urilgan joyidan ezadi, `crashBits.ts` parchalar. Xarita qayta ochilsa yoki garajda tanlansa mashina tiklanadi.
 - Telefonda aylanadigan rul (`DrivePads.tsx`).
+
+### 3-bosqich, 2026-12-30
+
+Yangi xarita "Kasbi tumani" (`mapMode: 'kasbi'`), Mug'lon shaharchasi, 3,4 x 3,2 km.
+
+| Nima | Qancha |
+|---|---|
+| Yo'llar | 69 km, 441 bo'lak |
+| Binolar | 5215 ta haqiqiy bino izi (7545 qism) |
+| Hovli devorlari, darvozalar | 1135 hovli, 3364 darvoza |
+| Daraxtlar | 14 543 |
+| Svetofor, belgilar, zebra | 12, 200, 63 |
+| Yuklanadigan hajm | 2,3 MB (faqat xarita birinchi ochilganda) |
+| Chizish buyrug'i (past / o'rta / yuqori, asosiy ko'cha) | 107 / 242 / 193 |
+| Trafik sinovi, 150 s | 0 to'qnashuv, 0 yo'ldan chiqish |
+
+- Manba: Overture Maps (OpenStreetMap va Microsoft binolari). `docs/tools/kasbi-fetch.py` oladi, `kasbi-map.py` bitta binar faylga yig'adi. Fayl o'zgarsa `src/world/kasbi/kasbiFiles.ts` dagi raqamni oshirish shart (kesh).
+- Kod: `src/world/kasbi`. `town.ts` 200 m kvadratlarni o'yinchi atrofida quradi, `tileBuilder.ts` ko'rinish, `landmarks.ts` masjid, bozor, choyxona, bekat, `roads.ts` trafik yo'li va svetofor.
+- Devorlar burchak ostida ham bo'ladi: `CollisionBox` ning 7-qiymati burchak.
+- Sun'iy yo'ldosh suratiga (Esri World Imagery, faqat ko'z bilan qarab) solishtirildi. Ochiq ma'lumotda yo'q narsalar `docs/tools/kasbi-hand.py` da: 108 ko'cha (jami 101 km), yopiq bozor, maydon va favvora, ikki stadion, istirohat bog'i va ko'l, shifoxona hovlisi, 5-9 qavatli uylar.
+- Google va Yandex xaritalaridagi nuqtalar bilan tekshirildi: ixtisoslashtirilgan maktab (38.92823, 65.42817), tibbiyot birlashmasi, hokimlik, dehqon bozori, stadion, 1-, 2-, 13-maktab, Farovon savdo majmuasi. Xarita maktab sig'ishi uchun sharqqa 490 m kengaydi (endi 3,9 x 3,2 km).
+- Maktab, bozor oldi, 1-maktab ayvoni va shifoxona u yerdagi suratlarga qarab chizildi (`landmarks.ts`: `school`, `bazaarFront`, `porch`; yozuv va oynalar `kasbi-textures.py` `front()`). Suratlarning o'zi o'yinda ishlatilmagan.
+- Choyxona (ko'l bo'yi) va bekatlar o'rni taxmin.
+- Qolgani: ko'chada odamlar (4-bosqich), kichik xarita.
