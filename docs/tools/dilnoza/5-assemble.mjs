@@ -1,0 +1,16 @@
+import { NodeIO } from '@gltf-transform/core';import { prune } from '@gltf-transform/functions';import fs from 'fs';import sharp from 'sharp';
+const d=await new NodeIO().read('dilnoza_ref.glb');const R=d.getRoot(),buf=R.listBuffers()[0];const P=JSON.parse(fs.readFileSync('parts.json'));const nohead=process.argv[2]==='nohead';
+const sk=R.listSkins()[0],J=sk.listJoints();const inv=m=>{const r=[m[0],m[4],m[8],m[1],m[5],m[9],m[2],m[6],m[10]].map(x=>x);const s2=m[0]**2+m[1]**2+m[2]**2;const q=r.map(x=>x/s2);return [q[0],q[1],q[2],0,q[3],q[4],q[5],0,q[6],q[7],q[8],0,-(q[0]*m[12]+q[3]*0+q[1]*m[13]*0),0,0,1].map((x,i)=>i<12||i>14?x:-(q[i-12]*m[12]+q[i-9]*m[13]+q[i-6]*m[14]))};
+const ib=sk.getInverseBindMatrices();ib.setArray(new Float32Array(J.flatMap(j=>inv(j.getWorldMatrix()))));
+const tex=R.listTextures();// blouse: paint the bare chest and the necklace area white
+{const {data,info}=await sharp(Buffer.from(tex[0].getImage())).raw().toBuffer({resolveWithObject:true});const w=info.width,c=info.channels;for(let y=Math.round(.44*w);y<.60*w;y++)for(let x=Math.round(.465*w);x<.535*w;x++){const i=(y*w+x)*c;if(data[i]-data[i+2]>14){data[i]=226;data[i+1]=227;data[i+2]=224}}
+tex[0].setImage(await sharp(data,{raw:{width:w,height:info.height,channels:c}}).jpeg({quality:92}).toBuffer()).setMimeType('image/jpeg')}
+const old=R.listMaterials();const M={};const mk=(n,o)=>{const m=d.createMaterial(n).setRoughnessFactor(o.r).setMetallicFactor(o.m??0).setDoubleSided(true);if(o.c)m.setBaseColorFactor([...o.c,1]);if(o.t)m.setBaseColorTexture(o.t);if(o.a)m.setAlphaMode('MASK').setAlphaCutoff(.4);return M[n]=m};
+const lin=h=>[16,8,0].map(s=>{const c=(h>>s&255)/255;return c<.04045?c/12.92:((c+.055)/1.055)**2.4});
+const N=256,wool=Buffer.alloc(N*N*3);for(let y=0;y<N;y++)for(let x=0;x<N;x++){const t=((x+y)%8)/8,s=((x-y+512)%16)/16;const k=.88+.14*Math.sin(t*6.283)*.5+.05*Math.sin(s*6.283)+(Math.sin(x*127.1+y*311.7)*43758.5%1)*.08;for(let c=0;c<3;c++)wool[(y*N+x)*3+c]=Math.max(0,Math.min(255,[27,36,60][c]*k))}
+const wt=d.createTexture('wool').setImage(await sharp(wool,{raw:{width:N,height:N,channels:3}}).png().toBuffer()).setMimeType('image/png');
+mk('blouse',{t:tex[0],r:.85});mk('skin',{t:tex[0],r:.6});mk('head',{t:tex[1],r:.6});mk('hair',{t:tex[2],r:.6,a:1});mk('wool',{t:wt,r:.92});mk('cotton',{c:lin(0xe6e7e4),r:.88});mk('button',{c:lin(0xb59a5c),r:.35,m:.5});mk('tights',{c:lin(0x1b1a1f),r:.8});mk('leather',{c:lin(0x121212),r:.32});mk('sole',{c:lin(0x0c0b0b),r:.7});mk('scarf',{c:lin(0x4f8fd8),r:.75});
+const node=R.listNodes().find(n=>n.getMesh());const mesh=d.createMesh('dilnoza');node.setMesh(mesh);node.setMatrix([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
+const ac=(t,a)=>d.createAccessor().setType(t).setArray(a).setBuffer(buf);let tot=0;
+for(const [n,p] of Object.entries(P)){if(n.startsWith('ref')&&nohead)continue;tot+=p.i.length/3;mesh.addPrimitive(d.createPrimitive().setMaterial(M[p.mat]).setAttribute('POSITION',ac('VEC3',new Float32Array(p.p))).setAttribute('NORMAL',ac('VEC3',new Float32Array(p.n))).setAttribute('TEXCOORD_0',ac('VEC2',new Float32Array(p.uv))).setAttribute('JOINTS_0',ac('VEC4',new Uint8Array(p.j))).setAttribute('WEIGHTS_0',ac('VEC4',new Float32Array(p.w))).setIndices(ac('SCALAR',new Uint32Array(p.i))))}
+await d.transform(prune());await new NodeIO().write(nohead?'dilnoza_body.glb':'dbody.glb',d);console.log('tris',tot);
