@@ -133,7 +133,10 @@ export async function createKasbiTown(initial: QualityPreset): Promise<KasbiTown
     special.draw.set(key, [...(special.draw.get(key) ?? []), (_, d) => d.quad(at(-half, y0), at(half, y0), at(half, y1), at(-half, y1), [0, 1, (7 - row) / 8, (8 - row) / 8], WHITE, layer, 1)]);
   };
   board(660, -291, 6);
-  board(1710, 220, 0, TEX.boards2);
+  board(1710, 220, 3, TEX.front);
+  board(124, 58, 5, TEX.front);
+  board(202, -117, 3);
+  board(505, -590, 7);
   board(1532, 230, 3, TEX.boards2);
   board(1100, 700, 7);
 
@@ -476,8 +479,11 @@ export async function createKasbiTown(initial: QualityPreset): Promise<KasbiTown
     [data.place.mosque[0][0], data.place.mosque[0][1], 60, "Jome masjidi"],
     [data.place.mosque[1][0], data.place.mosque[1][1], 45, 'Mulla Nur masjidi'],
     [51, 13, 60, 'Markaziy chorraha'],
+    [110, 410, 50, '1-maktab'],
+    [490, -575, 60, '2-maktab'],
+    [126, 45, 34, 'Farovon savdo majmuasi'],
     [1160, 60, 170, "Istirohat bog'i"],
-    ...data.place.school.map(([x0, z0, x1, z1], i): [number, number, number, string] => [(x0 + x1) / 2, (z0 + z1) / 2, Math.hypot(x1 - x0, z1 - z0) / 2, i === 0 ? 'Kollej' : '13-maktab']),
+    ...data.place.school.map(([x0, z0, x1, z1], i): [number, number, number, string] => [(x0 + x1) / 2, (z0 + z1) / 2, Math.hypot(x1 - x0, z1 - z0) / 2, i === 0 ? 'Ixtisoslashtirilgan maktab' : '13-maktab']),
   ];
 
   return {

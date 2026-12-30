@@ -166,6 +166,204 @@ function portal(base: MeshBuffer, at: (u: number, y: number, v: number) => P3, u
     base.quad(p(-hw * s, high + 0.85 - hw / 8, s * 0.46), p(hw * s, high + 0.85 - hw / 8, s * 0.46), p(hw * s, high + 0.85 + hw / 8, s * 0.46), p(-hw * s, high + 0.85 + hw / 8, s * 0.46), [0, 1, (7 - row) / 8, (8 - row) / 8], WHITE, layer, 1);
 }
 
+/** Metal letters, tinted glass and windows of the front layer, 1024 px: x, y from the top. */
+const cell = (x0: number, y0: number, x1: number, y1: number): [number, number, number, number] => [x0 / 1024, x1 / 1024, 1 - y1 / 1024, 1 - y0 / 1024];
+const BLUE_GLASS = cell(0, 768, 256, 1024);
+const SCHOOL_WINDOW = cell(257, 769, 511, 1023);
+const EMBLEM = cell(516, 772, 764, 1020);
+const DARK_GLASS = cell(770, 770, 1022, 1022);
+
+/** The specialised school after its photograph: a white drum on four columns over the entrance, blue glass, orange panels. */
+function school(base: MeshBuffer, detail: MeshBuffer, x: number, z: number, angle: number, block: Block): void {
+  const { at, boxed } = site(x, z, angle);
+  const cream: RGB = [1.02, 0.98, 0.9];
+  const grey: RGB = [0.62, 0.62, 0.63];
+  const orange: RGB = [1.0, 0.5, 0.26];
+  const plinth: RGB = [0.36, 0.36, 0.38];
+  const mid = -5.7;
+  const front = 18.7;
+  const top = 11.3;
+  const line: Array<[number, number]> = [[-65, 19.5], [-46, 19.5], [-46, 13], [-40, 13], [-40, front], [28.6, front], [28.6, 14.5], [44, 14.5], [44, 19.5], [63, 19.5], [63, -12.5], [44, -12.5], [44, 5.5], [28.6, 5.5], [28.6, 1.9], [1.7, 1.9], [1.7, -17], [-14.7, -17], [-14.7, 1.9], [-40, 1.9], [-40, 7], [-46, 7], [-46, -12.5], [-65, -12.5]];
+  line.forEach(([u0, v0], i) => {
+    const [u1, v1] = line[(i + 1) % line.length];
+    const len = Math.hypot(u1 - u0, v1 - v0);
+    const du = (u1 - u0) / len;
+    const dv = (v1 - v0) / len;
+    // t along the wall, o out of it
+    const p = (t: number, y: number, o: number): P3 => at(u0 + du * t - dv * o, y, v0 + dv * t + du * o);
+    const panel = (m: MeshBuffer, a: number, b: number, y0: number, y1: number, o: number, uv: [number, number, number, number], color: RGB, layer: number, glow = 0) => m.quad(p(a, y0, o), p(b, y0, o), p(b, y1, o), p(a, y1, o), uv, color, layer, glow);
+    panel(base, 0, len, GROUND_Y, top, 0, [0, len / 3, 0, top / 3], cream, TEX.plaster);
+    panel(base, 0, len, GROUND_Y, 0.85, 0.05, [0, len / 3, 0, 0.3], plinth, TEX.concrete);
+    panel(base, -0.18, len + 0.18, top - 0.75, top, 0.18, [0, len / 3, 0, 0.25], [1.12, 1.1, 1.06], TEX.plaster);
+    base.quad(p(-0.18, top, 0.18), p(len + 0.18, top, 0.18), p(len, top, -0.3), p(0, top, -0.3), [0, len / 3, 0, 0.2], [1.1, 1.08, 1.04], TEX.plaster);
+    base.quad(p(len + 0.18, top - 0.75, 0.18), p(-0.18, top - 0.75, 0.18), p(0, top - 0.75, 0), p(len, top - 0.75, 0), [0, len / 3, 0, 0.1], [0.7, 0.68, 0.64], TEX.plaster);
+    if (len < 5) return;
+    const n = Math.max(1, Math.floor((len - 1) / 3.15));
+    const gap = len / n;
+    for (let k = 0; k < n; k++) {
+      const t = (k + 0.5) * gap;
+      const off = i === 4 ? Math.abs(u0 + t - mid) : 99;
+      if (off < 5.1) continue;
+      const by = off < 9;
+      // Panels between the floors run down in a stripe behind the windows.
+      panel(base, t - 0.95, t + 0.95, 0.95, 10.3, 0.04, [0, 0.6, 0, 3], by ? orange : grey, TEX.plaster);
+      for (const y of [1.35, 4.75, 8.1]) {
+        panel(base, t - 0.92, t + 0.92, y, y + 1.95, 0.09, SCHOOL_WINDOW, WHITE, TEX.front, 0.9);
+        panel(detail, t - 1.05, t + 1.05, y - 0.1, y, 0.2, [0, 0.5, 0, 0.03], WHITE, TEX.plaster);
+      }
+    }
+    // Rain pipes at the corners
+    if (i === 4) for (const t of [0.5, len - 0.5]) detail.bar(p(t, 0.2, 0.12), p(t, top - 0.75, 0.12), 0.06, [0.3, 0.3, 0.32], TEX.metalRoof, 5);
+  });
+  const parts: Array<[number, number, number, number]> = [[-55.5, 3.5, 9.5, 16], [-43, 10, 3, 3], [mid, 10.3, 34.3, 8.4], [-6.5, -7.55, 8.2, 9.45], [36.3, 10, 7.7, 4.5], [53.5, 3.5, 9.5, 16]];
+  for (const [u, v, w, d] of parts) {
+    base.quad(at(u - w, top - 0.35, v + d), at(u + w, top - 0.35, v + d), at(u + w, top - 0.35, v - d), at(u - w, top - 0.35, v - d), [0, (2 * w) / 3, 0, (2 * d) / 3], [0.86, 0.86, 0.85], TEX.concrete);
+    const c = at(u, 0, v);
+    block(c[0], c[2], w, d, top, angle);
+  }
+  // Solar panels on the right-hand side of the roof
+  for (let k = 0; k < 8; k++) {
+    const u = 8 + k * 2.3;
+    detail.quad(at(u, top, 17.2), at(u + 2.15, top, 17.2), at(u + 2.15, top + 1.1, 14.4), at(u, top + 1.1, 14.4), DARK_GLASS, [0.5, 0.62, 0.95], TEX.front);
+  }
+
+  // Entrance: grey wall, three tall blue windows, emblem, doors
+  const f = front + 0.12;
+  const flat = (u0: number, u1: number, y0: number, y1: number, o: number, uv: [number, number, number, number], color: RGB, layer: number, glow = 0) => base.quad(at(u0, y0, f + o), at(u1, y0, f + o), at(u1, y1, f + o), at(u0, y1, f + o), uv, color, layer, glow);
+  flat(mid - 5, mid + 5, 0.85, 10.6, 0, [0, 3.3, 0, 3.2], [0.72, 0.73, 0.75], TEX.plaster);
+  for (const s of [-1, 0, 1]) {
+    const u = mid + s * 3;
+    // Upper two floors of glass, one tile per 1.6 m
+    for (let k = 0; k < 4; k++) flat(u - 0.85, u + 0.85, 4 + k * 1.6, 5.6 + k * 1.6, 0.05, BLUE_GLASS, WHITE, TEX.front, 0.8);
+    flat(u - 0.85, u + 0.85, s ? 1.3 : 0.9, 3.4, 0.05, s ? BLUE_GLASS : SCHOOL_WINDOW, WHITE, TEX.front, 1);
+  }
+  flat(mid - 0.75, mid + 0.75, 7.6, 9.1, 0.12, EMBLEM, WHITE, TEX.front, 0.3);
+  for (const s of [-1, 1]) flat(mid + s * 1.5 - 0.35, mid + s * 1.5 + 0.35, 2, 3, 0.05, [0.1, 0.2, 0.1, 0.2], [0.24, 0.2, 0.14], TEX.plaster);
+
+  // The drum: a wide band round a disc, letters on the half that looks at the yard
+  const R = 5.7;
+  const cv = front + 1.1;
+  const n = 40;
+  const ring = (t: number, r: number, y: number): P3 => at(mid + Math.sin(t) * r, y, cv + Math.cos(t) * r);
+  const from = -Math.PI * 0.56;
+  const span = Math.PI * 1.12;
+  const letters = cell(0, 0, 1024, 256);
+  for (let k = 0; k < n; k++) {
+    const a = from + (span * k) / n;
+    const b = from + (span * (k + 1)) / n;
+    // The words fill the part of the band that is seen from the yard.
+    const u = (q: number) => Math.min(0.995, Math.max(0.005, 0.5 + q / (Math.PI * 0.7)));
+    base.quad(ring(a, R, 9.3), ring(b, R, 9.3), ring(b, R, 13.1), ring(a, R, 13.1), [u(a), u(b), letters[2], letters[3]], [1.05, 1.05, 1.05], TEX.front, 1);
+    base.quad(ring(a, R + 0.2, 13.1), ring(b, R + 0.2, 13.1), ring(b, R + 0.2, 13.45), ring(a, R + 0.2, 13.45), [0, 0.3, 0, 0.1], [1.15, 1.15, 1.15], TEX.plaster);
+    base.tri(ring(b, R + 0.2, 13.1), ring(a, R + 0.2, 13.1), at(mid, 13.1, cv), [[0, 0], [0.3, 0], [0.1, 1]], [0.8, 0.8, 0.8], TEX.plaster);
+    base.tri(ring(a, R + 0.2, 13.45), ring(b, R + 0.2, 13.45), at(mid, 13.45, cv), [[0, 0], [0.3, 0], [0.1, 1]], [0.9, 0.9, 0.9], TEX.concrete);
+    base.tri(ring(b, R, 9.3), ring(a, R, 9.3), at(mid, 9.3, cv), [[0, 0], [0.3, 0], [0.1, 1]], [0.86, 0.86, 0.87], TEX.plaster);
+  }
+  boxed(base, mid, 15.5, 5.1, 3.2, top - 0.4, 13.1, [1.05, 1.05, 1.05], TEX.plaster);
+  for (const t of [-1.25, -0.62, 0.62, 1.25]) {
+    const c = ring(t, R - 0.5, 0.6);
+    lathe(base, c, [[0.36, 0], [0.36, 0.12], [0.27, 0.16], [0.27, 8.7]], 14, [1.12, 1.12, 1.12], TEX.plaster, 1);
+  }
+  // Landing, steps in the middle and a ramp with a rail on both sides
+  boxed(base, mid, front + 3.4, 6.4, 3.4, GROUND_Y, 0.6, [0.86, 0.85, 0.83], TEX.paving);
+  for (let k = 0; k < 3; k++) boxed(base, mid, front + 6.8 + 0.2 + k * 0.4, 4.2, 0.2, GROUND_Y, 0.45 - k * 0.15, [0.95, 0.94, 0.92], TEX.concrete);
+  const deck = at(mid, 0, front + 3.6);
+  block(deck[0], deck[2], 6.4, 3.6, 0.6, angle);
+  for (const s of [-1, 1]) {
+    for (const y of [1.05, 1.5]) detail.bar(at(mid + s * 6.4, y, front + 0.3), at(mid + s * 6.4, y, front + 6.7), 0.03, [0.9, 0.92, 0.95], TEX.metalRoof, 4);
+    for (const y of [1.05, 1.5]) detail.bar(at(mid + s * 6.4, y, front + 6.7), at(mid + s * 4.3, y, front + 6.7), 0.03, [0.9, 0.92, 0.95], TEX.metalRoof, 4);
+    for (const v of [0.3, 2.4, 4.6, 6.7]) detail.bar(at(mid + s * 6.4, 0.6, front + v), at(mid + s * 6.4, 1.5, front + v), 0.03, [0.9, 0.92, 0.95], TEX.metalRoof, 4);
+    // Benches under the trees
+    const bu = mid + s * 13;
+    boxed(detail, bu, front + 7.5, 1, 0.24, 0.42, 0.5, [0.62, 0.16, 0.14], TEX.plaster);
+    for (const e of [-0.8, 0.8]) detail.bar(at(bu + e, 0.05, front + 7.5), at(bu + e, 0.44, front + 7.5), 0.04, [0.2, 0.2, 0.2], TEX.metalRoof, 4);
+  }
+  // White lines where the classes stand in the morning
+  for (const u of [mid - 4.5, mid + 4.5]) detail.quad(at(u - 0.06, 0.1, front + 32), at(u + 0.06, 0.1, front + 32), at(u + 0.06, 0.1, front + 9), at(u - 0.06, 0.1, front + 9), [0, 0.1, 0, 0.1], [1.15, 1.15, 1.15], TEX.plaster);
+}
+
+/** Two-storey row of shops along the street side of the market, with the open gate in the middle. */
+function bazaarFront(base: MeshBuffer, detail: MeshBuffer, at: (u: number, y: number, v: number) => P3, boxed: ReturnType<typeof site>['boxed'], w: number, d: number, angle: number, block: Block): void {
+  const v = d - 6.5;
+  const deep = 5.5;
+  const f = v + deep;
+  const pale: RGB = [1.08, 1.08, 1.08];
+  const green: RGB = [0.2, 0.5, 0.4];
+  const gate = 5;
+  for (const s of [-1, 1]) {
+    const c = s * (gate + (w - gate) / 2);
+    const h = (w - gate) / 2;
+    boxed(base, c, v, h, deep, GROUND_Y, 7.2, pale, TEX.plaster);
+    boxed(base, c, v, h + 0.25, deep + 0.5, 7.2, 7.55, green, TEX.metalRoof);
+    boxed(base, c, v, h + 0.1, deep + 0.7, 3.35, 3.85, pale, TEX.plaster);
+    const p = at(c, 0, v);
+    block(p[0], p[2], h, deep, 7.2, angle);
+    const n = 9;
+    const step = (2 * h) / n;
+    for (let k = 0; k < n; k++) {
+      const u = c - h + (k + 0.5) * step;
+      for (const side of [1, -1]) {
+        const o = v + side * (deep + 0.05);
+        const quad = (hw: number, y0: number, y1: number, uv: [number, number, number, number], layer: number, glow: number) => base.quad(at(u - side * hw, y0, o), at(u + side * hw, y0, o), at(u + side * hw, y1, o), at(u - side * hw, y1, o), uv, WHITE, layer, glow);
+        quad(step / 2 - 0.25, 0.15, 3.1, [0, 1, 0, 1], TEX.shopfront, 1);
+        quad(step / 2, 4, 6.2, DARK_GLASS, TEX.front, 0.4);
+      }
+    }
+  }
+  // The bridge over the gate and its pairs of columns
+  boxed(base, 0, v, gate + 0.4, deep, 6.4, 8.7, pale, TEX.plaster);
+  base.quad(at(gate, 6.38, v + deep), at(-gate, 6.38, v + deep), at(-gate, 6.38, v - deep), at(gate, 6.38, v - deep), [0, 3, 0, 3], [0.85, 0.85, 0.85], TEX.plaster);
+  boxed(base, 0, v, gate + 0.7, deep + 0.4, 8.7, 9.05, green, TEX.metalRoof);
+  for (const u of [-gate + 0.5, -gate + 1.7, gate - 1.7, gate - 0.5]) {
+    for (const e of [-1, 1]) {
+      boxed(base, u, v + e * (deep - 0.4), 0.22, 0.22, GROUND_Y, 6.4, pale, TEX.plaster);
+      const p = at(u, 0, v + e * (deep - 0.4));
+      block(p[0], p[2], 0.22, 0.22, 6.4, angle);
+    }
+  }
+  const word = (i: number, u: number, y: number, hw: number, o: number) => detail.quad(at(u - hw, y - hw * 0.375, o), at(u + hw, y - hw * 0.375, o), at(u + hw, y + hw * 0.375, o), at(u - hw, y + hw * 0.375, o), cell(i * 341 + 4, 262, i * 341 + 337, 378), WHITE, TEX.front, 1);
+  word(0, -gate - 7, 6.9, 2.4, f + 0.56);
+  word(1, 0, 7.6, 2.6, f + 0.08);
+  word(2, gate + 7, 6.9, 2.4, f + 0.56);
+}
+
+/** Porch of school no. 1: a white gable with a red rim on six columns. */
+function porch(base: MeshBuffer, detail: MeshBuffer, x: number, z: number, angle: number, block: Block): void {
+  const { at, boxed } = site(x, z, angle);
+  const red: RGB = [0.72, 0.2, 0.2];
+  const w = 7.6;
+  boxed(base, 0, 1.7, w, 1.9, GROUND_Y, 0.4, [0.85, 0.84, 0.82], TEX.concrete);
+  for (const u of [-6.9, -2.6, 2.6, 6.9]) {
+    boxed(base, u, 3, 0.17, 0.17, 0.4, 1, red, TEX.plaster);
+    boxed(base, u, 3, 0.16, 0.16, 1, 4, [1.1, 1.1, 1.1], TEX.plaster, 3, false);
+    const c = at(u, 0, 3);
+    block(c[0], c[2], 0.2, 0.2, 4, angle);
+  }
+  boxed(base, 0, 1.7, w, 1.9, 4, 4.3, red, TEX.plaster);
+  base.quad(at(w, 3.98, 3.6), at(-w, 3.98, 3.6), at(-w, 3.98, -0.2), at(w, 3.98, -0.2), [0, 4, 0, 1], [0.95, 0.95, 0.95], TEX.plaster);
+  base.tri(at(-w, 4.3, 3.55), at(w, 4.3, 3.55), at(0, 7, 3.55), [[0, 0], [5, 0], [2.5, 1]], [1.08, 1.09, 1.08], TEX.plaster);
+  for (const s of [-1, 1]) {
+    base.bar(at(s * (w + 0.3), 4.25, 3.6), at(0, 7.1, 3.6), 0.14, red, TEX.plaster, 5);
+    const q = [at(s * (w + 0.3), 4.25, 3.7), at(0, 7.1, 3.7), at(0, 7.1, -0.3), at(s * (w + 0.3), 4.25, -0.3)];
+    if (s < 0) base.quad(q[0], q[1], q[2], q[3], [0, 3, 0, 1.3], [0.7, 0.7, 0.7], TEX.slate);
+    else base.quad(q[1], q[0], q[3], q[2], [0, 3, 0, 1.3], [0.7, 0.7, 0.7], TEX.slate);
+  }
+  const word = cell(170, 516, 854, 636);
+  detail.quad(at(-2.7, 4.65, 3.62), at(2.7, 4.65, 3.62), at(2.7, 5.6, 3.62), at(-2.7, 5.6, 3.62), word, WHITE, TEX.front, 1);
+  detail.quad(at(-0.9, 0.4, 0.06), at(0.9, 0.4, 0.06), at(0.9, 2.7, 0.06), at(-0.9, 2.7, 0.06), [0, 1, 0, 1], [1.2, 1.2, 1.2], TEX.windowNew, 0.8);
+  const c = at(0, 0, 1.7);
+  block(c[0], c[2], w, 1.9, 0.4, angle);
+}
+
+/** Iron fence posts with round white lamps in front of the hospital. */
+function globes(detail: MeshBuffer, x0: number, x1: number, z: number, n: number): void {
+  for (let k = 0; k <= n; k++) {
+    const x = x0 + ((x1 - x0) * k) / n;
+    detail.bar([x, 0.05, z], [x, 2.35, z], 0.05, [0.12, 0.12, 0.13], TEX.metalRoof, 5);
+    lathe(detail, [x, 2.55, z], [[0.02, -0.22], [0.15, -0.16], [0.22, 0], [0.15, 0.16], [0.01, 0.22]], 10, [1.3, 1.3, 1.25], TEX.plaster);
+  }
+}
+
 /** The covered market: a green roof all round, a yard with shops, and a closed hall in the middle. */
 function bazaar(base: MeshBuffer, detail: MeshBuffer, x: number, z: number, angle: number, w: number, d: number, block: Block): void {
   const { at, boxed } = site(x, z, angle);
@@ -177,7 +375,6 @@ function bazaar(base: MeshBuffer, detail: MeshBuffer, x: number, z: number, angl
   const wings: Array<['u' | 'v', number, number, number, number]> = [
     ['v', -(w - ring), 0, d, 0],
     ['v', w - ring, 0, d, 1],
-    ['u', 0, d - ring, w - 2 * ring, 2],
     ['u', 0, -(d - ring), w - 2 * ring, 3],
   ];
   for (const [along, cu, cv, half, i] of wings) {
@@ -226,7 +423,7 @@ function bazaar(base: MeshBuffer, detail: MeshBuffer, x: number, z: number, angl
   const h = at(0, 0, 0);
   block(h[0], h[2], 7.6, 34, 5, angle);
   for (const s of [-1, 1]) for (let k = 0; k < 15; k++) front(s * 7.66, -30.8 + k * 4.4, s, TEX.shopfront, 3.8, 3, 0.9);
-  portal(base, at, 0, d + 0.6, 6.4, 6.4, 5, TEX.boards, 'v', angle, block);
+  bazaarFront(base, detail, at, boxed, w, d, angle, block);
   portal(base, at, w + 0.6, 0, 5.4, 6.4, 5, TEX.boards, 'u', angle, block);
 }
 
@@ -364,6 +561,10 @@ export function landmarks(data: TownData): { draw: Map<string, Draw[]>; solids: 
     portal(b, site(x, z, Math.PI).at, 0, 106, 5, 5.4, 1, TEX.boards2, 'v', 0, block);
   });
   add(hand.stadium2[0], hand.stadium2[1], (b, d, block) => stadium(b, d, hand.stadium2[0], hand.stadium2[1], 52, 33, 3, 2, block));
+  const [sx, sz, sa] = hand.school;
+  add(sx, sz, (b, d, block) => school(b, d, sx, sz, sa, block));
+  add(106.5, 410.3, (b, d, block) => porch(b, d, 106.5, 410.3, Math.PI / 2 + 0.087, block));
+  add(1734, 272, (_, d) => globes(d, 1650, 1818, 272, 24));
   add(654, -228, (b, _, block) => fountain(b, 654, -228, 8, block));
   add(-11, 66, (b, _, block) => fountain(b, -11, 66, 5.5, block));
   add(1130, 92, (b, _, block) => fountain(b, 1130, 92, 6, block));

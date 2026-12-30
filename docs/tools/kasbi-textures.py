@@ -229,6 +229,37 @@ add(*boards([('OZIQ-OVQAT', (22, 122, 70), WHITE), ('DORIXONA', (246, 250, 247),
              ('CHOYXONA', (22, 84, 128), WHITE), ('SARTAROSHXONA', (40, 40, 46), (240, 206, 120)), ('BOZOR', (186, 50, 40), WHITE),
              ('KASBI TUMANI HOKIMLIGI', PALE, NAVY), ('MAKTAB', PALE, NAVY)]))  # 17
 
+# (layer 23, added last, is made by front() below)
+def front():
+    """Name boards and glass of the places that were drawn after their photographs."""
+    im, d = canvas((236, 238, 240)); g = Image.new('L', im.size, 0); gd = ImageDraw.Draw(g)
+    def words(text, x, y, size, col, glow=140, wide=980):
+        while d.textlength(text, font=font(size)) > wide: size -= 2
+        d.text((x + 3, y + 4), text, font=font(size), fill=(150, 154, 160), anchor='mm')
+        d.text((x, y), text, font=font(size), fill=col, anchor='mm'); gd.text((x, y), text, font=font(size), fill=glow, anchor='mm')
+    def pane(box, col):
+        glass(d, im, box); part = np.asarray(im.crop(box)).astype(np.float32) / 255
+        im.paste(Image.fromarray((np.clip(part * .45 + np.array(col) * .7, 0, 1) * 255).astype(np.uint8)), box[:2])
+    for x in range(0, 1024, 64): d.line((x, 0, x, 255), fill=(206, 209, 213), width=2)
+    words('KASBI TUMAN', 512, 84, 84, (70, 92, 124)); words('IXTISOSLASHTIRILGAN MAKTABI', 512, 178, 76, (70, 92, 124), wide=900)
+    for i, t in enumerate(('DEHQON', 'KASBI', 'BOZORI')): words(t, 170 + i * 341, 320, 84, (34, 50, 128), wide=300)
+    d.rectangle((0, 384, 1023, 511), fill=(240, 243, 246)); words('TIBBIYOT BIRLASHMASI', 512, 448, 84, (22, 60, 128))
+    d.rectangle((0, 512, 1023, 639), fill=(240, 242, 240)); words('1-MAKTAB', 512, 576, 104, (30, 122, 70))
+    d.rectangle((0, 640, 1023, 767), fill=(34, 38, 48)); words('FAROVON SAVDO MAJMUASI', 512, 704, 84, (120, 240, 190), 255)
+    pane((0, 768, 256, 1024), (0.10, 0.30, 0.80)); gd.rectangle((0, 768, 255, 1023), fill=130)
+    for x in (0, 124, 248): d.rectangle((x, 768, x + 8, 1023), fill=(226, 230, 234))
+    for y in (768, 892, 1016): d.rectangle((0, y, 255, y + 7), fill=(226, 230, 234))
+    pane((256, 768, 512, 1024), (0.55, 0.68, 0.76)); gd.rectangle((280, 790, 488, 1000), fill=210)
+    for y in range(850, 1010, 9): d.line((270, y, 500, y), fill=(168, 184, 194), width=2)
+    frame(d, (256, 768, 511, 1023), 16, (246, 247, 248)); d.rectangle((378, 768, 390, 1023), fill=(246, 247, 248)); d.rectangle((256, 838, 511, 848), fill=(246, 247, 248))
+    d.rectangle((512, 768, 767, 1023), fill=(150, 153, 157))
+    for r, k, col in ((104, 0, (224, 206, 140)), (104, 1, (224, 206, 140)), (66, 0, (70, 130, 170)), (40, 0, (240, 240, 236))):
+        d.polygon([(640 + r * math.cos(k * math.pi / 4 + math.pi / 4 + i * math.pi / 2), 896 + r * math.sin(k * math.pi / 4 + math.pi / 4 + i * math.pi / 2)) for i in range(4)], fill=col)
+    pane((768, 768, 1024, 1024), (0.16, 0.18, 0.21)); gd.rectangle((768, 768, 1023, 1023), fill=60)
+    d.rectangle((768, 768, 773, 1023), fill=(70, 74, 80)); d.rectangle((896, 768, 900, 1023), fill=(70, 74, 80))
+    return im, g
+
+
 # 18 road signs, four by two: give way, main road, crossing, children, 40, stop, bus stop, back of a sign
 im, d = canvas((120, 124, 128)); C = 256
 RED, BLUE, YEL, WH, BK = (196, 30, 34), (24, 82, 168), (246, 196, 30), (248, 248, 248), (24, 24, 26)
@@ -282,6 +313,7 @@ def girih():
 add(girih())  # 21
 add(*boards([('MARKAZIY SHIFOXONA', (246, 250, 248), (176, 30, 36)), ('STADION', (24, 84, 150), WHITE), ("ISTIROHAT BOG'I", (26, 110, 62), WHITE), ('POLIKLINIKA', (246, 250, 248), (176, 30, 36)),
              ('TEZ TIBBIY YORDAM', (190, 34, 38), WHITE), ('SUPERMARKET', (222, 120, 22), WHITE), ('KIYIMLAR', (90, 44, 110), WHITE), ('MEBEL', (92, 58, 36), WHITE)]))  # 22
+add(*front())  # 23
 print(len(layers), 'layers')
 s = Image.new('RGB', (6 * 256, 4 * 256))
 for i, l in enumerate(layers): s.paste(l.convert('RGB').resize((256, 256)), (i % 6 * 256, i // 6 * 256))

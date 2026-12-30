@@ -125,6 +125,7 @@ Yangi xarita "Kasbi tumani" (`mapMode: 'kasbi'`), Mug'lon shaharchasi, 3,4 x 3,2
 - Kod: `src/world/kasbi`. `town.ts` 200 m kvadratlarni o'yinchi atrofida quradi, `tileBuilder.ts` ko'rinish, `landmarks.ts` masjid, bozor, choyxona, bekat, `roads.ts` trafik yo'li va svetofor.
 - Devorlar burchak ostida ham bo'ladi: `CollisionBox` ning 7-qiymati burchak.
 - Sun'iy yo'ldosh suratiga (Esri World Imagery, faqat ko'z bilan qarab) solishtirildi. Ochiq ma'lumotda yo'q narsalar `docs/tools/kasbi-hand.py` da: 108 ko'cha (jami 101 km), yopiq bozor, maydon va favvora, ikki stadion, istirohat bog'i va ko'l, shifoxona hovlisi, 5-9 qavatli uylar.
-- Shifoxona o'rni: hokimlik e'lonidagi "Mustaqillik shoh ko'chasi Markaziy shifoxona chorrahasigacha" va suratdagi majmua bo'yicha. Hokimlik binosi (markaziy maydon) va choyxona o'rni taxmin.
-- Ixtisoslashtirilgan maktab (Oqqamish MFY, 1-uy) o'rni aniqlanmagan: suratda bir nechta maktab binosi bor, foydalanuvchi ko'rsatadi.
+- Google va Yandex xaritalaridagi nuqtalar bilan tekshirildi: ixtisoslashtirilgan maktab (38.92823, 65.42817), tibbiyot birlashmasi, hokimlik, dehqon bozori, stadion, 1-, 2-, 13-maktab, Farovon savdo majmuasi. Xarita maktab sig'ishi uchun sharqqa 490 m kengaydi (endi 3,9 x 3,2 km).
+- Maktab, bozor oldi, 1-maktab ayvoni va shifoxona u yerdagi suratlarga qarab chizildi (`landmarks.ts`: `school`, `bazaarFront`, `porch`; yozuv va oynalar `kasbi-textures.py` `front()`). Suratlarning o'zi o'yinda ishlatilmagan.
+- Choyxona (ko'l bo'yi) va bekatlar o'rni taxmin.
 - Qolgani: ko'chada odamlar (4-bosqich), kichik xarita.

@@ -1,3 +1,3 @@
 /** Files of the town map live in public/world; the version makes browsers fetch a new build of the map. */
-const VERSION = 2;
+const VERSION = 3;
 export const asset = (name: string) => `/world/${name}?v=${VERSION}`;

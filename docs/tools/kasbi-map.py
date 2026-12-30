@@ -21,7 +21,7 @@ hand = import_module('kasbi-hand')
 
 LON0, LAT0 = 65.4030, 38.9231
 KX, KZ = 111320 * math.cos(math.radians(LAT0)), 110990
-X0, X1, Z0, Z1 = -1270, 2130, -1500, 1680
+X0, X1, Z0, Z1 = -1270, 2620, -1500, 1680
 AREA = box(X0, Z0, X1, Z1)
 src, out = sys.argv[1], sys.argv[2]
 rnd = random.Random(7)

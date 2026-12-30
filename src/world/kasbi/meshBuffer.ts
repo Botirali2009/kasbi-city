@@ -25,6 +25,7 @@ export const TEX = {
   water: 20,
   girih: 21,
   boards2: 22,
+  front: 23,
 } as const;
 
 export type RGB = readonly [number, number, number];
