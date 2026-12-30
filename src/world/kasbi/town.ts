@@ -6,8 +6,10 @@ import { BUILDING, TILE, WALL, loadTown, type TownData, type TownTile } from './
 import { asset } from './kasbiFiles';
 import { TURN, toGame, toMap } from './place';
 import { busStop, landmarks } from './landmarks';
-import { TEX, WHITE, townMaterial, type MeshBuffer, type Prop } from './meshBuffer';
+import { MeshBuffer, TEX, WHITE, townMaterial, type Prop } from './meshBuffer';
 import { RoadNet, type LanePoint } from './roads';
+import { adStand, createAds, type AdSpot } from './ads';
+import { FAROVON_SOLIDS, farovon, farovonFront, farovonShow } from './farovon';
 import { createGoods } from './goods';
 import { createNightLight, lampLit } from './nightLight';
 import { GROUND_Y, buildTile, lampsOf, type PoleLamp } from './tileBuilder';
@@ -30,6 +32,8 @@ export interface KasbiTown {
   /** Everything within reach is built (used while the loading screen is up). */
   fill: (x: number, z: number, reach: number) => void;
   data: TownData;
+  /** Places for advertisements. */
+  ads: readonly AdSpot[];
   /** Leaving the map: the next update hands out the walls again. */
   sleep: () => void;
   dispose: () => void;
@@ -70,6 +74,39 @@ export async function createKasbiTown(initial: QualityPreset): Promise<KasbiTown
   const roads = new RoadNet(data);
   const special = landmarks(data);
 
+  const drawIn = (x: number, z: number, f: (b: MeshBuffer, d: MeshBuffer) => void) => {
+    const key = `${Math.floor(x / TILE)},${Math.floor(z / TILE)}`;
+    special.draw.set(key, [...(special.draw.get(key) ?? []), f]);
+    const [b, d] = [new MeshBuffer(), new MeshBuffer()];
+    f(b, d);
+    special.lamps.push(...b.lamps, ...d.lamps);
+  };
+
+  // The shopping centre: the biggest public building next to its place on the map.
+  const [fx, fz] = toGame(126, 45);
+  const centre = [...data.tiles.values()]
+    .flatMap((t) => t.buildings)
+    .filter((b) => b.kind === BUILDING.public && Math.hypot(b.x - fx, b.z - fz) < 40)
+    .sort((a, b) => b.w * b.d - a.w * a.d)[0];
+  centre.handmade = true;
+  drawIn(centre.x, centre.z, (b, d) => farovon(b, d, centre));
+  const show = farovonShow(centre);
+  group.add(show.group);
+  const front = farovonFront(centre);
+  for (const [l, o, hl, ho, h] of FAROVON_SOLIDS) {
+    const [p, q] = [front(l, 0, o), front(l + 1, 0, o)];
+    special.solids.push([p[0] - hl, p[2] - ho, p[0] + hl, p[2] + ho, 0, h, Math.atan2(q[2] - p[2], q[0] - p[0])]);
+  }
+  // No trees in the pool or on the path.
+  for (const t of data.tiles.values())
+    t.trees = t.trees.filter((tr) => {
+      const [p, q, r] = [front(0, 0, 0), front(1, 0, 0), front(0, 0, 1)];
+      const [dx, dz] = [tr.x - p[0], tr.z - p[2]];
+      const l = dx * (q[0] - p[0]) + dz * (q[2] - p[2]);
+      const o = dx * (r[0] - p[0]) + dz * (r[2] - p[2]);
+      return !(o > -2 && o < 14 && l > -22 && l < 6) && !(Math.abs(l) < 4.5 && o >= 14 && o < 19);
+    });
+
   // ---- lamps: on the main streets, on the power poles of the lanes, over gates, in shops and in the bazaar
   const poleLamps = new Map<string, PoleLamp[]>();
   for (const [key, t] of data.tiles) {
@@ -83,16 +120,10 @@ export async function createKasbiTown(initial: QualityPreset): Promise<KasbiTown
     poleLamps.set(key, list);
   }
   const uNight = { value: 0 };
-  const night = createNightLight([...[...data.tiles].flatMap(([k, t]) => lampsOf(t, poleLamps.get(k) ?? [])), ...special.lamps], uNight);
-  group.add(night.halos);
-  const uniforms = { ...night.uniforms, uTown: { value: picture as THREE.Texture | null }, uGrass: { value: new THREE.Vector3(0.49, 0.6, 0.075) } };
   picture.wrapS = picture.wrapT = THREE.RepeatWrapping;
   picture.anisotropy = 8;
-  const mainMat = townMaterial(uniforms);
-  const groundMat = townMaterial(uniforms, { roughness: 0.96, side: THREE.FrontSide, envMapIntensity: 0.4 });
-  const markMat = townMaterial(uniforms, { roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8, side: THREE.FrontSide });
   const wireMat = new THREE.LineBasicMaterial({ color: 0x23262b, transparent: true, opacity: 0.75 });
-  const owned: Array<{ dispose: () => void }> = [mainMat, groundMat, markMat, wireMat, picture, farTrees];
+  const owned: Array<{ dispose: () => void }> = [wireMat, picture, farTrees];
 
   const shadows = () => quality !== 'low';
 
@@ -157,7 +188,6 @@ export async function createKasbiTown(initial: QualityPreset): Promise<KasbiTown
   };
   board(660, -291, 6);
   board(1710, 220, 3, TEX.front);
-  board(124, 58, 5, TEX.front);
   board(202, -117, 3);
   board(505, -590, 7);
   board(1532, 230, 3, TEX.boards2);
@@ -215,6 +245,71 @@ export async function createKasbiTown(initial: QualityPreset): Promise<KasbiTown
     for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) out.push(...(cells.get(`${cx + i},${cz + j}`) ?? []));
     return out;
   };
+
+  // ---- places for advertisements: beside the road where nothing is in the way
+  const spots: AdSpot[] = [];
+  const free = (x: number, z: number, r: number) =>
+    near(x, z).every((c) => {
+      const [cx, cz] = [(c[0] + c[2]) / 2, (c[1] + c[3]) / 2];
+      const a = c[6] ?? 0;
+      const u = (x - cx) * Math.cos(a) + (z - cz) * Math.sin(a);
+      const v = -(x - cx) * Math.sin(a) + (z - cz) * Math.cos(a);
+      return Math.hypot(Math.max(0, Math.abs(u) - (c[2] - c[0]) / 2), Math.max(0, Math.abs(v) - (c[3] - c[1]) / 2)) > r;
+    });
+  const offRoad = (x: number, z: number) => {
+    const s = roads.nearest(x, z);
+    const p = roads.point({ ...s, lane: 0 }, 0, null);
+    return Math.hypot(p.x - x, p.z - z) - data.edges[s.edge].width / 2;
+  };
+  const [st, park] = [data.place.hand.stadium, [1160, 60]];
+  ([[1, 51, -75, 0], [2, 51, 120, Math.PI], [3, 170, 5, -Math.PI / 2], [4, 586, -125, Math.PI / 2], [5, 660, -190, null], [6, 1710, 100, null], [7, st[0], st[1], null], [8, park[0], park[1], null]] as Array<[number, number, number, number | null]>).forEach(([id, mx, mz, yaw]) => {
+    // Look near the place first, then in growing rings around it.
+    for (let ring = 0; ring < (yaw === null ? 33 : 1); ring++) {
+      const far = Math.ceil(ring / 8) * 45;
+      const [tx, tz] = toGame(mx + Math.cos(ring * 0.785) * far, mz + Math.sin(ring * 0.785) * far);
+      const spot = yaw === null ? roads.nearest(tx, tz) : roads.nearest(tx, tz, yaw + TURN, 1);
+      for (let k = 0; k < 40; k++)
+        for (const side of [5.5, 6.5, 7.5, 8.5, 10]) {
+          const p = roads.point(spot, (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 3, null);
+          const x = p.x - Math.cos(p.yaw) * side;
+          const z = p.z + Math.sin(p.yaw) * side;
+          const look = p.yaw + Math.PI - 0.22;
+          const wing = (e: number) => free(x + Math.cos(look) * 2.2 * e, z - Math.sin(look) * 2.2 * e, 1.5);
+          if (offRoad(x, z) < 1.4 || !free(x, z, 1.5) || !wing(1) || !wing(-1)) continue;
+          spots.push({ id, x, z, yaw: look, big: true });
+          return;
+        }
+    }
+  });
+  const small = (id: number, p: readonly number[], q: readonly number[]) => spots.push({ id, x: p[0], z: p[2], yaw: Math.atan2(q[0] - p[0], q[2] - p[2]), big: false });
+  stops.forEach((s, i) => {
+    const at = (u: number, v: number) => [s.x + u * Math.cos(s.angle) - v * Math.sin(s.angle), 0, s.z + u * Math.sin(s.angle) + v * Math.cos(s.angle)];
+    small(9 + i, at(i ? 5.2 : -5.2, 0), at(i ? 6.2 : -6.2, 0));
+  });
+  small(11, front(6.5, 0, 17), front(6.5, 0, 18));
+  small(12, [...toGame(586 + 8, -100)].flatMap((v, i) => (i ? [0, v] : [v])), [...toGame(586 + 8, -101)].flatMap((v, i) => (i ? [0, v] : [v])));
+  for (const s of spots) {
+    drawIn(s.x, s.z, (b, d) => adStand(b, d, s));
+    solid(s.big ? [s.x - 0.5, s.z - 0.5, s.x + 0.5, s.z + 0.5, 0, 5] : [s.x - 0.7, s.z - 0.1, s.x + 0.7, s.z + 0.1, 0, 2.4, -s.yaw]);
+  }
+  // Nothing grows between a driver and the picture.
+  for (const t of data.tiles.values())
+    t.trees = t.trees.filter((tr) =>
+      !spots.some((s) => {
+        const [dx, dz] = [tr.x - s.x, tr.z - s.z];
+        const ahead = dx * Math.sin(s.yaw) + dz * Math.cos(s.yaw);
+        const aside = Math.abs(dx * Math.cos(s.yaw) - dz * Math.sin(s.yaw));
+        return s.big ? ahead > -4 && ahead < 38 && aside < 6.5 : ahead > -1 && ahead < 8 && aside < 4;
+      }));
+  const ads = await createAds(spots);
+  group.add(ads.group);
+  const night = createNightLight([...[...data.tiles].flatMap(([k, t]) => lampsOf(t, poleLamps.get(k) ?? [])), ...special.lamps], uNight);
+  group.add(night.halos);
+  const uniforms = { ...night.uniforms, uTown: { value: picture as THREE.Texture | null }, uGrass: { value: new THREE.Vector3(0.49, 0.6, 0.075) } };
+  const mainMat = townMaterial(uniforms);
+  const groundMat = townMaterial(uniforms, { roughness: 0.96, side: THREE.FrontSide, envMapIntensity: 0.4 });
+  const markMat = townMaterial(uniforms, { roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8, side: THREE.FrontSide });
+  owned.push(mainMat, groundMat, markMat);
 
   // ---- trees: a picture on two crossed cards far away, a real model close by
   const card = new THREE.BufferGeometry();
@@ -386,6 +481,7 @@ export async function createKasbiTown(initial: QualityPreset): Promise<KasbiTown
   // ---- tiles
   const live = new Map<string, LiveTile>();
   let built = 0;
+  let shownNight = -1;
   const build = (key: string, t: TownTile) => {
     const [i, j] = key.split(',').map(Number);
     const g = new THREE.Group();
@@ -512,6 +608,7 @@ export async function createKasbiTown(initial: QualityPreset): Promise<KasbiTown
     roads,
     start,
     data,
+    ads: spots,
     edge,
     inside: (x, z) => {
       const [mx, mz] = toMap(x, z);
@@ -521,6 +618,10 @@ export async function createKasbiTown(initial: QualityPreset): Promise<KasbiTown
     setNightLevel: (level) => {
       uniforms.uNight.value = level;
       night.halos.visible = level > 0.02;
+      if (level === shownNight) return;
+      shownNight = level;
+      ads.setNight(level);
+      show.setNight(level);
     },
     setQuality: (q) => {
       if (q === quality) return;
@@ -540,6 +641,7 @@ export async function createKasbiTown(initial: QualityPreset): Promise<KasbiTown
     update: (dt, x, z) => {
       roads.tick(dt);
       showLights();
+      show.tick(dt);
       placeTrees(x, z);
       placeGoods(x, z);
       night.update(x, z);
@@ -571,6 +673,8 @@ export async function createKasbiTown(initial: QualityPreset): Promise<KasbiTown
       [lamps, posts, heads].forEach((m) => m.dispose());
       goods.dispose();
       night.dispose();
+      ads.dispose();
+      show.dispose();
       owned.forEach((o) => o.dispose());
       group.removeFromParent();
     },

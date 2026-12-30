@@ -75,3 +75,4 @@ Claude Code bulut sessiyasi Linux konteynerda ishlaydi: Blender'ni ekransiz (`bl
 - Bozor mollari: `goods.ts` (BatchedMesh, `public/world/market.glb`, faqat yaqindagilar, sifatga qarab uchburchak chegarasi). Uzoqda yashiklar bo'yalgan ko'rinishda (`TEX.goods`). Rasta, soyabon, do'kon old qismi: `stalls.ts`; do'kon turlari `TRADES`.
 - Modellarni qayta yig'ish: `docs/tools/market-atlas.py` -> `market-build.mjs` -> `market-pictures.mjs` -> `kasbi-textures.py` -> `kasbi-textures.mjs`, keyin `kasbiFiles.ts` VERSION oshiriladi. Meva, yashik, stul, quti, qozon: polyhaven.com, CC0.
 - Foydalanuvchi qarori: ko'chalarda odam kerak emas.
+- Reklama joylari: `ads.ts` (joylar `town.ts`da), rasm almashtirish kodsiz: `docs/REKLAMA.md`. Farovon savdo majmuasi: `farovon.ts` (rasmga qarab, favvora, yorug' ustunlar).

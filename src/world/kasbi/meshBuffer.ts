@@ -234,7 +234,7 @@ export function townMaterial(uniforms: TownUniforms, params: THREE.MeshStandardM
           float hue = vLayer.z / 250.0;
           vec3 bulb = mix(vec3(1.0, 0.70, 0.36), vec3(0.62, 0.80, 1.0), min(hue, 1.0));
           vec3 shine;
-          if (hue > 1.01) { shine = vec3(1.9, 1.55, 1.05); townGlow = 1.0; }
+          if (hue > 1.01) { shine = vec3(1.9, 1.55, 1.05) * vTint; townGlow = 1.0; }
           else if (townLayer == 17.0 || townLayer == 22.0 || townLayer == 29.0) shine = diffuseColor.rgb * 1.5;
           else if (townLayer > 24.5 && townLayer < 27.5) shine = townTexel.rgb * mix(vec3(1.1, 0.98, 0.80), vec3(0.95, 1.0, 1.08), hue);
           else if (townLayer == 23.0) shine = bulb * 0.85;

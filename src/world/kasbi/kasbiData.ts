@@ -32,6 +32,8 @@ export interface Building {
   front: number;
   redRoof: boolean;
   seed: number;
+  /** Drawn by its own code; its walls still count. */
+  handmade?: boolean;
 }
 export interface Wall {
   x0: number;

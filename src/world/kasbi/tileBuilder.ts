@@ -92,7 +92,7 @@ function roofLook(kind: number, r: () => number): { layer: number; size: number;
 
 /** Body and roof go to `base` (seen from far away), windows, doors and boards to `detail`. */
 function addBuilding(base: MeshBuffer, detail: MeshBuffer, b: Building): void {
-  if (b.kind === BUILDING.mosque) return; // built by hand in landmarks.ts
+  if (b.kind === BUILDING.mosque || b.handmade) return; // built by hand in landmarks.ts
   const r = rng(b.seed + Math.round(b.x * 3 + b.z * 7));
   const at = frameOf(b);
   const look = wallLook(b, r);
