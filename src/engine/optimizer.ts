@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { clamp } from './constants';
+import { clamp, REAR_WC, within } from './constants';
 import type { PerfStats, QualityPreset, RoomInfo } from '../types/scene';
 import type { RoomCullChunk } from '../world/roomPartition';
 import type { TreeCellRecord } from './exteriorBuilder';
@@ -311,9 +311,9 @@ export class SceneOptimizer {
     const farOutdoors = pz > 22 || pz < -40 || px > 70 || px < -70;
     const veryFarOutdoors = pz > 42 || pz < -48 || Math.abs(px) > 74;
     const outdoorsFromMain = pz > 17 || pz < -33 || Math.abs(px) > 42;
-    const inRearRestroom = !fly && py < 3.8 && px >= -22.4 && px <= -1.6 && pz >= -57.4 && pz <= -46.6;
+    const inRearRestroom = !fly && py < 3.8 && within(REAR_WC, px, pz, 0.4);
     const canSeeRearRestroomInterior =
-      inRearRestroom || (!indoors && px >= -42 && px <= 18 && pz >= -78 && pz <= -28);
+      inRearRestroom || (!indoors && within(REAR_WC, px, pz, 20));
     const shadowsActive = quality !== 'low' || lowFollowingShadows;
 
     if (fly) {

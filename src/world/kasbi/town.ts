@@ -4,6 +4,7 @@ import { getGltfLoader, getKtx2Loader } from '../../engine/assetLoaders';
 import type { QualityPreset } from '../../types/scene';
 import { BUILDING, TILE, WALL, loadTown, type TownData, type TownTile } from './kasbiData';
 import { asset } from './kasbiFiles';
+import { TURN, toGame, toMap } from './place';
 import { busStop, landmarks } from './landmarks';
 import { TEX, WHITE, townMaterial, type MeshBuffer } from './meshBuffer';
 import { RoadNet, type LanePoint } from './roads';
@@ -14,7 +15,9 @@ export interface KasbiTown {
   roads: RoadNet;
   /** Where the player and the car start. */
   start: LanePoint;
-  bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
+  /** Walls along the end of the map, and a point brought back inside them. */
+  edge: CollisionBox[];
+  inside: (x: number, z: number) => [number, number];
   setNightLevel: (level: number) => void;
   setQuality: (quality: QualityPreset) => void;
   /** Builds the neighbourhood, moves trees and signals. Returns the walls around the player when they changed. */
@@ -75,8 +78,10 @@ export async function createKasbiTown(initial: QualityPreset): Promise<KasbiTown
 
   // Under everything, in case two pieces of ground leave a hair's gap.
   const [ax0, az0, ax1, az1] = data.place.area;
-  const under = new THREE.Mesh(new THREE.PlaneGeometry(6000, 6000).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x9a8767 }));
-  under.position.set((ax0 + ax1) / 2, GROUND_Y - 0.7, (az0 + az1) / 2);
+  const under = new THREE.Mesh(new THREE.PlaneGeometry(7000, 7000).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x9a8767 }));
+  const [midMapX, midMapZ, spanX, spanZ] = [(ax0 + ax1) / 2, (az0 + az1) / 2, (ax1 - ax0) / 2, (az1 - az0) / 2];
+  const [midX, midZ] = toGame(midMapX, midMapZ);
+  under.position.set(midX, GROUND_Y - 0.7, midZ);
   group.add(under);
   owned.push(under.geometry, under.material as THREE.Material);
 
@@ -109,7 +114,8 @@ export async function createKasbiTown(initial: QualityPreset): Promise<KasbiTown
   const special = landmarks(data);
 
   // Boards on the public buildings.
-  const board = (x: number, z: number, row: number, layer: number = TEX.boards) => {
+  const board = (mapX: number, mapZ: number, row: number, layer: number = TEX.boards) => {
+    const [x, z] = toGame(mapX, mapZ);
     let best: { b: TownTile['buildings'][number]; d: number } | null = null;
     for (const t of data.tiles.values()) for (const b of t.buildings) if (b.kind === BUILDING.public) {
       const d = Math.hypot(b.x - x, b.z - z);
@@ -145,7 +151,7 @@ export async function createKasbiTown(initial: QualityPreset): Promise<KasbiTown
     { x: 40, z: -105, yaw: 0 },
     { x: 8, z: 150, yaw: Math.PI },
   ].map((s) => {
-    const p = roads.point(roads.nearest(s.x, s.z, s.yaw, 0), 0, null);
+    const p = roads.point(roads.nearest(...toGame(s.x, s.z), s.yaw + TURN, 0), 0, null);
     // To the right of the lane, looking at the road.
     const off = 5.2;
     return { x: p.x - Math.cos(p.yaw) * off, z: p.z + Math.sin(p.yaw) * off, angle: -p.yaw - Math.PI / 2 };
@@ -456,7 +462,7 @@ export async function createKasbiTown(initial: QualityPreset): Promise<KasbiTown
     }
   };
 
-  const lane = roads.point(roads.nearest(47, -46, 0, 0), 0, null);
+  const lane = roads.point(roads.nearest(...toGame(47, -46), TURN, 0), 0, null);
   // Parked at the kerb, not in the way.
   const start = { x: lane.x - Math.cos(lane.yaw) * 1.5, z: lane.z + Math.sin(lane.yaw) * 1.5, yaw: lane.yaw };
   const wallsAt = { x: Infinity, z: Infinity };
@@ -469,7 +475,12 @@ export async function createKasbiTown(initial: QualityPreset): Promise<KasbiTown
     return Math.hypot(p.x - x, p.z - z) < data.edges[spot.edge].width * 0.5 + 3.5 ? 'concrete' : 'grass';
   };
 
-  const names: Array<[number, number, number, string]> = [
+  const edge = ([[ax0 + 7, midMapZ, 5, spanZ], [ax1 - 7, midMapZ, 5, spanZ], [midMapX, az0 + 7, spanX, 5], [midMapX, az1 - 7, spanX, 5]] as const).map(([x, z, hx, hz]): CollisionBox => {
+    const [gx, gz] = toGame(x, z);
+    return [gx - hx, gz - hz, gx + hx, gz + hz, 0, 6, -TURN];
+  });
+
+  const names = ([
     [data.place.hand.bazaar[0], data.place.hand.bazaar[1], 70, 'Bozor'],
     [1710, 190, 120, 'Markaziy shifoxona'],
     [660, -245, 62, 'Hokimlik maydoni'],
@@ -484,14 +495,19 @@ export async function createKasbiTown(initial: QualityPreset): Promise<KasbiTown
     [126, 45, 34, 'Farovon savdo majmuasi'],
     [1160, 60, 170, "Istirohat bog'i"],
     ...data.place.school.map(([x0, z0, x1, z1], i): [number, number, number, string] => [(x0 + x1) / 2, (z0 + z1) / 2, Math.hypot(x1 - x0, z1 - z0) / 2, i === 0 ? 'Ixtisoslashtirilgan maktab' : '13-maktab']),
-  ];
+  ] as Array<[number, number, number, string]>).map(([x, z, r, name]) => ({ at: toGame(x, z), r, name }));
 
   return {
     group,
     roads,
     start,
     data,
-    bounds: { minX: ax0 + 12, maxX: ax1 - 12, minZ: az0 + 12, maxZ: az1 - 12 },
+    edge,
+    inside: (x, z) => {
+      const [mx, mz] = toMap(x, z);
+      const [ix, iz] = [Math.min(ax1 - 12, Math.max(ax0 + 12, mx)), Math.min(az1 - 12, Math.max(az0 + 12, mz))];
+      return ix === mx && iz === mz ? [x, z] : toGame(ix, iz);
+    },
     setNightLevel: (level) => {
       uniforms.uNight.value = level;
       pools.visible = level > 0.02;
@@ -522,12 +538,12 @@ export async function createKasbiTown(initial: QualityPreset): Promise<KasbiTown
       return near(x, z);
     },
     placeName: (x, z) => {
-      const place = names.find(([nx, nz, r]) => Math.hypot(x - nx, z - nz) < r)?.[3];
+      const place = names.find(({ at, r }) => Math.hypot(x - at[0], z - at[1]) < r)?.name;
       if (place) return place;
       const spot = roads.nearest(x, z);
       const { cls } = data.edges[spot.edge];
       const p = roads.point(spot, 0, null);
-      if (cls < 2 && Math.hypot(p.x - x, p.z - z) < 16) return cls === 0 ? "Mustaqillik shoh ko'chasi" : Math.abs(x) < 170 ? "Amir Temur ko'chasi" : "Mug'lon shaharchasi";
+      if (cls < 2 && Math.hypot(p.x - x, p.z - z) < 16) return cls === 0 ? "Mustaqillik shoh ko'chasi" : Math.abs(toMap(x, z)[0]) < 170 ? "Amir Temur ko'chasi" : "Mug'lon shaharchasi";
       return "Mug'lon shaharchasi";
     },
     surfaceAt,

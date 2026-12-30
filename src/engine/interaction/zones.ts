@@ -20,8 +20,8 @@ export interface ArchitecturalZone {
  */
 export const SIDE_BLOCK_ZONES: ArchitecturalZone[] = [
   // Rear standalone restroom building
-  { id: 'rear-boys', floorBand: 0, x0: -22.0, x1: -12.0, z0: -57.1, z1: -46.9, y0: 0.0, y1: 3.7, isOpenArea: false, allowDimming: true },
-  { id: 'rear-girls', floorBand: 0, x0: -12.0, x1: -2.0, z0: -57.1, z1: -46.9, y0: 0.0, y1: 3.7, isOpenArea: false, allowDimming: true },
+  { id: 'rear-boys', floorBand: 0, x0: -17.0, x1: -7.0, z0: -80.1, z1: -69.9, y0: 0.0, y1: 3.7, isOpenArea: false, allowDimming: true },
+  { id: 'rear-girls', floorBand: 0, x0: -7.0, x1: 3.0, z0: -80.1, z1: -69.9, y0: 0.0, y1: 3.7, isOpenArea: false, allowDimming: true },
 
   // Right Wing (Sport zali annex 1F)
   { id: 'gym-change-boys', floorBand: 1, x0: 40.0, x1: 46.1, z0: -10.2, z1: -1.6, y0: 0.4, y1: 4.1, isOpenArea: false, allowDimming: true },

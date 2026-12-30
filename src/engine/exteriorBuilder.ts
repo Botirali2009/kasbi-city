@@ -1,6 +1,7 @@
+import { YARD, depthInYard } from '../world/schoolYard';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { createRng, L1, ROOF_Y } from './constants';
+import { BIG_PITCH, createRng, L1, REAR_WC, ROOF_Y, SMALL_PITCH } from './constants';
 import { GeometryBuilder } from './geometryBuilder';
 
 import type { QualityPreset } from '../types/scene';
@@ -23,26 +24,33 @@ export interface ExteriorExtras {
   disposables: Array<{ dispose: () => void }>;
 }
 
-function addFence(gb: GeometryBuilder, ax: 'x' | 'z', c: number, a0: number, a1: number): void {
-  const n = Math.round((a1 - a0) / 3);
-  for (let i = 0; i <= n; i++) {
-    const a = a0 + ((a1 - a0) * i) / n;
-    if (ax === 'x') gb.box(a - 0.055, 0, c - 0.055, a + 0.055, 1.95, c + 0.055, 'metal');
-    else gb.box(c - 0.055, 0, a - 0.055, c + 0.055, 1.95, a + 0.055, 'metal');
+/** Metal fence between two points, in any direction. */
+function addFence(gb: GeometryBuilder, x0: number, z0: number, x1: number, z1: number): void {
+  const len = Math.hypot(x1 - x0, z1 - z0);
+  const dx = (x1 - x0) / len;
+  const dz = (z1 - z0) / len;
+  const post = (t: number, half: number, y0: number, y1: number) => {
+    const x = x0 + dx * t;
+    const z = z0 + dz * t;
+    gb.box(x - half, y0, z - half, x + half, y1, z + half, 'metal');
+  };
+  const n = Math.round(len / 3);
+  const angle = Math.atan2(dz, dx);
+  for (let i = 0; i <= n; i++) post((len * i) / n, 0.055, 0, 1.95);
+  for (let i = 0; i < n; i++) {
+    const [a, b] = [(len * i) / n, (len * (i + 1)) / n];
+    const at = (t: number, y: number, o: number) => [x0 + dx * t - dz * o, y, z0 + dz * t + dx * o];
+    for (const y of [0.35, 1.1, 1.8]) {
+      const uv = [[a, 0], [b, 0], [b, 0.05], [a, 0.05]];
+      gb.quad('metal', at(a, y, 0.025), at(b, y, 0.025), at(b, y + 0.05, 0.025), at(a, y + 0.05, 0.025), -dz, 0, dx, uv[0], uv[1], uv[2], uv[3]);
+      gb.quad('metal', at(b, y, -0.025), at(a, y, -0.025), at(a, y + 0.05, -0.025), at(b, y + 0.05, -0.025), dz, 0, -dx, uv[0], uv[1], uv[2], uv[3]);
+      gb.quad('metal', at(a, y + 0.05, 0.025), at(b, y + 0.05, 0.025), at(b, y + 0.05, -0.025), at(a, y + 0.05, -0.025), 0, 1, 0, uv[0], uv[1], uv[2], uv[3]);
+    }
+    const [cx, , cz] = at((a + b) / 2, 0, 0);
+    gb.col.push([cx - (b - a) / 2, cz - 0.1, cx + (b - a) / 2, cz + 0.1, 0, 3, angle]);
   }
-  [0.35, 1.1, 1.8].forEach((y) => {
-    if (ax === 'x') gb.box(a0, y, c - 0.025, a1, y + 0.05, c + 0.025, 'metal');
-    else gb.box(c - 0.025, y, a0, c + 0.025, y + 0.05, a1, 'metal');
-  });
-  // Vertical fence pickets between posts (batched cleanly)
-  const picketCount = Math.round((a1 - a0) / 0.45);
-  for (let i = 0; i < picketCount; i++) {
-    const a = a0 + ((a1 - a0) * (i + 0.5)) / picketCount;
-    if (ax === 'x') gb.box(a - 0.012, 0.35, c - 0.012, a + 0.012, 1.85, c + 0.012, 'metal');
-    else gb.box(c - 0.012, 0.35, a - 0.012, c + 0.012, 1.85, a + 0.012, 'metal');
-  }
-  if (ax === 'x') gb.addCol(a0, c - 0.1, a1, c + 0.1, 0, 3);
-  else gb.addCol(c - 0.1, a0, c + 0.1, a1, 0, 3);
+  const pickets = Math.round(len / 0.45);
+  for (let i = 0; i < pickets; i++) post((len * (i + 0.5)) / pickets, 0.012, 0.35, 1.85);
 }
 
 /**
@@ -63,8 +71,8 @@ export function buildExteriorStatic(gb: GeometryBuilder): void {
     [-68.8, -37.8, -38, 12],     // North-South Left Block (C1/C2: Canteen, Assembly, Library, Robotics, Long IT)
     [38, -36.8, 68.2, 12],       // North-South Right Block (D: Sports Complex + north exit stairs)
     [-9, -28, 9, -6],            // Rear administrative wing (B)
-    [-24, -59, 0, -44],          // Rear walkable restroom building (O-WC)
-    [20, -133, 99, -61],         // Large north-south natural-grass stadium + track + west bleachers (F2)
+    [REAR_WC[0] - 2, REAR_WC[1] - 2, REAR_WC[2] + 2, REAR_WC[3] + 3],
+    [BIG_PITCH[0] - 4, BIG_PITCH[1] - 4, BIG_PITCH[2] + 1, BIG_PITCH[3] + 4],
     [13.0, 7.0, 22.5, 11.6],     // Clear exit corridor for smooth East Accessibility Ramp
     [5.8, 46.2, 10.2, 50.4],     // Security guardhouse zone beside main entrance gate
     [17.2, 23.6, 23.2, 26.8],    // Bicycle parking rack zone
@@ -138,11 +146,15 @@ export function buildExteriorStatic(gb: GeometryBuilder): void {
   gb.pave(-70.5, -45, 70.0, -42);
   gb.pave(-70.5, -42, -67.5, 10.6);
   gb.pave(66.9, -42, 69.1, 10.6);
-  // Connecting aprons to Rear Restroom (2cm clear of south plinth), Gym north back exit, and Stadium
-  gb.pave(-22, -46.98, -2, -45.0);
+  // Paths to the rear restroom, the gym's back exit and the two pitches
+  gb.pave(-17, -69.98, 8.8, -67.6);
+  gb.pave(6.4, -67.6, 8.8, -45);
   gb.pave(51.4, -42, 54.6, -35.0);
-  gb.pave(57, -64, 65, -45);
-  gb.pave(18.5, -122, 22.0, -45);
+  gb.pave(70, -45, 77, -42);
+  gb.pave(75, -60, 77, -45);
+  gb.pave(62.6, -60, 75, -58);
+  gb.pave(60.4, -91.6, 62.6, -58);
+  gb.pave(57.6, -94.4, 62.6, -91.6);
 
   // Crisp white painted parade/lineup formation grid on clean grey wave pavers (cleanly raised above 0.06 paving -> zero Z-fighting!)
   [-6.8, -3.4, 3.4, 6.8].forEach((lx) => {
@@ -173,11 +185,9 @@ export function buildExteriorStatic(gb: GeometryBuilder): void {
   gb.excl.push([-9.0, 50, 9.0, 62]);
 
   // --- Perimeter metal fence & iconic main entrance gate (Photos 2 & 5!) ---
-  addFence(gb, 'x', 50, -84, -5.7);
-  addFence(gb, 'x', 50, 5.7, 108);
-  addFence(gb, 'x', -134, -84, 108);
-  addFence(gb, 'z', -84, -134, 50);
-  addFence(gb, 'z', 108, -134, 50);
+  addFence(gb, -84, 50, -5.7, 50);
+  addFence(gb, 5.7, 50, 108, 50);
+  for (let i = 1; i < YARD.length; i++) addFence(gb, ...YARD[i - 1], ...YARD[i]);
 
   // Dark steel gate columns supporting the white overhead sign beam (Photo 2!)
   [-5.55, 5.25].forEach((gx) => {
@@ -259,18 +269,15 @@ export function buildExteriorStatic(gb: GeometryBuilder): void {
     gb.addCol(lx - 0.16, lz - 0.16, lx + 0.16, lz + 0.16, 0, 4.2);
   });
 
-  // --- Mini Artificial-Turf Football Pitch with Green Mesh Cage (east-northeast of Sports Hall, matches satellite photo) ---
-  const FX0 = 70;
-  const FX1 = 102;
-  const FZ0 = -58;
-  const FZ1 = -20;
+  // --- Mini Artificial-Turf Football Pitch with Green Mesh Cage (behind the orchard, as on the satellite photo) ---
+  const [FX0, FZ0, FX1, FZ1] = SMALL_PITCH;
   gb.quad('field', [FX0, 0.105, FZ1], [FX1, 0.105, FZ1], [FX1, 0.105, FZ0], [FX0, 0.105, FZ0], 0, 1, 0, [0, 0], [1, 0], [1, 1], [0, 1]);
-  gb.excl.push([68, -60, 106, -18]);
+  gb.excl.push([FX0 - 2, FZ0 - 2, FX1 + 2, FZ1 + 2]);
 
   // White metal goals + goal nets
   [FZ0 + 1, FZ1 - 1].forEach((gz) => {
-    const dir = gz < -39 ? -1 : 1;
-    const midX = (FX0 + FX1) / 2; // 86
+    const dir = gz < (FZ0 + FZ1) / 2 ? -1 : 1;
+    const midX = (FX0 + FX1) / 2;
     gb.box(midX - 2.6, 0, gz - 0.06, midX - 2.48, 2.25, gz + 0.06, 'white');
     gb.box(midX + 2.48, 0, gz - 0.06, midX + 2.6, 2.25, gz + 0.06, 'white');
     gb.box(midX - 2.6, 2.14, gz - 0.06, midX + 2.6, 2.26, gz + 0.06, 'white');
@@ -280,7 +287,7 @@ export function buildExteriorStatic(gb: GeometryBuilder): void {
     gb.quad('net', [midX - 2.54, 0.08, gBack], [midX + 2.54, 0.08, gBack], [midX + 2.54, 2.2, gBack], [midX - 2.54, 2.2, gBack], 0, 0, -dir, [0, 0], [10, 0], [10, 4], [0, 4]);
   });
 
-  // Tall green metal mesh cage fence around mini pitch (entrance gap on west side at z = -43.5)
+  // Tall green metal mesh cage fence around mini pitch (entrance gap on the east side)
   const FH_CAGE = 4.6;
   const cageSideZ = (x: number, z0: number, z1: number, gapCenter?: number) => {
     const posts = Math.round((z1 - z0) / 4);
@@ -315,15 +322,15 @@ export function buildExteriorStatic(gb: GeometryBuilder): void {
     gb.addCol(x0, z - 0.12, x1, z + 0.12, 0, FH_CAGE);
   };
 
-  cageSideZ(FX0 - 0.4, FZ0 - 0.4, FZ1 + 0.4, -43.5);
-  cageSideZ(FX1 + 0.4, FZ0 - 0.4, FZ1 + 0.4);
+  cageSideZ(FX0 - 0.4, FZ0 - 0.4, FZ1 + 0.4);
+  cageSideZ(FX1 + 0.4, FZ0 - 0.4, FZ1 + 0.4, FZ1 - 3);
   cageSideX(FZ0 - 0.4, FX0 - 0.4, FX1 + 0.4);
   cageSideX(FZ1 + 0.4, FX0 - 0.4, FX1 + 0.4);
 
   // Double-head LED floodlight masts on mini pitch cage posts
   [
-    [FX0 - 0.4, -50], [FX0 - 0.4, -28],
-    [FX1 + 0.4, -50], [FX1 + 0.4, -28],
+    [FX0 - 0.4, FZ0 + 10], [FX0 - 0.4, FZ1 - 10],
+    [FX1 + 0.4, FZ0 + 10], [FX1 + 0.4, FZ1 - 10],
   ].forEach(([fx, fz]) => {
     gb.box(fx - 0.05, FH_CAGE, fz - 0.05, fx + 0.05, FH_CAGE + 1.4, fz + 0.05, 'greenMetal');
     gb.box(fx - 0.1, FH_CAGE + 1.32, fz - 0.55, fx + 0.1, FH_CAGE + 1.44, fz + 0.55, 'metal');
@@ -331,45 +338,14 @@ export function buildExteriorStatic(gb: GeometryBuilder): void {
     gb.box(fx - 0.14, FH_CAGE + 1.36, fz + 0.12, fx + 0.14, FH_CAGE + 1.62, fz + 0.48, { d: 'metal', px: 'lamp', nx: 'lamp' });
   });
 
-  // Banners on the far east pitch fence (Agentlik banner + Uzbek flag)
-  gb.picZ('stadiumBanner', FX1 + 0.25, -42.5, -35.5, 2.2, 4.1, -1, 0.02);
-  gb.picZ('flagUzH', FX1 + 0.25, -41.0, -37.0, 4.7, 6.2, -1, 0.02);
+  // Banners on the west pitch fence, facing the entrance (Agentlik banner + Uzbek flag)
+  const FZM = (FZ0 + FZ1) / 2;
+  gb.picZ('stadiumBanner', FX0 - 0.25, FZM - 3.5, FZM + 3.5, 2.2, 4.1, 1, 0.02);
+  gb.picZ('flagUzH', FX0 - 0.25, FZM - 2, FZM + 2, 4.7, 6.2, 1, 0.02);
 
-  // --- Large North-South Natural-Grass Stadium with Red Athletics Track & Covered West Bleachers (F2, real Google Maps position!) ---
+  // --- Large natural-ground pitch along the east fence ---
   {
-    const TX0 = 26;
-    const TX1 = 96;
-    const TZ0 = -132;
-    const TZ1 = -64;
-
-    // Surrounding red athletics running track (70m wide x 68m long, solidly separated above y=0 ground -> ZERO Z-fighting!)
-    gb.quad(
-      'trackRed',
-      [TX0, 0.085, TZ1],
-      [TX1, 0.085, TZ1],
-      [TX1, 0.085, TZ0],
-      [TX0, 0.085, TZ0],
-      0,
-      1,
-      0,
-      [0, 0],
-      [14, 0],
-      [14, 14],
-      [0, 14],
-    );
-
-    // Crisp white vertical lane markings along west & east running straightaways (cleanly separated at y=0.11)
-    [27.2, 28.6, 30.0, 31.4, 90.6, 92.0, 93.4, 94.8].forEach((lx) => {
-      gb.quad('whiteLine', [lx - 0.04, 0.11, TZ1 - 4], [lx + 0.04, 0.11, TZ1 - 4], [lx + 0.04, 0.11, TZ0 + 4], [lx - 0.04, 0.11, TZ0 + 4], 0, 1, 0, [0, 0], [1, 0], [1, 1], [0, 1]);
-    });
-    // Start / finish line across west sprint straightaway
-    gb.quad('whiteLine', [26.8, 0.114, -97.92], [32.2, 0.114, -97.92], [32.2, 0.114, -98.08], [26.8, 0.114, -98.08], 0, 1, 0, [0, 0], [1, 0], [1, 1], [0, 1]);
-
-    // Natural mowed grass football field oriented North-South (solidly raised at y=0.132 above red track -> ZERO distant flicker!)
-    const PX0 = 34;
-    const PX1 = 88;
-    const PZ0 = -124;
-    const PZ1 = -72;
+    const [PX0, PZ0, PX1, PZ1] = BIG_PITCH;
     gb.quad(
       'naturalField',
       [PX0, 0.132, PZ1],
@@ -386,7 +362,7 @@ export function buildExteriorStatic(gb: GeometryBuilder): void {
     );
 
     // Full-size regulation white goals (7.3m wide x 2.44m tall) at NORTH & SOUTH pitch ends
-    const gMidX = (PX0 + PX1) / 2; // 61
+    const gMidX = (PX0 + PX1) / 2;
     const gHalf = 3.65;
     [
       { z: PZ0 + 0.6, dir: -1 },
@@ -415,65 +391,6 @@ export function buildExteriorStatic(gb: GeometryBuilder): void {
     ].forEach(([cx, cz]) => {
       gb.box(cx - 0.02, 0.07, cz - 0.02, cx + 0.02, 1.55, cz + 0.02, 'white');
       gb.box(cx + 0.02, 1.25, cz - 0.01, cx + 0.36, 1.52, cz + 0.01, 'terracotta');
-    });
-
-    // Low perimeter track guardrail (open on south entrance & central west bleacher opening)
-    const addTrackRail = (ax: 'x' | 'z', c: number, a0: number, a1: number) => {
-      const n = Math.round((a1 - a0) / 4);
-      for (let i = 0; i <= n; i++) {
-        const a = a0 + ((a1 - a0) * i) / n;
-        if (ax === 'x') gb.box(a - 0.04, 0, c - 0.04, a + 0.04, 1.05, c + 0.04, 'rail');
-        else gb.box(c - 0.04, 0, a - 0.04, c + 0.04, 1.05, a + 0.04, 'rail');
-      }
-      if (ax === 'x') {
-        gb.box(a0, 0.96, c - 0.03, a1, 1.04, c + 0.03, 'rail');
-        gb.box(a0, 0.52, c - 0.02, a1, 0.57, c + 0.02, 'rail');
-      } else {
-        gb.box(c - 0.03, 0.96, a0, c + 0.03, 1.04, a1, 'rail');
-        gb.box(c - 0.02, 0.52, a0, c + 0.02, 0.57, a1, 'rail');
-      }
-    };
-    addTrackRail('x', TZ0 - 0.3, TX0 - 0.3, TX1 + 0.3);
-    addTrackRail('z', TX1 + 0.3, TZ0 - 0.3, TZ1 + 0.3);
-
-    // Covered Spectator Bleachers along the WEST sideline overlooking the North-South stadium
-    [
-      [-122, -101],
-      [-95, -74],
-    ].forEach(([bz0, bz1]) => {
-      // 3 stepped concrete tiers rising westward away from the pitch (x = 25.4 -> 22.7)
-      gb.box(24.5, 0.05, bz0, 25.4, 0.45, bz1, 'concrete');
-      gb.box(23.6, 0.05, bz0, 24.5, 0.9, bz1, 'concrete');
-      gb.box(22.7, 0.05, bz0, 23.6, 1.35, bz1, 'concrete');
-      // Warm timber seating slats on each tier
-      gb.box(24.75, 0.45, bz0 + 0.2, 25.32, 0.52, bz1 - 0.2, 'wood');
-      gb.box(23.85, 0.9, bz0 + 0.2, 24.42, 0.97, bz1 - 0.2, 'wood');
-      gb.box(22.95, 1.35, bz0 + 0.2, 23.52, 1.42, bz1 - 0.2, 'wood');
-      // Back concrete safety wall behind top tier
-      gb.box(22.55, 0.05, bz0, 22.72, 2.05, bz1, 'concrete');
-      // Canopy columns & architectural cantilevered shade roof
-      const cols = 5;
-      for (let i = 0; i <= cols; i++) {
-        const cz = bz0 + ((bz1 - bz0) * i) / cols;
-        gb.box(22.55, 1.35, cz - 0.08, 22.72, 3.65, cz + 0.08, 'metal');
-        gb.box(22.45, 3.55, cz - 0.06, 25.65, 3.7, cz + 0.06, 'metal');
-      }
-      gb.box(22.4, 3.68, bz0 - 0.2, 25.7, 3.82, bz1 + 0.2, { d: 'metal', py: 'cladding', ny: 'wood' });
-      gb.addCol(22.55, bz0, 25.4, bz1, 0, 2.5);
-    });
-
-    // 4 Tall Stadium Floodlight Towers at track corners
-    [
-      [TX0 - 0.8, TZ0 - 0.8],
-      [TX1 + 0.8, TZ0 - 0.8],
-      [TX0 - 0.8, TZ1 + 0.8],
-      [TX1 + 0.8, TZ1 + 0.8],
-    ].forEach(([fx, fz]) => {
-      gb.box(fx - 0.28, 0, fz - 0.28, fx + 0.28, 0.6, fz + 0.28, 'concrete');
-      gb.box(fx - 0.12, 0.6, fz - 0.12, fx + 0.12, 11.4, fz + 0.12, 'metal');
-      gb.box(fx - 0.2, 11.2, fz - 0.9, fx + 0.2, 11.4, fz + 0.9, 'metal');
-      gb.box(fx - 0.22, 11.35, fz - 0.8, fx + 0.22, 11.95, fz + 0.8, { d: 'metal', px: 'lamp', nx: 'lamp' });
-      gb.addCol(fx - 0.3, fz - 0.3, fx + 0.3, fz + 0.3, 0, 4);
     });
   }
 }
@@ -1036,10 +953,10 @@ export function buildExteriorDynamic(
     const terak: Array<[number, number]> = [];
     const con: Array<[number, number]> = [];
     for (let x = -80; x <= 104; x += 6.2) {
-      for (let z = -130; z <= 46; z += 6.2) {
+      for (let z = -186; z <= 46; z += 6.2) {
         const px = x + (rnd() - 0.5) * 2.0;
         const pz = z + (rnd() - 0.5) * 2.0;
-        if (blocked(px, pz) || rnd() < 0.14) continue;
+        if (blocked(px, pz) || depthInYard(px, pz) < 2.5 || rnd() < (z < -134 ? 0.6 : 0.14)) continue;
         const pick = rnd();
         if (pick < 0.2) con.push([px, pz]);
         else if (pick < 0.44) terak.push([px, pz]);

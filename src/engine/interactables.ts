@@ -1914,7 +1914,7 @@ export class InteractableManager {
       else if (m === dzN) rz = c[1] - r;
       else rz = c[3] + r;
     }
-    return [clamp(rx, -155, 155), clamp(rz, -155, 155)];
+    return [rx, rz];
   }
 
   /**
@@ -1945,7 +1945,7 @@ export class InteractableManager {
         const dz = d.centerZ - pz;
         const dy = Math.abs(d.centerY - (py + 1.4));
         const isEntrance = d.spec.style === 'entranceGlass';
-        const isRearRestroomDoor = d.centerZ < -45.0 && d.centerZ > -58.0;
+        const isRearRestroomDoor = d.centerZ < -68.0 && d.centerZ > -81.0;
         if (
           (!isEntrance && !isRearRestroomDoor && farOutdoors) ||
           dx * dx + dz * dz > maxDoorDistSq ||

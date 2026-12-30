@@ -171,6 +171,7 @@ road_tree_g = [e[4] for _, _, e in graph]; road_tree = STRtree(road_tree_g)
 # ---------------------------------------------------------------- places set by hand (not in the open data): x, z, yaw, half sizes
 HAND = hand.SITES
 sites = unary_union([shapely.transform(box(-w, -d, w, d), lambda p, x=x, z=z, t=t: np.column_stack([x + p[:, 0] * math.cos(t) - p[:, 1] * math.sin(t), z + p[:, 0] * math.sin(t) + p[:, 1] * math.cos(t)])) for x, z, t, w, d in HAND.values()]).buffer(2)
+yard_cut = Polygon(hand.YARD); sites = sites.union(yard_cut.buffer(2.5)); shapely.prepare(sites)
 lawns, paths, ponds, grounds = ([Polygon(p) for p in v] for v in (hand.LAWNS, hand.PATHS, hand.PONDS, hand.PITCHES))
 parks = unary_union(lawns + paths + ponds + grounds); shapely.prepare(parks)
 
@@ -191,6 +192,7 @@ water = []
 for r, g in rows('water'):
     for l in lines(g.intersection(AREA)):
         if l.length > 8: water.append((l.simplify(0.3), 5.0 if r['class'] == 'canal' else 1.6))
+water += [(LineString(l), w) for l, w in hand.CANALS]
 pond = unary_union(ponds)
 canal = unary_union([l.buffer(w / 2) for l, w in water] + ponds)
 pitches += grounds
@@ -385,6 +387,7 @@ def forecourt(b):
 apron = unary_union([forecourt(b) for b in B if b[6] in (2, 3, 4)])
 print('yards', len(hovli))
 for q, _ in schools:
+    if q.intersects(yard_cut): continue  # the game's school brings its own fence
     ring = LineString(q.buffer(-0.5).exterior.coords).difference(unary_union([all_road.buffer(1.2), built.buffer(0.2)]))
     for l in lines(ring):
         n = max(1, round(l.length / 12))
@@ -483,9 +486,11 @@ for a, b, e in graph:
     if e[0] > MAJOR or e[4].length < 90: continue
     for at in np.arange(45, e[4].length - 40, 260): crossing(e, float(at), 3)
 for q, _ in schools:
+    if math.dist((q.centroid.x, q.centroid.y), (2189, -588)) < 150: continue  # only its own drive passes the gate
     i = road_tree.nearest(q); e = graph[i][2]
     if e[4].length > 30: 
         crossing(e, e[4].project(q.centroid), 4)
+S = [s for s in S if not all_road.contains(Point(s[0], s[1]))]  # none in the middle of another street
 for a, b, e in graph:
     if e[0] > MAJOR: continue
     c = list(e[4].coords)
@@ -610,7 +615,7 @@ def poly_layer(name, items, tile=200):
                         n += 1
     layer(name, v, n)
 # The ground is one flat jigsaw: every spot belongs to one surface, so nothing flickers.
-rest, parts = AREA, []
+rest, parts = AREA.difference(yard_cut), []
 for kind, g in ((0, paved), (1, dirt), (2, walk), (7, canal), (8, unary_union(paths)), (5, unary_union(pitches)), (8, apron), (9, unary_union(lawns)), (4, gardens), (3, unary_union(fields)), (4, unary_union(orchards))):
     parts.append((kind, g.simplify(0.05).intersection(rest))); rest = rest.difference(parts[-1][1])
 parts.append((6, rest))

@@ -630,9 +630,8 @@ export function buildArchitecturalDetails(
   addCurbRunX(-67.4, -2.56, -41.94);
   addCurbRunX(2.56, 51.34, -41.94);
   addCurbRunX(54.66, 66.84, -41.94);
-  addCurbRunX(-67.4, -22.06, -45.06);
-  addCurbRunX(-1.94, 18.44, -45.06);
-  addCurbRunX(22.06, 56.94, -45.06);
+  addCurbRunX(-67.4, 6.34, -45.06);
+  addCurbRunX(8.86, 74.94, -45.06);
 
   const pushMesh = (
     list: BoxTransform[],

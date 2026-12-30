@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { toGame, turnDir } from './place';
 
 /** Layers of public/world/kasbi.ktx2, in the order docs/tools/kasbi-textures.py writes them. */
 export const TEX = {
@@ -45,9 +46,14 @@ export class MeshBuffer {
     return this.idx.length === 0;
   }
 
+  /** Places drawn with the coordinates of the map are turned into the frame of the game on the way in. */
+  onMap = false;
+
   vertex(p: P3, n: P3, u: number, v: number, c: RGB, layer: number, glow = 0): number {
-    this.pos.push(p[0], p[1], p[2]);
-    this.nor.push(n[0] * 127, n[1] * 127, n[2] * 127);
+    const [x, z] = this.onMap ? toGame(p[0], p[2]) : [p[0], p[2]];
+    const [nx, nz] = this.onMap ? turnDir(n[0], n[2]) : [n[0], n[2]];
+    this.pos.push(x, p[1], z);
+    this.nor.push(nx * 127, n[1] * 127, nz * 127);
     this.uv.push(u, v);
     this.col.push(c[0] * 255, c[1] * 255, c[2] * 255);
     this.lay.push(layer, glow * 255);

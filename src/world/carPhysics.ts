@@ -136,7 +136,7 @@ export class CarPhysics {
     x: number,
     z: number,
     yaw: number,
-    private readonly bounds: Bounds,
+    private readonly bounds: Bounds | readonly CollisionBox[],
   ) {
     const spec = CAR_CATALOG[model];
     const t = (this.t = CAR_TUNING[model]);
@@ -209,14 +209,16 @@ export class CarPhysics {
     this.vehicle.addToWorld(this.world);
 
     const wall = (cx: number, cz: number, hx: number, hz: number) => this.addWall(cx, cz, hx, hz);
-    const w = bounds.maxX - bounds.minX;
-    const d = bounds.maxZ - bounds.minZ;
-    const mx = (bounds.maxX + bounds.minX) / 2;
-    const mz = (bounds.maxZ + bounds.minZ) / 2;
-    wall(bounds.minX - 5, mz, 5, d / 2 + 10);
-    wall(bounds.maxX + 5, mz, 5, d / 2 + 10);
-    wall(mx, bounds.minZ - 5, w / 2 + 10, 5);
-    wall(mx, bounds.maxZ + 5, w / 2 + 10, 5);
+    if ('minX' in bounds) {
+      const w = bounds.maxX - bounds.minX;
+      const d = bounds.maxZ - bounds.minZ;
+      const mx = (bounds.maxX + bounds.minX) / 2;
+      const mz = (bounds.maxZ + bounds.minZ) / 2;
+      wall(bounds.minX - 5, mz, 5, d / 2 + 10);
+      wall(bounds.maxX + 5, mz, 5, d / 2 + 10);
+      wall(mx, bounds.minZ - 5, w / 2 + 10, 5);
+      wall(mx, bounds.maxZ + 5, w / 2 + 10, 5);
+    } else for (const [x0, z0, x1, z1, , , angle] of bounds) this.addWall((x0 + x1) / 2, (z0 + z1) / 2, (x1 - x0) / 2, (z1 - z0) / 2, angle);
 
     this.chassis.addEventListener('collide', (e: { body: CANNON.Body; contact: CANNON.ContactEquation }) => {
       if (e.body === road) return;

@@ -85,9 +85,9 @@ export const SPOTS: Spot[] = [
   { id: 'robotics', label: 'Robototexnika (C2)', group: 'bloklar', x: -51.5, y: floorY(2), z: -24.5, yaw: 1.25, pitch: -0.04, fly: false },
   { id: 'gym', label: 'Sport zali (Maydon/Ring)', group: 'bloklar', x: 54.0, y: floorY(1), z: -0.5, yaw: -0.35, pitch: 0.03, fly: false },
   { id: 'gymChess', label: 'Shaxmat / Tennis (D)', group: 'bloklar', x: 48.8, y: floorY(1), z: 2.3, yaw: Math.PI, pitch: -0.06, fly: false },
-  { id: 'backToilet', label: 'Orqa hojatxona', group: 'tashqi', x: -12, y: 0, z: -43.5, yaw: 0, pitch: 0.02, fly: false },
-  { id: 'stadium', label: "Mini sun'iy stadion", group: 'tashqi', x: 67.5, y: 0, z: -43.5, yaw: -Math.PI / 2, pitch: 0.04, fly: false },
-  { id: 'bigStadium', label: 'Katta tabiiy stadion', group: 'tashqi', x: 61, y: 0, z: -61.5, yaw: 0, pitch: 0.02, fly: false },
+  { id: 'backToilet', label: 'Orqa hojatxona', group: 'tashqi', x: -7, y: 0, z: -65, yaw: 0, pitch: 0.02, fly: false },
+  { id: 'stadium', label: "Mini sun'iy stadion", group: 'tashqi', x: 61.5, y: 0, z: -93, yaw: Math.PI / 2, pitch: 0.04, fly: false },
+  { id: 'bigStadium', label: 'Katta tabiiy stadion', group: 'tashqi', x: 96, y: 0, z: -83, yaw: 0, pitch: 0.02, fly: false },
   { id: 'aerial', label: "Yuqoridan ko'rish", group: 'tashqi', x: 14, y: 56, z: 86, yaw: 0.14, pitch: -0.46, fly: true },
 ];
 
@@ -103,4 +103,13 @@ export function createRng(initialSeed = 20261115): () => number {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+/** Places behind the school as they stand on the satellite picture: [x0, z0, x1, z1]. */
+export const REAR_WC = [-17, -80, 3, -70] as const;
+export const SMALL_PITCH = [33, -130, 57, -89] as const;
+export const BIG_PITCH = [83, -152, 109, -86] as const;
+
+export function within(box: readonly [number, number, number, number], x: number, z: number, margin = 0): boolean {
+  return x > box[0] - margin && x < box[2] + margin && z > box[1] - margin && z < box[3] + margin;
 }

@@ -61,3 +61,9 @@ Yangilangan: 2026-12-29. Bu hujjat Claude Duet'dagi "gta-in-uzbekistan" kanalida
 ## 7. Bulutda Blender
 
 Claude Code bulut sessiyasi Linux konteynerda ishlaydi: Blender'ni ekransiz (`blender -b --python script.py`) o'rnatib ishlatsa bo'ladi — model yasash, GLB eksport, siqish, LOD. GPU yo'q, render faqat CPU (Cycles). Buning uchun sessiyaning tarmoq ro'yxatida `download.blender.org` (yoki `mirror.clarkson.edu`) ochiq bo'lishi kerak.
+
+## Maktab haqiqiy joyida (3-bosqichdan keyin)
+- O'yindagi maktab Mug'londagi haqiqiy joyida turadi. Shahar maktab koordinatasiga buriladi: `src/world/kasbi/place.ts`.
+- Hovli shakli ikki joyda bir xil bo'lishi shart: `src/world/schoolYard.ts` (YARD) va `docs/tools/kasbi-hand.py` (YARD).
+- Orqa hojatxona va ikkita maydon joyi: `src/engine/constants.ts` (REAR_WC, SMALL_PITCH, BIG_PITCH).
+- Xarita o'zgarsa: `kasbi-map.py`ni qayta ishlatib, `kasbiFiles.ts`dagi VERSION oshiriladi.

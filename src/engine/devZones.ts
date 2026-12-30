@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { clamp, FH, floorY, L1, NF, ROOF_Y, ROOM_NAMES } from './constants';
+import { BIG_PITCH, clamp, FH, floorY, L1, NF, REAR_WC, ROOF_Y, ROOM_NAMES, SMALL_PITCH, within } from './constants';
 import type { DevInfo, RoomInfo } from '../types/scene';
 
 export function resolveZoneCode(x: number, y: number, z: number, fly: boolean, rooms: RoomInfo[]): string {
@@ -16,9 +16,9 @@ export function resolveZoneCode(x: number, y: number, z: number, fly: boolean, r
   if (!inMain && !inWing) {
     if (z > 50) return 'S';
     if (x > -7 && x < 7 && z > 7.5 && z < 15.3) return 'K0';
-    if (x > 69 && x < 103 && z > -59 && z < -19) return 'F';
-    if (x > 25 && x < 97 && z > -133 && z < -63) return 'F2';
-    if (x > -22.2 && x < -1.8 && z > -57.2 && z < -46.8) return 'O-WC';
+    if (within(SMALL_PITCH, x, z, 1)) return 'F';
+    if (within(BIG_PITCH, x, z, 1)) return 'F2';
+    if (within(REAR_WC, x, z, 0.2)) return 'O-WC';
     if (z < -23) return 'O';
     if (z > 7.5 && x > -31 && x < 31) return 'H';
     return 'G';
@@ -78,10 +78,10 @@ export function resolveLocationName(x: number, y: number, z: number, fly: boolea
     if (z > 52.5) return "Ko'cha";
     if (z > 50) return 'Darvoza';
     if (x > -13.5 && x < 13.5 && z > 7.5 && z < 15.3) return 'Kirish ayvoni';
-    if (x > 69 && x < 103 && z > -59 && z < -19) return "Mini sun'iy stadion";
-    if (x > 25 && x < 97 && z > -133 && z < -63) return 'Katta tabiiy stadion';
-    if (x > -22.2 && x < -1.8 && z > -57.2 && z < -46.8) {
-      return x < -12 ? "Orqa hojatxona (O'g'il bolalar)" : 'Orqa hojatxona (Qiz bolalar)';
+    if (within(SMALL_PITCH, x, z, 1)) return "Mini sun'iy stadion";
+    if (within(BIG_PITCH, x, z, 1)) return 'Katta tabiiy stadion';
+    if (within(REAR_WC, x, z, 0.2)) {
+      return x < -7 ? "Orqa hojatxona (O'g'il bolalar)" : 'Orqa hojatxona (Qiz bolalar)';
     }
     if (z < -23) return "Orqa bog'";
     if (z > 7.5 && x > -31 && x < 31) return 'Old hovli';
@@ -200,8 +200,8 @@ export function createDevZoneGroup(): { group: THREE.Group; dispose: () => void 
   addZone('H', -31, 7.5, 31, 50, 0.05, 0.05, 0x2f9d57, undefined, 5.0);
   addZone('S', -40, 50, 40, 58, 0.05, 0.05, 0x666666, undefined, 4.0);
   addZone('F', 69, -59, 103, -19, 0.05, 0.05, 0x0b9aa8, undefined, 5.5);
-  addZone('F2', 25, -133, 97, -63, 0.05, 0.05, 0x22c55e, undefined, 7.0);
-  addZone('O-WC', -22, -57, -2, -47, 0.05, 3.6, 0xa855f7, undefined, 2.4);
+  addZone('F2', ...BIG_PITCH, 0.05, 0.05, 0x22c55e, undefined, 7.0);
+  addZone('O-WC', ...REAR_WC, 0.05, 3.6, 0xa855f7, undefined, 2.4);
   addZone('O', -31, -60, 31, -23, 0.05, 0.05, 0x7a4fd0, undefined, 5.0);
 
   return {

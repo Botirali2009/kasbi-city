@@ -1224,8 +1224,7 @@ export function buildStreetAndYard(
       [136, -78, 16, 15.0, 26, 2],
       [-56, -152, 26, 14.0, 14, 0],
       [-8, -154, 24, 7.8, 14, 1],
-      [48, -154, 28, 15.5, 14, 2],
-      [98, -150, 22, 12.5, 14, 0],
+      [48, -166, 28, 15.5, 14, 2],
     ];
 
     const facMats = [facCreamMat, facSandMat, facGreyMat];
