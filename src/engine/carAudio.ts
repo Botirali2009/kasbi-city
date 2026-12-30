@@ -32,6 +32,7 @@ interface Loop {
 export class CarAudio {
   private ctx: AudioContext | null = null;
   private out: GainNode | null = null;
+  private limiter: DynamicsCompressorNode | null = null;
   private readonly buffers = new Map<string, AudioBuffer>();
   private loading = false;
   private skid: Loop | null = null;
@@ -82,7 +83,14 @@ export class CarAudio {
     if (ctx !== this.ctx) {
       this.ctx = ctx;
       this.out = ctx.createGain();
-      this.out.connect(ctx.destination);
+      // Lets the engine roar loudly without crackling when tyres or a knock come on top.
+      this.limiter = ctx.createDynamicsCompressor();
+      this.limiter.threshold.value = -14;
+      this.limiter.knee.value = 10;
+      this.limiter.ratio.value = 5;
+      this.limiter.attack.value = 0.004;
+      this.limiter.release.value = 0.18;
+      this.out.connect(this.limiter).connect(ctx.destination);
     }
     if (!state || !on) {
       this.stop();
@@ -93,7 +101,7 @@ export class CarAudio {
     this.runEngine(ctx, state, now);
     if (state.squeal > 0.12) this.skid ??= this.startLoop('skid', 0.71);
     if (this.skid) {
-      const loud = Math.min(1, Math.max(0, state.squeal - 0.12) * 1.3) * Math.min(1, state.speed / 5);
+      const loud = Math.min(1, Math.max(0, state.squeal - 0.12) * 1.3) * Math.min(1, Math.max(state.speed / 5, state.burn));
       this.skid.gain.gain.setTargetAtTime(loud * 0.55, now, loud > 0 ? 0.04 : 0.09);
       this.skid.source.playbackRate.setTargetAtTime(0.82 + Math.min(0.3, state.speed * 0.012), now, 0.1);
     }
@@ -124,8 +132,8 @@ export class CarAudio {
       loop.source.playbackRate.setTargetAtTime((rpm / ENGINE[i].rpm) * voice.pitch, now, 0.025);
     });
     const revs = Math.min(1, rpm / 6000);
-    this.engineOut!.filter.frequency.setTargetAtTime(voice.tone + throttle * 4200 + revs * 1600, now, 0.06);
-    this.engineOut!.gain.gain.setTargetAtTime(voice.loud * (0.34 + throttle * 0.38 + revs * 0.22), now, 0.06);
+    this.engineOut!.filter.frequency.setTargetAtTime(voice.tone + throttle * 6500 + revs * 2200, now, 0.06);
+    this.engineOut!.gain.gain.setTargetAtTime(voice.loud * (0.38 + throttle * (0.62 + revs * 0.55) + revs * 0.3), now, 0.06);
   }
 
   /** A knock against something, at this closing speed (m/s). */

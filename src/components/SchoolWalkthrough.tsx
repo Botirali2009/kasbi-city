@@ -593,12 +593,16 @@ export default function SchoolWalkthrough() {
       {/* Minimal Top-Left Location & DEV Readout */}
       {started && !errorMsg && (
         <div className="fixed top-4 left-4 z-20 flex flex-col gap-1.5 pointer-events-none">
-          <div className="inline-flex items-center gap-2 rounded-lg bg-[#101822]/85 border border-white/12 px-3 py-1.5 text-sm font-medium tracking-tight text-white">
+          <div
+            className={`inline-flex items-center gap-2 self-start rounded-lg bg-[#101822]/85 border border-white/12 px-3 py-1.5 text-sm font-medium tracking-tight text-white max-sm:max-w-[calc(100vw-13.5rem)] ${
+              hud.vehicle ? 'max-sm:hidden' : ''
+            }`}
+          >
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="text-sky-400 shrink-0" aria-hidden="true">
               <path d="M12 22s7-5.6 7-12a7 7 0 1 0-14 0c0 6.4 7 12 7 12Z" />
               <circle cx="12" cy="10" r="2.5" />
             </svg>
-            <span>{hud.location}</span>
+            <span className="truncate">{hud.location}</span>
           </div>
 
           {hud.life.activeJob && !pcSession ? (
@@ -1061,7 +1065,7 @@ export default function SchoolWalkthrough() {
       {started && hud.vehicle && !hud.paused && !pcSession && !hud.phoneOpen && (
         <div
           className={`fixed left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 whitespace-nowrap rounded-xl bg-[#0d141f]/85 border border-sky-400/40 pl-4 pr-2 py-1.5 text-white shadow-2xl ${
-            isTouchDevice ? 'bottom-4 portrait:bottom-48' : 'bottom-4'
+            isTouchDevice ? 'bottom-4 portrait:bottom-auto portrait:top-32' : 'bottom-4'
           }`}
         >
           {hud.vehicle.kind === 'bike' ? (
@@ -1139,7 +1143,7 @@ export default function SchoolWalkthrough() {
       {started && hud.vehicle && isTouchDevice && !hud.paused && !pcSession && !hud.phoneOpen && (
         <DrivePads
           car={hud.vehicle.kind === 'car'}
-          onDrive={(throttle, steer, handbrake) => engineRef.current?.setTouchDrive(throttle, steer, handbrake)}
+          onDrive={(...input) => engineRef.current?.setTouchDrive(...input)}
         />
       )}
 

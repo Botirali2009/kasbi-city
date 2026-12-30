@@ -97,3 +97,11 @@ Qoldi:
 
 - Tovush: dvigatel (bitta motorning 4 xil aylanishdagi yozuvi, aylanish va gazga qarab aralashadi, har mashinada ohangi boshqa), shina g'iyqillashi va to'qnashuv. Hammasi haqiqiy CC0 yozuv (`public/audio/car`, `src/engine/carAudio.ts`).
 - Qolgani: yer hamma joyda tekis (yo'lak cheti va "yotgan politsiyachi" mashinani silkitmaydi).
+
+### 2-bosqich, telefon sinovidan keyingi tuzatishlar (2026-12-30)
+
+- Kuzov: buzilgan normallar tuzatildi (`docs/tools/car-normals.mjs`), uzoq nusxalar qayta yasaldi. Yaqin nusxa 2,6 barobar uzoqroqdan oldindan yuklanadi. Mashina fayli o'zgarsa, `carLod.ts` dagi `FILES` raqamini oshirish shart (kesh).
+- Stop-chiroq: sof qizil, yorqinligi 1 atrofida. Undan yuqorisini rang o'tkazgich pushti qiladi; nur alohida disk bilan beriladi.
+- Joyida tutatish: gaz va tormoz birga. Tutun `tyreSmoke.ts` da.
+- Zarba: `carDents.ts` kuzovni urilgan joyidan ezadi, `crashBits.ts` parchalar. Xarita qayta ochilsa yoki garajda tanlansa mashina tiklanadi.
+- Telefonda aylanadigan rul (`DrivePads.tsx`).

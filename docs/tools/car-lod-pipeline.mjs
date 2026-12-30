@@ -18,7 +18,7 @@ const CLASSES = {
   spark: { paint: [`${B}carpaint`], glass: [`${B}clearglass`, `${B}greenglass`, `${B}darkglass`], tail: [`${B}redglass`], amber: [`${B}orangeglass`], tire: [`${B}tire`], rim: [`${B}rim`, `${B}glossymetal`], chrome: [`${B}chrome`, `${B}mirror`], metal: [`${B}brakedisk`], interior: [`${B}interior`], trim: [`${B}black`] },
   damas: { paint: ['material_3'], glass: ['material_5'], tail: ['material_2', 'material_12'], head: ['material_11'], amber: ['material_9'], tire: ['material_15', '.001'], chrome: ['material_13'], interior: ['material_6', 'material_10'], trim: ['material_4', 'material_7', 'material_8', 'material_14'], bare: ['material'] },
   malibu13: { paint: ['carpaint'], glass: ['clearglass', 'Glass.001', 'darkglass', 'windowglass'], tail: ['redglass'], amber: ['orangeglass'], tire: ['Tire'], rim: ['white', 'material', 'material_21'], metal: ['Wheel_Brake_Disk', 'brakedisk', 'blue', 'green'], interior: ['interior_second', 'interior_third', 'interior_fourth', 'interior_fifth'], trim: ['black', 'Car_plastic_dark', 'Car_Textured_Rough_Plastic'] },
-  malibu19: { paint: ['carpaint_mat'], glass: ['glass', 'glass_norm', 'black_glass1'], tail: ['red_sq', 'red_metal'], head: ['light_SQ'], amber: ['orange'], tire: ['tyre'], chrome: ['chrome_mat', 'chrome_light', 'material'], trim: ['black_P', 'chassis1', 'plastic_B', 'phong17', 'tapete', 'speaker', 'interior', 'seatb', 'wood1'], bare: ['cuero_Bei', 'tela', 'manuf'] },
+  malibu19: { paint: ['carpaint_mat'], glass: ['glass', 'glass_norm', 'black_glass1'], tail: ['red_sq', 'red_metal'], head: ['light_SQ'], amber: ['orange'], tire: ['tyre'], rim: ['material'], chrome: ['chrome_mat', 'chrome_light'], trim: ['black_P', 'chassis1', 'plastic_B', 'phong17', 'tapete', 'speaker', 'interior', 'seatb', 'wood1'], bare: ['cuero_Bei', 'tela', 'manuf'] },
 };
 const classes = CLASSES[model];
 const classOf = (name) => Object.keys(classes).find((k) => classes[k].includes(name)) ?? 'trim';
@@ -82,16 +82,18 @@ function creaseNormals(P, I) {
   const pos = [], nor = [], idx = [], seen = new Map();
   for (let t = 0; t < f; t++) for (let j = 0; j < 3; j++) {
     const k = I[t * 3 + j], n = [0, 0, 0];
-    for (const o of at.get(k)) { const dot = (fn[t * 3] * fn[o * 3] + fn[t * 3 + 1] * fn[o * 3 + 1] + fn[t * 3 + 2] * fn[o * 3 + 2]) / (area[t] * area[o]); if (dot > cos) for (let d = 0; d < 3; d++) n[d] += fn[o * 3 + d]; }
+    for (const o of at.get(k)) { const dot = (fn[t * 3] * fn[o * 3] + fn[t * 3 + 1] * fn[o * 3 + 1] + fn[t * 3 + 2] * fn[o * 3 + 2]) / (area[t] * area[o]); if (Math.abs(dot) > cos) for (let d = 0; d < 3; d++) n[d] += fn[o * 3 + d] * Math.sign(dot); }
     const l = Math.hypot(...n) || 1; const q = n.map((x) => x / l); const key = `${k}|${q.map((x) => Math.round(x * 60)).join()}`;
     let i = seen.get(key); if (i === undefined) { i = pos.length / 3; seen.set(key, i); pos.push(P[k * 3], P[k * 3 + 1], P[k * 3 + 2]); nor.push(...q); } idx.push(i);
   }
   return { P: new Float32Array(pos), N: new Float32Array(nor), R: new Uint32Array(idx) };
 }
 const LEVELS = {
-  mid: { budget: { paint: 14000, glass: 2500, tail: 1200, head: 1500, amber: 300, trim: 5000, interior: 2200, bare: 2500, chrome: 1500, metal: 800, tire: 2500, rim: 1000 }, wheel: { tire: 500, rim: 900, bare: 900, chrome: 900, other: 250 }, err: 0.004 },
-  lo: { budget: { paint: 3600, glass: 400, tail: 160, head: 200, amber: 40, trim: 700, interior: 200, bare: 200, chrome: 160, metal: 80, tire: 400, rim: 160 }, wheel: { tire: 90, rim: 80, bare: 80, chrome: 220, other: 0 }, err: 0.03 },
+  mid: { budget: { paint: 18000, glass: 2500, tail: 1200, head: 1500, amber: 300, trim: 5000, interior: 2200, bare: 2500, chrome: 1500, metal: 800, tire: 2500, rim: 1000 }, wheel: { tire: 500, rim: 900, bare: 900, chrome: 900, other: 250 }, err: 0.004 },
+  lo: { budget: { paint: 5000, glass: 400, tail: 160, head: 200, amber: 40, trim: 700, interior: 200, bare: 200, chrome: 160, metal: 80, tire: 400, rim: 160 }, wheel: { tire: 160, rim: 220, bare: 160, chrome: 220, other: 0 }, err: 0.015 },
 };
+// Cars whose stored body normals are bad in places (see car-normals.mjs).
+const FRESH = ['onix', 'malibu13', 'cobalt'];
 const total = (l) => l.reduce((s, x) => s + x, 0);
 for (const [name, cfg] of Object.entries(LEVELS)) {
   const out = new Document(); const buf = out.createBuffer(); const sc = out.createScene('car'); const matCache = new Map(); const tris = {};
@@ -102,7 +104,7 @@ for (const [name, cfg] of Object.entries(LEVELS)) {
   }
   for (const part of parts.values()) {
     const target = part.wheel ? (cfg.wheel[part.cls] ?? cfg.wheel.other) : cfg.budget[part.cls]; if (!target) continue;
-    const flat = (part.cls === 'paint' && (name === 'lo' || model === 'onix')) || (part.cls === 'glass' && model === 'onix');
+    const flat = (part.cls === 'paint' && (name === 'lo' || FRESH.includes(model))) || (['glass', 'trim'].includes(part.cls) && model === 'onix');
     let { P, N, I } = weld(part, !flat); let R = I;
     if (I.length / 3 > target) {
       // Normals weigh in, so the body keeps its highlights and does not look dented. The far body is simplified by

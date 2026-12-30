@@ -17,7 +17,7 @@ const { CAR_CATALOG } = await import(join(out, 'c.mjs'));
 
 const FAR = { minX: -9e3, maxX: 9e3, minZ: -9e3, maxZ: 9e3 };
 const F = 1 / 60;
-const idle = { gas: 0, brake: 0, steer: 0, handbrake: false };
+const idle = { gas: 0, brake: 0, steer: 0, handbrake: false, burnout: false };
 const rows = [];
 let failed = 0;
 const check = (ok, text) => {
@@ -119,6 +119,12 @@ for (const [id, spec] of Object.entries(CAR_CATALOG)) {
   row.reverse = Math.round(c.speed * 3.6);
   check(row.reverse < -10, `${id} does not reverse`);
 
+  // Burnout: wheels spin, the car stays put.
+  c = make();
+  run(c, 3, { burnout: true });
+  row.burnMove = +Math.hypot(c.position.x, c.position.z).toFixed(2);
+  check(row.burnMove < 0.4 && c.squeal > 0.6 && c.wheels.filter((w) => w.surface > 8).length === 2, `${id} burnout`);
+
   // A thin wall at full speed, straight and at an angle, at 20 frames a second.
   for (const yaw of [0, 0.5]) {
     c = make(FAR, yaw);
@@ -138,6 +144,8 @@ for (const [id, spec] of Object.entries(CAR_CATALOG)) {
     crash ??= k.takeCrash();
   });
   const s = c.struck(1);
+  const hitZ = crash?.at[2] ?? 0;
+  check(hitZ > 1.2 && crash.push[2] < -0.7, `${id} dent is not on the nose ${crash?.at} ${crash?.push}`);
   row.push = s ? +(s.z - other.z).toFixed(1) : null;
   row.crash = crash ? +crash.speed.toFixed(1) : null;
   check(crash?.car && s && s.z > other.z + 0.3, `${id} does not push another car`);
