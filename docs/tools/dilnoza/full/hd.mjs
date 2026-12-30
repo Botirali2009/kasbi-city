@@ -1,0 +1,2 @@
+import { NodeIO } from '@gltf-transform/core';import { ALL_EXTENSIONS } from '@gltf-transform/extensions';import fs from 'fs';
+const d=await new NodeIO().registerExtensions(ALL_EXTENSIONS).read('fix.glb');const o={};for(const n of['hair','braid','sweater']){const p=d.getRoot().listNodes().find(x=>x.getName()===n).getMesh().listPrimitives()[0],g=s=>[...p.getAttribute(s).getArray()];o[n]={v:g('POSITION'),u:g('TEXCOORD_0'),n:g('NORMAL'),c:p.getAttribute('COLOR_0')?g('COLOR_0').map(x=>x/255):[],i:[...p.getIndices().getArray()]}}fs.writeFileSync('hair2.json',JSON.stringify(o));

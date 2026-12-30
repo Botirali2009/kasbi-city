@@ -1,0 +1,4 @@
+import { NodeIO } from '@gltf-transform/core';import { ALL_EXTENSIONS } from '@gltf-transform/extensions';import fs from 'fs';
+const io=new NodeIO().registerExtensions(ALL_EXTENSIONS),d=await io.read('fix.glb'),R=d.getRoot(),b=R.listBuffers()[0],H=JSON.parse(fs.readFileSync('hair_new.json'));
+for(const [n,h] of Object.entries(H)){const p=R.listNodes().find(x=>x.getName()===n).getMesh().listPrimitives()[0],A=(s,t,a,norm)=>p.setAttribute(s,d.createAccessor().setType(t).setArray(a).setNormalized(!!norm).setBuffer(b));A('POSITION','VEC3',new Float32Array(h.v));A('NORMAL','VEC3',new Float32Array(h.n));A('COLOR_0','VEC4',new Uint8Array(h.c),true);p.setAttribute('TANGENT',null);if(h.u)A('TEXCOORD_0','VEC2',new Float32Array(h.u));if(h.i)p.setIndices(d.createAccessor().setType('SCALAR').setArray(new Uint32Array(h.i)).setBuffer(b))}
+await io.write('full2.glb',d);
