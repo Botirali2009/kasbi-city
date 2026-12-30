@@ -599,7 +599,7 @@ export function createMaterialLibrary(
   // Exterior facade architectural plaster (warm ivory, terracotta inner bays, cool grey outer bays)
   externalPbr.bindMaterial('facade', mats.plaster as THREE.MeshStandardMaterial, {
     tileMeters: 2.0,
-    tintHex: 0xf2ebdc,
+    tint: [2.7, 2.9, 3.35], // cream white
     roughness: 0.92,
     normalScale: 0.52,
     aoMapIntensity: 0.58,
@@ -607,7 +607,7 @@ export function createMaterialLibrary(
   });
   externalPbr.bindMaterial('facade', mats.terracotta as THREE.MeshStandardMaterial, {
     tileMeters: 2.0,
-    tintHex: 0xc97445,
+    tint: [2.0, 0.98, 0.5], // orange panels
     roughness: 0.9,
     normalScale: 0.55,
     aoMapIntensity: 0.6,
@@ -615,7 +615,7 @@ export function createMaterialLibrary(
   });
   externalPbr.bindMaterial('facade', mats.facadeGrey as THREE.MeshStandardMaterial, {
     tileMeters: 2.0,
-    tintHex: 0xa6adb5,
+    tint: [1.45, 1.6, 2.0],
     roughness: 0.9,
     normalScale: 0.55,
     aoMapIntensity: 0.6,
@@ -667,7 +667,7 @@ export function createMaterialLibrary(
   });
   externalPbr.bindMaterial('paving', mats.paving as THREE.MeshStandardMaterial, {
     tileMeters: 1.6,
-    tintHex: 0xd8dad6,
+    tint: [2.4, 4.0, 7.0], // grey blocks
     roughness: 0.88,
     normalScale: 0.75,
     aoMapIntensity: 0.75,
@@ -683,7 +683,7 @@ export function createMaterialLibrary(
   });
   externalPbr.bindMaterial('grass', mats.grass as THREE.MeshStandardMaterial, {
     tileMeters: 2.4,
-    tintHex: 0xc8dc9a,
+    tint: [0.44, 0.84, 0.8], // green lawn, like the ones in town
     roughness: 0.95,
     normalScale: 0.65,
     aoMapIntensity: 0.65,

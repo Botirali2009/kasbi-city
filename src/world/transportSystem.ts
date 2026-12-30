@@ -3,6 +3,7 @@ import { clamp } from '../engine/constants';
 import { isTouchDevice } from '../engine/deviceTier';
 import { intoBox, type CollisionBox } from '../engine/geometryBuilder';
 import type { RoadSpot } from './kasbi/roads';
+import type { LanePoint } from './kasbi/roads';
 import type { KasbiTown } from './kasbi/town';
 import type { InteractionRegistry } from '../engine/interaction';
 import type { QualityPreset } from '../types/scene';
@@ -84,7 +85,8 @@ export interface TransportHandle {
   isRiding: () => boolean;
   isAnimatingEnter: () => boolean;
   exitCurrentVehicle: () => void;
-  setMapMode: (mode: 'school' | 'highway' | 'kasbi', town?: KasbiTown | null) => void;
+  /** `parked`: where the player's car waits in the town. */
+  setMapMode: (mode: 'school' | 'highway' | 'kasbi', town?: KasbiTown | null, parked?: LanePoint) => void;
   setColliders: (next: CollisionBox[]) => void;
   setPlayerCarSelection: (modelId: import('./carCatalog').CarModelId, colorHex: number) => void;
   setPlayerCarTint: (tinted: boolean) => void;
@@ -820,7 +822,7 @@ export function buildTransportSystem(
     const m = 0.9;
     car = new CarPhysics(modelOf(idx), 0.072, info.x, info.z, info.yaw,
       mapMode === 'kasbi' && town
-        ? town.bounds
+        ? town.edge
         : mapMode === 'highway'
         ? { minX: -224 - m, maxX: 224 + m, minZ: -72 - m, maxZ: 72 + m }
         : { minX: -116 - m, maxX: 116 + m, minZ: 46.5 - m, maxZ: 108.5 + m });
@@ -1106,7 +1108,7 @@ export function buildTransportSystem(
       action: 'Velosipedga minish',
       label: 'Velosiped',
       getPosition: () => bike.root.position,
-      canUse: (ctx) => !ctx.isFly && !ctx.isBusy && activeVehicle === null && hijack === null && mapMode === 'school',
+      canUse: (ctx) => !ctx.isFly && !ctx.isBusy && activeVehicle === null && hijack === null && mapMode !== 'highway',
       use: () => {
         activeVehicle = 'bike';
         bikeSpeed = 0;
@@ -1154,7 +1156,7 @@ export function buildTransportSystem(
     );
   });
 
-  const setMapMode = (mode: 'school' | 'highway' | 'kasbi', map: KasbiTown | null = null) => {
+  const setMapMode = (mode: 'school' | 'highway' | 'kasbi', map: KasbiTown | null = null, parked?: LanePoint) => {
     town = map;
     if (hijack) {
       if (hijack.standIn) group.remove(hijack.standIn.root);
@@ -1170,9 +1172,14 @@ export function buildTransportSystem(
     bikeSpeed = 0;
     mapMode = mode;
 
+    if (mode !== 'highway') {
+      bike.root.position.set(-7.6, 0.06, 43.2);
+      bikeYaw = Math.PI * 0.22;
+      bike.root.rotation.set(0, bikeYaw, 0);
+    }
     if (mode === 'kasbi' && town) {
-      bike.root.visible = false;
-      ({ x: playerCarX, z: playerCarZ, yaw: playerCarYaw } = town.start);
+      bike.root.visible = true;
+      ({ x: playerCarX, z: playerCarZ, yaw: playerCarYaw } = parked ?? town.start);
       playerCar.root.position.set(playerCarX, 0.072, playerCarZ);
       playerCar.root.rotation.set(0, playerCarYaw, 0);
       trafficCars.forEach((tc) => {
@@ -1206,9 +1213,6 @@ export function buildTransportSystem(
       });
     } else {
       bike.root.visible = true;
-      bike.root.position.set(-7.6, 0.06, 43.2);
-      bikeYaw = Math.PI * 0.22;
-      bike.root.rotation.set(0, bikeYaw, 0);
       playerCarX = 12.2;
       playerCarZ = 54.05;
       playerCarYaw = -Math.PI * 0.5;
@@ -1606,8 +1610,9 @@ export function buildTransportSystem(
       bikeYaw += input.steer * steerRate * clampedDt;
       bikeSteerVis += (input.steer * 0.42 - bikeSteerVis) * Math.min(1, clampedDt * 9);
 
-      const nx = clamp(bike.root.position.x + Math.sin(bikeYaw) * bikeSpeed * clampedDt, -116, 116);
-      const nz = clamp(bike.root.position.z + Math.cos(bikeYaw) * bikeSpeed * clampedDt, 8.5, 108.5);
+      const toX = bike.root.position.x + Math.sin(bikeYaw) * bikeSpeed * clampedDt;
+      const toZ = bike.root.position.z + Math.cos(bikeYaw) * bikeSpeed * clampedDt;
+      const [nx, nz] = town ? town.inside(toX, toZ) : [clamp(toX, -116, 116), clamp(toZ, 8.5, 108.5)];
       if (!isBoxBlocked(nx, nz, 0.52, activeColliders)) {
         bike.root.position.x = nx;
         bike.root.position.z = nz;

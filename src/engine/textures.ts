@@ -27,6 +27,8 @@ export interface ExternalPbrConfig {
 export interface MaterialBindOptions {
   tileMeters?: number;
   tintHex?: number;
+  /** Linear multiplier for pictures that are darker than the real thing; may go above 1. */
+  tint?: readonly [number, number, number];
   roughness?: number;
   normalScale?: number;
   aoMapIntensity?: number;
@@ -328,6 +330,7 @@ export class PbrTextureManager {
       if (opts.keepProceduralAlbedo) return;
       material.map = tex;
       if (opts.tintHex !== undefined) material.color.setHex(opts.tintHex);
+      if (opts.tint) material.color.setRGB(...opts.tint);
     } else if (ch === 'normal') {
       material.normalMap = tex;
       if (opts.normalScale !== undefined) material.normalScale.set(opts.normalScale, opts.normalScale);

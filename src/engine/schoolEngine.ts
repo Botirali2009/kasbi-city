@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CarAudio } from './carAudio';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
-import { clamp, FH, floorY, L1, NF, SPOTS } from './constants';
+import { BIG_PITCH, clamp, FH, floorY, L1, NF, REAR_WC, SMALL_PITCH, SPOTS, within } from './constants';
 import { createMaterialLibrary, type MaterialLibrary } from './materials';
 import { GeometryBuilder, intoBox, outOfBox, type CollisionBox, type SurfaceEntry } from './geometryBuilder';
 import { buildMainBuilding, buildRoomPlateAtlas, buildSideBlocks } from './interiorBuilder';
@@ -37,6 +37,7 @@ import { createHeldItemsManager, type HeldItemsHandle } from '../world/heldItems
 import { DayNightController } from '../world/dayNightCycle';
 import { buildCanteenBuffetAndGate, type CanteenBuffetHandle } from '../world/canteenBuffet';
 import { buildTransportSystem, type TransportHandle } from '../world/transportSystem';
+import { buildYardSwitch, depthInYard, yardColliders } from '../world/schoolYard';
 import { buildKasbiDistrict, type KasbiDistrictHandle } from '../world/kasbiDistrict';
 import { buildHighwayCityMap, type HighwayCityHandle } from '../world/highwayCityMap';
 import type { KasbiTown } from '../world/kasbi/town';
@@ -325,6 +326,19 @@ export class SchoolEngine {
   private selectedCarTint = false;
   private selectedCarConfig: CarCustomConfig = { ...DEFAULT_CAR_CONFIG };
   private schoolCol: CollisionBox[] = [];
+  /** The school inside the real town: its walls without the made-up streets, and the switch between the two surroundings. */
+  private yardCol: CollisionBox[] = [];
+  private townWalls: CollisionBox[] = [];
+  private yard: ReturnType<typeof buildYardSwitch> | null = null;
+  private yardPieces: THREE.Object3D[] = [];
+  /** The map the player asked for; the school and the town are one world once the town is loaded. */
+  private chosenMap: MapMode = 'school';
+  private townFailed = false;
+  /** Drawn at all, and alive (doors, lessons, people). */
+  private schoolShown = true;
+  private schoolAlive = true;
+  /** 1 under the open sky of the town, 0 inside a building. */
+  private openSky = 1;
   private mapMode: MapMode = 'school';
   private schoolVisibilityBackups: Array<{ obj: THREE.Object3D; vis: boolean }> = [];
   private showroomVisibilityBackups: Array<{ obj: THREE.Object3D; vis: boolean }> = [];
@@ -503,7 +517,7 @@ export class SchoolEngine {
     this.footsteps.setEnabled(this.settings.sound);
     gameClock.setTimeScale(1, 'debug');
     this.bellUnsub = gameClock.subscribe('bell', ({ kind, lesson }) => {
-      if (!this.started || this.isPreloading || this.showroomActive || this.mapMode !== 'school') return;
+      if (!this.started || this.isPreloading || this.showroomActive || !this.schoolAlive) return;
       this.footsteps.playSchoolBell(kind);
       if (this.bookReaderOpen) {
         this.readerBellAlert = true;
@@ -1448,8 +1462,8 @@ export class SchoolEngine {
 
   public launchWithMap(mode: MapMode): void {
     if (this.isPreloading) return;
-    if (mode === 'kasbi' && !this.town) {
-      void this.loadTown().then((ok) => ok && this.launchWithMap('kasbi'));
+    if (this.wantsTown(mode)) {
+      void this.loadTown().then((ok) => (ok || mode === 'school') && !this.disposed && this.launchWithMap(mode));
       return;
     }
     this.menuGarage = false;
@@ -1491,14 +1505,24 @@ export class SchoolEngine {
   }
 
   public startWalkthrough(): void {
-    this.launchWithMap(this.mapMode);
+    this.launchWithMap(this.chosenMap);
+  }
+
+  /** The town has to be downloaded first. The school can do without it when that has failed. */
+  private wantsTown(mode: MapMode): boolean {
+    return !this.town && !this.disposed && (mode === 'kasbi' || (mode === 'school' && !this.townFailed));
   }
 
   public startNewGame(): void {
     if (this.isPreloading) return;
+    if (this.wantsTown('school')) {
+      void this.loadTown().then(() => !this.disposed && this.startNewGame());
+      return;
+    }
     this.menuGarage = false;
     this.footsteps.unlock();
     this.exitShowroom();
+    this.setMapMode('school');
     this.paused = false;
     this.started = true;
     this.restoredSaveOnBoot = false;
@@ -1529,7 +1553,8 @@ export class SchoolEngine {
       this.interactables?.setPcLightActive(false);
       this.callbacks.onPcSessionChange(null);
     }
-    if (this.mapMode !== 'school') this.setMapMode('school');
+    this.started = false;
+    if (this.chosenMap !== 'school' || this.town) this.setMapMode('school');
     this.menuGarage = false;
     this.exitShowroom();
     this.paused = false;
@@ -1543,10 +1568,14 @@ export class SchoolEngine {
   }
 
   public teleportToSpot(spot: Spot): void {
+    if (this.wantsTown('school')) {
+      void this.loadTown().then(() => this.teleportToSpot(spot));
+      return;
+    }
     this.menuGarage = false;
     this.footsteps.unlock();
     this.exitShowroom();
-    if (this.mapMode !== 'school') this.setMapMode('school');
+    if (this.mapMode !== 'school' || this.town) this.setMapMode('school');
     this.started = true;
     this.paused = false;
     this.applySpot(spot);
@@ -2131,6 +2160,7 @@ export class SchoolEngine {
   private flushSave(): void {
     if (this.disposed) return;
     if (!this.started && !this.restoredSaveOnBoot) return;
+    const keep = this.mapMode === 'school' || (this.mapMode === 'kasbi' && this.inYard());
     saveGameState({
       clock: gameClock.serialize(),
       needs: this.needs.serialize(),
@@ -2139,9 +2169,9 @@ export class SchoolEngine {
       jobs: this.jobs.serialize(),
       // Saved games start at the school, so a place on another map must not be kept.
       player: {
-        x: this.mapMode === 'school' ? Number(this.pos.x.toFixed(3)) : 0,
-        y: this.mapMode === 'school' ? Number(this.pos.y.toFixed(3)) : 0.08,
-        z: this.mapMode === 'school' ? Number(this.pos.z.toFixed(3)) : 41.5,
+        x: keep ? Number(this.pos.x.toFixed(3)) : 0,
+        y: keep ? Number(this.pos.y.toFixed(3)) : 0.08,
+        z: keep ? Number(this.pos.z.toFixed(3)) : 41.5,
         yaw: Number(this.yaw.toFixed(4)),
         pitch: Number(this.pitch.toFixed(4)),
         fly: this.fly,
@@ -2182,7 +2212,7 @@ export class SchoolEngine {
   private detectSurface(): SurfaceType {
     const x = this.pos.x;
     const z = this.pos.z;
-    if (this.mapMode === 'kasbi' && this.town) return this.town.surfaceAt(x, z);
+    if (this.mapMode === 'kasbi' && this.town && !this.inYard()) return this.town.surfaceAt(x, z);
     const y = this.pos.y;
 
     // Inside main building or side blocks
@@ -2210,9 +2240,9 @@ export class SchoolEngine {
     }
 
     // Outdoors
-    if (x > -22 && x < -2 && z > -57 && z < -47) return 'tile'; // rear restroom building
-    if (x > 69 && x < 103 && z > -59 && z < -19) return 'grass'; // mini artificial turf pitch
-    if (x > 26 && x < 96 && z > -132 && z < -64) return 'grass'; // large north-south natural grass stadium
+    if (within(REAR_WC, x, z)) return 'tile'; // rear restroom building
+    if (within(SMALL_PITCH, x, z, 1)) return 'grass'; // mini artificial turf pitch
+    if (within(BIG_PITCH, x, z, 1)) return 'grass'; // large north-south natural grass stadium
     if (z > 49.5 && z < 61) return 'concrete'; // asphalt road & sidewalks
     if (z > 7.5 && z < 50 && x > -31 && x < 31) return 'concrete'; // courtyard pavers
     if (x > -14 && x < 22 && z > 7.5 && z < 18) return 'concrete'; // entrance porch / east ramp
@@ -2220,8 +2250,8 @@ export class SchoolEngine {
   }
 
   private groundAt(x: number, z: number, curY: number): number {
-    if (this.mapMode !== 'school') return 0.06;
-    let best = 0;
+    if (!this.schoolAlive) return 0.06;
+    let best = this.mapMode === 'school' || depthInYard(x, z) > 0 ? 0 : 0.06;
     const elevY = this.elevator?.getFloorHeightAt(x, z);
     if (elevY !== null && elevY !== undefined && elevY <= curY + 0.72 && elevY > best) {
       best = elevY;
@@ -2266,11 +2296,14 @@ export class SchoolEngine {
     return best;
   }
 
-  private collide(nx: number, nz: number, py: number): [number, number] {
+  private withinMap(x: number, z: number): [number, number] {
+    if (this.mapMode === 'kasbi' && this.town) return this.town.inside(x, z);
     const lim = this.mapMode === 'highway' ? 232 : 155;
-    const edge = this.mapMode === 'kasbi' ? this.town?.bounds : undefined;
-    let x = edge ? clamp(nx, edge.minX, edge.maxX) : clamp(nx, -lim, lim);
-    let z = edge ? clamp(nz, edge.minZ, edge.maxZ) : clamp(nz, -lim, lim);
+    return [clamp(x, -lim, lim), clamp(z, -lim, lim)];
+  }
+
+  private collide(nx: number, nz: number, py: number): [number, number] {
+    let [x, z] = this.withinMap(nx, nz);
     const r = this.PLAYER_R;
     const footY = py + 0.48;
     const headY = py + this.EYE_H;
@@ -2308,8 +2341,8 @@ export class SchoolEngine {
         if (c[6]) [x, z] = outOfBox(c, x, z);
       }
     }
-    // Also resolve closed interactive door & open window collisions + elevator shaft/door safety collisions (school map only)
-    if (this.mapMode === 'school') {
+    // Also resolve closed interactive door & open window collisions + elevator shaft/door safety collisions
+    if (this.schoolAlive) {
       if (this.interactables) {
         [x, z] = this.interactables.resolveDoorCollisions(x, z, py, r, this.EYE_H);
       }
@@ -2360,6 +2393,7 @@ export class SchoolEngine {
       return !this.disposed;
     } catch (e) {
       console.warn('Kasbi town could not be loaded', e);
+      this.townFailed = true;
       this.showToast("Xarita yuklanmadi. Internetni tekshiring");
       return false;
     } finally {
@@ -2370,98 +2404,132 @@ export class SchoolEngine {
     }
   }
 
-  public setMapMode(mode: MapMode): void {
-    if (!this.highwayCity) return;
-    if (mode === 'kasbi' && !this.town) {
-      if (!this.isPreloading) void this.loadTown().then((ok) => ok && this.setMapMode('kasbi'));
+  private inYard(): boolean {
+    return depthInYard(this.pos.x, this.pos.z) > -4;
+  }
+
+  /** Cuts the made-up streets off the school the first time it is shown in the real town. */
+  private prepareYard(): void {
+    if (this.yard) return;
+    const outside = new Set<unknown>([this.highwayCity?.group, this.town?.group, this.transport?.group, this.showroom?.group, this.kasbiDistrict?.group, this.skyMesh, this.camera, this.npcs?.group, this.taskMarker, this.devZoneHandle?.group]);
+    this.yardPieces = this.scene.children.filter((o) => !outside.has(o) && !(o instanceof THREE.Light) && o !== this.sunLight.target && o.name !== 'sky_dome' && o.name !== 'clouds');
+    this.yard = buildYardSwitch(this.yardPieces, this.matLib.mats.grass);
+    this.scene.add(this.yard.ground);
+    this.yardPieces.push(this.yard.ground);
+    this.yardCol = yardColliders(this.schoolCol);
+  }
+
+  /** Far from the school it is neither drawn nor alive. Returns whether something changed. */
+  private updateSchoolReach(): boolean {
+    const away = -depthInYard(this.pos.x, this.pos.z);
+    const shown = away < this.fog.far * (this.schoolShown ? 0.96 : 0.9);
+    const alive = away < (this.schoolAlive ? 75 : 60);
+    if (shown !== this.schoolShown) this.showSchool(shown);
+    if (alive === this.schoolAlive) return false;
+    this.schoolAlive = alive;
+    if (this.npcs) this.npcs.group.visible = alive && this.settings.showNpcs;
+    this.interactionRegistry.setOnly(alive ? null : 'vehicle_');
+    return true;
+  }
+
+  private showSchool(shown: boolean): void {
+    this.schoolShown = shown;
+    if (shown) {
+      for (const { obj, vis } of this.schoolVisibilityBackups) obj.visible = vis;
+      this.schoolVisibilityBackups = [];
       return;
     }
+    this.schoolVisibilityBackups = this.yardPieces.map((obj) => ({ obj, vis: obj.visible }));
+    for (const obj of this.yardPieces) obj.visible = false;
+  }
+
+  /** Walls of the streets around the player, and those of the school when it is near. */
+  private joinWalls(): void {
+    this.col = this.schoolAlive ? [...this.yardCol, ...this.townWalls] : this.townWalls;
+    this.transport?.setColliders(this.col);
+  }
+
+  public setMapMode(choice: MapMode): void {
+    if (!this.highwayCity) return;
+    if (this.wantsTown(choice) && (choice === 'kasbi' || this.started)) {
+      if (!this.isPreloading) void this.loadTown().then((ok) => (ok || choice === 'school') && !this.disposed && this.setMapMode(choice));
+      return;
+    }
+    this.chosenMap = choice;
+    // The school stands in the town, so both are the same world with another place to begin.
+    const mode: MapMode = choice === 'school' && this.town ? 'kasbi' : choice;
     this.transport?.exitCurrentVehicle();
     const prevMode = this.mapMode;
     this.mapMode = mode;
 
-    this.interactionRegistry.setOnly(mode === 'school' ? null : 'vehicle_');
     // The town is long and wide: a slightly later near plane keeps far walls from flickering.
     this.camera.near = mode === 'kasbi' ? 0.12 : 0.05;
     this.camera.updateProjectionMatrix();
     if (this.town) this.town.group.visible = mode === 'kasbi';
     this.highwayCity.group.visible = mode === 'highway';
-    if (mode !== 'school') {
-      // Hide heavy school geometry & NPCs while driving on another map
-      if (prevMode === 'school') {
-        this.schoolVisibilityBackups = [];
-        for (const child of this.scene.children) {
-          if (
-            child === this.highwayCity.group ||
-            child === this.town?.group ||
-            child === this.transport?.group ||
-            child === this.showroom?.group ||
-            child === this.skyMesh ||
-            child === this.camera ||
-            child === this.sunLight.target ||
-            child instanceof THREE.Light ||
-            child.name === 'sky_dome' ||
-            child.name === 'clouds'
-          ) {
-            continue;
-          }
-          if (child.visible) {
-            this.schoolVisibilityBackups.push({ obj: child, vis: child.visible });
-            child.visible = false;
-          }
-        }
+    if (prevMode === 'kasbi' && mode !== 'kasbi') {
+      this.sunLight.position.sub(this.sunLight.target.position);
+      this.sunLight.target.position.set(0, 0, 0);
+      this.sunLight.target.updateMatrixWorld();
+      this.town?.sleep();
+    }
+    this.prepareYard();
+    const real = mode === 'kasbi';
+    if (!this.schoolShown) this.showSchool(true);
+    this.yard?.set(real);
+    if (this.kasbiDistrict) this.kasbiDistrict.group.visible = mode === 'school';
+    this.schoolAlive = mode !== 'highway';
+    if (mode === 'highway') this.showSchool(false);
+    if (this.npcs) this.npcs.group.visible = this.schoolAlive && this.settings.showNpcs;
+    if (this.taskMarker) this.taskMarker.visible = false;
+    this.interactionRegistry.setOnly(this.schoolAlive ? null : 'vehicle_');
+    this.pitch = 0;
+    if (mode === 'kasbi' && this.town) {
+      const atSchool = choice === 'school';
+      let px = 0;
+      let pz = 41.5;
+      this.yaw = 0;
+      if (!atSchool) {
+        // On the pavement beside the car, looking at it.
+        const { x, z, yaw } = this.town.start;
+        px = x - Math.cos(yaw) * 2.4 - Math.sin(yaw) * 1.9;
+        pz = z + Math.sin(yaw) * 2.4 - Math.cos(yaw) * 1.9;
+        this.yaw = Math.atan2(px - x, pz - z) - 0.12;
       }
-      if (this.npcs) this.npcs.group.visible = false;
-      if (this.taskMarker) this.taskMarker.visible = false;
+      this.pitch = atSchool ? 0.18 : 0;
+      this.pos.set(px, 0.08, pz);
+      this.town.fill(px, pz, 210);
+      this.town.sleep();
+      this.townWalls = this.town.update(0, px, pz) ?? this.townWalls;
+      this.updateSchoolReach();
+      this.joinWalls();
+      // By the school the car waits at the kerb left of the gate.
+      this.transport?.setMapMode('kasbi', this.town, atSchool ? { x: -13, z: 54.9, yaw: -Math.PI / 2 } : undefined);
+      this.showToast(atSchool ? 'Ixtisoslashtirilgan maktab' : "Kasbi tumani, Mug'lon");
+    } else if (mode === 'highway') {
       this.roomDimAmount = 0;
       this.roomLocalLight.intensity = 0;
       this.footsteps.updateAmbient(0.016, 1.0, false, 0);
-      if (mode === 'kasbi' && this.town) {
-        // On the pavement beside the car, looking at it.
-        const { x, z, yaw } = this.town.start;
-        const px = x - Math.cos(yaw) * 2.4 - Math.sin(yaw) * 1.9;
-        const pz = z + Math.sin(yaw) * 2.4 - Math.cos(yaw) * 1.9;
-        this.town.fill(px, pz, 210);
-        this.col = this.town.update(0, px, pz) ?? this.col;
-        this.transport?.setColliders(this.col);
-        this.transport?.setMapMode('kasbi', this.town);
-        this.pos.set(px, 0.08, pz);
-        this.yaw = Math.atan2(px - x, pz - z) - 0.12;
-      } else {
-        // CRITICAL: swap BOTH player AND transport vehicle colliders to highwayCity.colliders!
-        this.col = this.highwayCity.colliders;
-        this.transport?.setColliders(this.highwayCity.colliders);
-        this.transport?.setMapMode('highway');
-        this.pos.set(-4.0, 0.08, 12.8);
-        this.yaw = -Math.PI * 0.14;
-      }
-      this.smoothEyeY = 0.08;
-      this.targetYaw = this.yaw;
-      this.pitch = 0.0;
-      this.targetPitch = 0.0;
-      this.fly = false;
-      this.showToast(mode === 'kasbi' ? "Kasbi tumani, Mug'lon" : 'Magistral shahar — mashina tanlangan');
+      // CRITICAL: swap BOTH player AND transport vehicle colliders to highwayCity.colliders!
+      this.col = this.highwayCity.colliders;
+      this.transport?.setColliders(this.highwayCity.colliders);
+      this.transport?.setMapMode('highway');
+      this.pos.set(-4.0, 0.08, 12.8);
+      this.yaw = -Math.PI * 0.14;
+      this.showToast('Magistral shahar — mashina tanlangan');
     } else {
-      for (const entry of this.schoolVisibilityBackups) {
-        entry.obj.visible = entry.vis;
-      }
-      this.schoolVisibilityBackups = [];
-      if (prevMode === 'kasbi') {
-        this.sunLight.position.sub(this.sunLight.target.position);
-        this.sunLight.target.position.set(0, 0, 0);
-        this.sunLight.target.updateMatrixWorld();
-      }
       this.col = this.schoolCol;
       this.transport?.setColliders(this.schoolCol);
       this.transport?.setMapMode('school');
       this.pos.set(0, 0.08, 41.5);
-      this.smoothEyeY = 0.08;
       this.yaw = 0;
-      this.targetYaw = 0;
       this.pitch = 0.18;
-      this.targetPitch = 0.18;
       this.showToast('Kasbi maktabi xaritasi');
     }
+    this.smoothEyeY = 0.08;
+    this.targetYaw = this.yaw;
+    this.targetPitch = this.pitch;
+    this.fly = false;
     this.keys.clear();
     this.velX = 0;
     this.velZ = 0;
@@ -3298,8 +3366,7 @@ export class SchoolEngine {
       let vy = sinP * fwd * spd;
       if (this.keys.has('Space') || this.keys.has('KeyE')) vy += spd * 0.72;
       if (this.keys.has('ControlLeft') || this.keys.has('KeyC') || this.keys.has('KeyQ')) vy -= spd * 0.72;
-      this.pos.x = clamp(this.pos.x + this.velX * dt, -155, 155);
-      this.pos.z = clamp(this.pos.z + this.velZ * dt, -155, 155);
+      [this.pos.x, this.pos.z] = this.withinMap(this.pos.x + this.velX * dt, this.pos.z + this.velZ * dt);
       this.pos.y = clamp(this.pos.y + vy * dt, 0.2, 88);
       this.smoothEyeY = this.pos.y;
       this.bobBlend *= Math.exp(-12 * dt);
@@ -3545,7 +3612,7 @@ export class SchoolEngine {
   }
 
   private emitHud(): void {
-    const isHwy = this.mapMode !== 'school';
+    const isHwy = this.mapMode !== 'school' && !(this.mapMode === 'kasbi' && this.inYard());
     const location = isHwy
       ? this.mapMode === 'kasbi' && this.town
         ? this.town.placeName(this.pos.x, this.pos.z)
@@ -3662,7 +3729,7 @@ export class SchoolEngine {
       quizSubject: this.quizSubject,
       daySummaryOpen: this.daySummaryOpen,
       vehicle: this.transport?.getActiveVehicle() ?? null,
-      mapMode: this.mapMode,
+      mapMode: this.chosenMap,
     });
   }
 
@@ -3867,7 +3934,7 @@ export class SchoolEngine {
       const activeLesson = getActiveLesson(gameClock.now());
       const lessonMinutesElapsed = activeLesson ? gameClock.now() - activeLesson.startMin : null;
       const curPhase = gameClock.phase();
-      if (this.mapMode === 'school') {
+      if (this.schoolAlive) {
         this.npcs?.update(
           dt,
           curPhase,
@@ -3945,7 +4012,7 @@ export class SchoolEngine {
       }
 
       this.heldItems?.update(dt, busy || this.paused ? 0 : Math.hypot(this.velX, this.velZ));
-      if (this.mapMode === 'school') {
+      if (this.schoolAlive) {
         if (this.interactables) {
           this.interactables.update(dt, this.pos.x, this.pos.y, this.pos.z, this.yaw, this.fly, this.camera, busy);
         }
@@ -4003,19 +4070,22 @@ export class SchoolEngine {
       }
 
       const zLight =
-        this.mapMode === 'school'
+        this.schoolAlive
           ? this.archDetails?.getZoneLightState(this.pos.x, this.pos.y, this.pos.z)
           : null;
       const wantDim = zLight && zLight.zoneId !== null && !zLight.lit ? 1 : 0;
       this.roomDimAmount += (wantDim - this.roomDimAmount) * (1 - Math.exp(-8 * dt));
       const d = this.roomDimAmount;
       // In the open town the sun leads and the sky only fills, so that things cast real shadows.
-      const open = this.mapMode === 'kasbi';
-      this.scene.environmentIntensity = dn.envBase * (open ? 0.42 : 1 - 0.78 * d);
-      this.hemiLight.intensity = dn.hemiBase * (open ? 0.7 : 1 - 0.68 * d);
+      // Through a door the eye takes a moment to get used to the light inside.
+      const sky = this.mapMode === 'kasbi' ? (this.isPlayerIndoors() ? 0 : 1) : 0;
+      this.openSky += (sky - this.openSky) * (1 - Math.exp(-4 * dt));
+      const open = this.openSky;
+      this.scene.environmentIntensity = dn.envBase * THREE.MathUtils.lerp(1 - 0.78 * d, 0.42, open);
+      this.hemiLight.intensity = dn.hemiBase * THREE.MathUtils.lerp(1 - 0.68 * d, 0.7, open);
       this.ambLight.intensity = dn.ambBase * (1 - 0.55 * d);
       this.fillLight.intensity = dn.fillBase * (1 - 0.72 * d);
-      this.sunLight.intensity = dn.sunBase * (open ? 2.9 : 1 - 0.58 * d);
+      this.sunLight.intensity = dn.sunBase * THREE.MathUtils.lerp(1 - 0.58 * d, 2.9, open);
       if (zLight && zLight.zoneId !== null) {
         this.roomLocalLight.position.set(zLight.centerX, zLight.centerY, zLight.centerZ);
         this.roomLocalLight.intensity = 0.52 * (1 - d);
@@ -4035,7 +4105,7 @@ export class SchoolEngine {
       }
 
       // Isolate audio cleanly on Highway City (zero indoor school crowd murmur / AC hum)
-      const isSchoolAudio = this.mapMode === 'school';
+      const isSchoolAudio = this.schoolAlive && (this.mapMode === 'school' || depthInYard(this.pos.x, this.pos.z) > -25);
       const npcPhase = gameClock.phase();
       const crowdLevel =
         !isSchoolAudio || !this.settings.showNpcs || npcPhase === 'tun'
@@ -4054,7 +4124,7 @@ export class SchoolEngine {
         crowdLevel,
       );
 
-      if (this.mapMode === 'school') {
+      if (this.schoolAlive) {
         this.basketball?.update(dt, this.pos.x, this.pos.y, this.pos.z, this.camera, this.fly, busy);
         this.teacherBoards?.update();
         this.streetYard?.update(dt, this.elapsed);
@@ -4112,10 +4182,8 @@ export class SchoolEngine {
         if (this.mapMode === 'highway') this.highwayCity?.update(dt);
         if (this.mapMode === 'kasbi' && this.town) {
           const walls = this.town.update(this.paused ? 0 : dt, this.pos.x, this.pos.z);
-          if (walls) {
-            this.col = walls;
-            this.transport.setColliders(walls);
-          }
+          if (walls) this.townWalls = walls;
+          if (this.updateSchoolReach() || walls) this.joinWalls();
           this.skyMesh.position.set(this.pos.x, 0, this.pos.z);
         }
         if (rideCam) {
@@ -4140,7 +4208,7 @@ export class SchoolEngine {
           this.camera.lookAt(rideCam.cameraLookAt);
         }
       }
-      if (this.mapMode === 'school') {
+      if (this.schoolShown) {
         this.updateTreeWind?.(this.elapsed, this.settings.quality);
         if (
           this.settings.quality !== 'low' &&
@@ -4321,6 +4389,8 @@ export class SchoolEngine {
     this.kasbiDistrict?.dispose();
     this.kasbiDistrict = null;
     this.highwayCity?.dispose();
+    this.yard?.dispose();
+    this.yard = null;
     this.town?.dispose();
     this.town = null;
     this.showroom?.dispose();

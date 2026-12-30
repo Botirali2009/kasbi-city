@@ -298,17 +298,18 @@ function addGround(out: MeshBuffer, t: TownTile): void {
     }
     if (piece.kind !== GROUND.walk && piece.kind !== GROUND.water) continue;
     const water = piece.kind === GROUND.water;
-    for (const ring of piece.rings)
+    piece.rings.forEach((ring, r) => {
       for (let i = 0; i < ring.length; i++) {
         const [x0, z0] = ring[i];
         const [x1, z1] = ring[(i + 1) % ring.length];
         const l = Math.hypot(x1 - x0, z1 - z0);
         // The straight cuts between tiles are not edges.
-        if ((x0 === x1 && x0 % 200 === 0) || (z0 === z1 && z0 % 200 === 0)) continue;
+        if (piece.cuts[r][i]) continue;
         const y0 = water ? WATER_Y - 0.1 : GROUND_Y - 0.02;
         const y1 = water ? GROUND_Y : WALK_Y;
         out.quad([x0, y0, z0], [x1, y0, z1], [x1, y1, z1], [x0, y1, z0], [0, l / 3, 0, 0.1], water ? [0.9, 0.88, 0.84] : [1.12, 1.12, 1.1], TEX.concrete);
       }
+    });
   }
 }
 

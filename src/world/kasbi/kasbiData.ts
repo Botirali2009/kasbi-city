@@ -1,5 +1,6 @@
 import { gunzipSync } from 'three/addons/libs/fflate.module.js';
 import { asset } from './kasbiFiles';
+import { TURN, toGame } from './place';
 
 /**
  * The real town of Mug'lon packed by docs/tools/kasbi-map.py from open map data. Metres, x east, z south.
@@ -14,6 +15,8 @@ export const WALL = { wall: 0, gate: 1, fence: 2, canal: 3 } as const;
 export interface GroundPiece {
   kind: number;
   rings: Array<Array<[number, number]>>;
+  /** Sides that are only cuts between two squares of the map, not edges of the thing itself. */
+  cuts: boolean[][];
 }
 export interface Building {
   x: number;
@@ -73,6 +76,7 @@ export interface TownData {
   nodes: Array<{ x: number; z: number; signal: number }>;
   edges: RoadEdge[];
   signals: RoadSign[];
+  /** Still in the frame of the map. */
   place: {
     mosque: Array<[number, number, number]>;
     school: Array<[number, number, number, number]>;
@@ -107,7 +111,7 @@ export async function loadTown(): Promise<TownData> {
   let i = 0;
   const points = (n: number) => {
     const out: Array<[number, number]> = [];
-    for (let k = 0; k < n; k++, i += 2) out.push([v[i] / 10, v[i + 1] / 10]);
+    for (let k = 0; k < n; k++, i += 2) out.push(toGame(v[i] / 10, v[i + 1] / 10));
     return out;
   };
   const each = (name: string, read: () => void) => {
@@ -120,6 +124,13 @@ export async function loadTown(): Promise<TownData> {
     const kind = v[i++];
     const lengths = Array.from(v.subarray(i + 1, i + 1 + v[i]));
     i += 1 + lengths.length;
+    let from = i;
+    const cuts = lengths.map((n) => {
+      const at = (k: number) => from + (k % n) * 2;
+      const ring = Array.from({ length: n }, (_, k) => [0, 1].some((o) => v[at(k) + o] === v[at(k + 1) + o] && v[at(k) + o] % (TILE * 10) === 0));
+      from += n * 2;
+      return ring;
+    });
     const rings = lengths.map(points);
     let x = Infinity;
     let z = Infinity;
@@ -131,25 +142,30 @@ export async function loadTown(): Promise<TownData> {
       x1 = Math.max(x1, px);
       z1 = Math.max(z1, pz);
     }
-    tile((x + x1) / 2, (z + z1) / 2).ground.push({ kind, rings });
+    tile((x + x1) / 2, (z + z1) / 2).ground.push({ kind, rings, cuts });
   });
   each('box', () => {
-    const b: Building = { x: v[i] / 10, z: v[i + 1] / 10, w: v[i + 2] / 100, d: v[i + 3] / 100, angle: v[i + 4] / 10000, h: v[i + 5] / 10, kind: v[i + 6] >> 3, front: v[i + 6] & 3, redRoof: (v[i + 6] & 4) !== 0, seed: v[i + 7] };
+    const [x, z] = toGame(v[i] / 10, v[i + 1] / 10);
+    const b: Building = { x, z, w: v[i + 2] / 100, d: v[i + 3] / 100, angle: v[i + 4] / 10000 - TURN, h: v[i + 5] / 10, kind: v[i + 6] >> 3, front: v[i + 6] & 3, redRoof: (v[i + 6] & 4) !== 0, seed: v[i + 7] };
     i += 8;
     tile(b.x, b.z).buildings.push(b);
   });
   each('wall', () => {
-    const w: Wall = { x0: v[i] / 10, z0: v[i + 1] / 10, x1: v[i + 2] / 10, z1: v[i + 3] / 10, h: v[i + 4] / 10, kind: v[i + 5] >> 8, style: v[i + 5] & 255 };
+    const [x0, z0] = toGame(v[i] / 10, v[i + 1] / 10);
+    const [x1, z1] = toGame(v[i + 2] / 10, v[i + 3] / 10);
+    const w: Wall = { x0, z0, x1, z1, h: v[i + 4] / 10, kind: v[i + 5] >> 8, style: v[i + 5] & 255 };
     i += 6;
     tile((w.x0 + w.x1) / 2, (w.z0 + w.z1) / 2).walls.push(w);
   });
   each('tree', () => {
-    const t = { x: v[i] / 10, z: v[i + 1] / 10, kind: v[i + 2] >> 8, size: (v[i + 2] & 255) / 100 };
+    const [x, z] = toGame(v[i] / 10, v[i + 1] / 10);
+    const t = { x, z, kind: v[i + 2] >> 8, size: (v[i + 2] & 255) / 100 };
     i += 3;
     tile(t.x, t.z).trees.push(t);
   });
   each('lamp', () => {
-    const l = { x: v[i] / 10, z: v[i + 1] / 10, yaw: v[i + 2] / 10000 };
+    const [x, z] = toGame(v[i] / 10, v[i + 1] / 10);
+    const l = { x, z, yaw: v[i + 2] / 10000 + TURN };
     i += 3;
     tile(l.x, l.z).lamps.push(l);
   });
@@ -160,7 +176,8 @@ export async function loadTown(): Promise<TownData> {
   });
   const signals: RoadSign[] = [];
   each('sign', () => {
-    const s: RoadSign = { x: v[i] / 10, z: v[i + 1] / 10, yaw: v[i + 2] / 10000, kind: v[i + 3], group: v[i + 4] };
+    const [x, z] = toGame(v[i] / 10, v[i + 1] / 10);
+    const s: RoadSign = { x, z, yaw: v[i + 2] / 10000 + TURN, kind: v[i + 3], group: v[i + 4] };
     i += 5;
     if (s.kind === 0) signals.push(s);
     else tile(s.x, s.z).signs.push(s);
@@ -188,7 +205,8 @@ export async function loadTown(): Promise<TownData> {
   });
   const nodes: TownData['nodes'] = [];
   each('node', () => {
-    nodes.push({ x: v[i] / 10, z: v[i + 1] / 10, signal: v[i + 2] });
+    const [x, z] = toGame(v[i] / 10, v[i + 1] / 10);
+    nodes.push({ x, z, signal: v[i + 2] });
     i += 3;
   });
   const edges: RoadEdge[] = [];

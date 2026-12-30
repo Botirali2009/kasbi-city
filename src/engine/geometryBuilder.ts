@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { REAR_WC, within } from './constants';
 import type { RoomInfo, RoomKind } from '../types/scene';
 
 export interface BoxFaceMap {
@@ -444,8 +445,8 @@ export class GeometryBuilder {
       return `${m}|${wing}|${floorBand}`;
     }
 
-    // Rear outdoor restroom building (x in [-23, -1], z in [-58, -46], y < 6)
-    if (cx >= -23 && cx <= -1 && cz >= -58 && cz <= -46 && cy < 6.0) {
+    // Rear outdoor restroom building
+    if (within(REAR_WC, cx, cz, 1) && cy < 6.0) {
       return `${m}|W|0`;
     }
 
