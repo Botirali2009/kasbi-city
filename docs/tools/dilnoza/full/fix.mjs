@@ -21,7 +21,7 @@ p.getIndices().setArray(new Uint32Array(ix.filter((_,i)=>!drop.has(i-i%3))))}
 // hair: warm dark brown, the parting fades towards the crown
 {const t=R.listTextures().find(t=>t.getName()==='hairC'),{data,info}=await sharp(t.getImage()).ensureAlpha().raw().toBuffer({resolveWithObject:true}),W=info.width;
 const at=(x,y)=>[...data.subarray((y*W+x)*4,(y*W+x)*4+4)];console.log(at(2020,200),at(2020,1000),at(2020,1900));
-for(let y=0;y<W;y++)for(let x=0;x<W;x++){const i=(y*W+x)*4;if(x>=1990){const c=at(2020,y);const L=(data[i]+data[i+1]+data[i+2])/3;if(L>150){data[i]=196;data[i+1]=146;data[i+2]=118}else if(L>50){data[i]=92;data[i+1]=62;data[i+2]=46}continue}
+for(let y=0;y<W;y++)for(let x=0;x<W;x++){const i=(y*W+x)*4;if(x>=1990){const c=at(2020,y);const L=(data[i]+data[i+1]+data[i+2])/3;if(L>150){data[i]=84;data[i+1]=58;data[i+2]=44}else if(L>50){data[i]=66;data[i+1]=45;data[i+2]=35}continue}
 if(x>=1880)continue;data[i]=Math.min(255,data[i]*1.5+5);data[i+1]=Math.min(255,data[i+1]*1.36+3);data[i+2]=Math.min(255,data[i+2]*1.24+2)}
 t.setImage(await sharp(data,{raw:{width:W,height:W,channels:4}}).png().toBuffer())}
 // a healthy look: fresher skin, clear eyes, fuller cheeks and neck, sturdier calves, a hint of a smile, head 5% larger
