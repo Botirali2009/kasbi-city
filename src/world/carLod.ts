@@ -16,7 +16,7 @@ export interface CarTemplate {
 }
 
 /** Raise whenever a car file changes, or phones keep showing the old one from their cache. */
-const FILES = 3;
+const FILES = 4;
 
 const templates = new Map<string, Promise<CarTemplate>>();
 

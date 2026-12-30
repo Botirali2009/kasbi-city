@@ -35,7 +35,7 @@ All of these are CC0 1.0 (public domain); credit is optional, given here with th
 
 ## Maktabdagi odamlar (public/models/npc)
 
-O'quvchilar, o'qituvchilar, qorovul va farrosh: Microsoft Rocketbox avatarlari (MIT litsenziya, `public/models/npc/ROCKETBOX-LICENSE.txt`), https://github.com/microsoft/Microsoft-Rocketbox. Modellar: Business_Male_06, Male_Adult_08, Female_Adult_15, Female_Adult_02 (o'quvchilar; ikki ko'ylak maktab formasi uchun oq rangga bo'yalgan), Business_Female_02/04, Business_Male_02/04 (o'qituvchilar), Security_Male_01, Gardener_Male_01. Harakatlar ham Rocketbox to'plamidan (yurish, turish, partada va stulda o'tirish, gapirish, tinglash, qo'l silkitish, tushuntirish). FBX dan GLB ga o'tkazilgan, teksturalar 1024 px, meshopt bilan siqilgan.
+O'quvchilar, o'qituvchilar, qorovul va farrosh: Microsoft Rocketbox avatarlari (MIT litsenziya, `public/models/npc/ROCKETBOX-LICENSE.txt`), https://github.com/microsoft/Microsoft-Rocketbox. Modellar: Male_Child_01, Female_Child_01 (o'quvchilar; maktab formasiga bo'yalgan, `docs/tools/pupils-uniform.py`), Business_Female_02/04, Business_Male_02/04 (o'qituvchilar), Security_Male_01, Gardener_Male_01. Harakatlar ham Rocketbox to'plamidan (yurish, turish, partada va stulda o'tirish, gapirish, tinglash, qo'l silkitish, tushuntirish). FBX dan GLB ga o'tkazilgan, teksturalar 1024 px, meshopt bilan siqilgan.
 
 ## Voices
 
@@ -48,3 +48,7 @@ Hammasi haqiqiy yozuv, CC0 1.0:
 - `skid.mp3`: Freesound mualliflari yozuvi, FSD50K to'plamining CC0 qismidan (`tire_skid-2`), takrorlanadigan qilib kesilgan (`docs/tools/loop-audio.py`); "game-sound-effects" npm to'plami orqali.
 - `crash1.mp3`, `crash2.mp3`: OpenGameArt mualliflari yozuvlari (`car_crash-1`, `car_crash-2`), o'sha to'plam orqali.
 - `engine_*.mp3`: lovretta, "Renault 19 underhood acceleration" (https://freesound.org/people/lovretta/sounds/141240/). Bitta yozuvdan to'rt xil aylanish bo'lagi kesilgan (`docs/tools/engine-loops.py`).
+
+## Shina tutuni (public/textures/fx/smoke.webp)
+
+Tutun shakllari: Kenney, "Smoke Particle Assets" (https://opengameart.org/content/smoke-particle-assets), CC0 1.0. Bitta faylga yig'ilgan (`docs/tools/smoke-atlas.py`).

@@ -808,7 +808,7 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
       avatar: null,
       avatarHeight:
         role === 'student'
-          ? (isFemale ? 1.58 : 1.66) + (idx % 3) * 0.025
+          ? (isFemale ? 1.52 : 1.53) + (idx % 3) * 0.035
           : role === 'teacher'
             ? (isFemale ? 1.66 : 1.76)
             : role === 'guard'
@@ -993,7 +993,8 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
       // The walk clip covers about 1.3 m/s; match the feet to the ground speed.
       return { state: 'walk', timeScale: THREE.MathUtils.clamp(speed / 1.3, 0.55, 1.8) };
     }
-    if (a.waveTimer > 0) return { state: 'wave', timeScale: 1 };
+    // The wave is a standing motion: people on benches and at desks keep sitting.
+    if (a.waveTimer > 0 && act.kind !== 'sitBench' && act.kind !== 'sitDesk') return { state: 'wave', timeScale: 1 };
     switch (act.kind) {
       case 'sitDesk':
         return { state: 'sitTable', timeScale: 1 };

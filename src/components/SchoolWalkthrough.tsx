@@ -60,6 +60,7 @@ import {
   X,
   Route,
 } from 'lucide-react';
+import { RotateHint, goLandscape } from './RotateHint';
 import { DrivePads } from './DrivePads';
 import { SPOTS } from '../engine/constants';
 import { SchoolEngine } from '../engine/schoolEngine';
@@ -491,9 +492,8 @@ export default function SchoolWalkthrough() {
 
   const requestDesktopPointerLock = () => {
     const isTouch = window.matchMedia?.('(pointer: coarse)').matches;
-    if (!isTouch) {
-      engineRef.current?.requestPointerLock();
-    }
+    if (isTouch) void goLandscape();
+    else engineRef.current?.requestPointerLock();
   };
 
   const handleStartContinue = () => {
@@ -1060,6 +1060,8 @@ export default function SchoolWalkthrough() {
           </div>
         </div>
       )}
+
+      {started && isTouchDevice && <RotateHint />}
 
       {/* Stage 10 Active Vehicle Speedometer & Exit Pill */}
       {started && hud.vehicle && !hud.paused && !pcSession && !hud.phoneOpen && (

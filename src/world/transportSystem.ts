@@ -115,7 +115,6 @@ interface CarVisual {
   headMats: THREE.MeshStandardMaterial[];
   tailMats: THREE.MeshStandardMaterial[];
   tailLevel: number;
-  halos: Array<THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>>;
   doorPanel: THREE.Mesh;
   /** Wheel pivots baked into the car GLB (kc_wheel_* nodes): steer around Y, spin around the axle. */
   glbWheels: GlbWheel[];
@@ -177,8 +176,8 @@ function rollWheels(cv: CarVisual, speed: number, dt: number): void {
 
 /** Steering, spinning, locking and spring travel of each wheel, as the physics has them. */
 /**
- * 0 dark .. 1 braking. The light stays pure red at a modest brightness: tone mapping turns anything brighter pink,
- * so the glow around it comes from the halos instead.
+ * 0 dark .. 1 braking. The lens itself lights up, pure red and at a modest brightness: tone mapping turns anything
+ * brighter pink.
  */
 function setTail(cv: CarVisual, level: number): void {
   if (cv.tailLevel === level) return;
@@ -187,41 +186,6 @@ function setTail(cv: CarVisual, level: number): void {
     m.emissiveIntensity = 0.06 + level * 0.94;
     m.color.setHex(level === 1 ? 0x2a0000 : 0x6e0a0a);
   }
-  for (const h of cv.halos) {
-    h.visible = level > 0.3;
-    h.material.opacity = level === 1 ? 0.8 : 0.25;
-  }
-}
-
-function haloTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = c.height = 64;
-  const g = c.getContext('2d')!;
-  const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  grad.addColorStop(0, 'rgba(255,0,0,0.75)');
-  grad.addColorStop(0.3, 'rgba(255,0,0,0.28)');
-  grad.addColorStop(1, 'rgba(255,0,0,0)');
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 64, 64);
-  return new THREE.CanvasTexture(c);
-}
-
-/** Middle of the left and right tail light, in the car's frame. */
-function tailCentres(level: THREE.Object3D, root: THREE.Object3D, tail: THREE.Material[]): THREE.Vector3[] {
-  root.updateWorldMatrix(true, true);
-  const inv = root.matrixWorld.clone().invert();
-  const p = new THREE.Vector3();
-  const boxes = [new THREE.Box3(), new THREE.Box3()];
-  level.traverse((o) => {
-    if (!(o instanceof THREE.Mesh) || !tail.includes(o.material as THREE.Material)) return;
-    const a = o.geometry.attributes.position;
-    const m = inv.clone().multiply(o.matrixWorld);
-    for (let i = 0; i < a.count; i += 3) {
-      p.fromBufferAttribute(a as THREE.BufferAttribute, i).applyMatrix4(m);
-      if (p.z < 0 && Math.abs(p.x) > 0.35) boxes[p.x < 0 ? 0 : 1].expandByPoint(p);
-    }
-  });
-  return boxes.filter((b) => !b.isEmpty()).map((b) => b.getCenter(new THREE.Vector3()).setZ(b.min.z - 0.06));
 }
 
 function poseWheels(cv: CarVisual, car: CarPhysics, dt: number): void {
@@ -570,7 +534,6 @@ function createBrandFreeCar(
     headMats: [headMat],
     tailMats: [tailMat],
     tailLevel: -1,
-    halos: [],
     doorPanel,
     targetLength: length,
     targetWidth: width,
@@ -740,33 +703,12 @@ export function buildTransportSystem(
 
   const allCarVisuals: CarVisual[] = [playerCar, ...trafficCars.map((t) => t.visual)];
 
-  const haloGeo = new THREE.PlaneGeometry(0.8, 0.8).rotateY(Math.PI);
-  const haloMat = new THREE.MeshBasicMaterial({ map: haloTexture(), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
-  const clearHalos = (cv: CarVisual) => {
-    for (const h of cv.halos) {
-      h.removeFromParent();
-      h.material.dispose();
-    }
-    cv.halos = [];
-  };
-
   /** Puts the real model (with its far copies) into a car; the simple body hides once the first copy is in. */
   const attachModel = (cv: CarVisual, modelId: CarModelId, look: () => CarLook, onLevel?: () => void): CarLod => {
     const lod = new CarLod(modelId, cv.targetLength, look, (level, scale) => {
       cv.headMats = lod.headMats;
       cv.tailMats = lod.tailMats;
       cv.tailLevel = -1;
-      if (!cv.halos.length) {
-        cv.halos = tailCentres(level, cv.root, lod.tailMats).map((at) => {
-          // A flat disc facing backwards, so the glow does not show from the front.
-          const halo = new THREE.Mesh(haloGeo, haloMat.clone());
-          halo.renderOrder = 5;
-          halo.position.copy(at);
-          halo.visible = false;
-          cv.root.add(halo);
-          return halo;
-        });
-      }
       cv.glbWheels.push(...collectGlbWheels(level, cv.root));
       cv.glbScale = scale;
       cv.fallbackGroup.visible = false;
@@ -774,7 +716,6 @@ export function buildTransportSystem(
     });
     cv.lod?.dispose();
     cv.lod = lod;
-    clearHalos(cv);
     cv.glbWheels.length = 0;
     cv.wheelRadius = CAR_TUNING[modelId].wheelRadius;
     lod.setCastShadow(lastShadowCast === true);
@@ -961,9 +902,13 @@ export function buildTransportSystem(
     for (const w of car.wheels) {
       const strength = w.grounded ? clamp((w.slide - 0.4) / 0.6, 0, 1) * Math.max(car.burn, clamp((Math.abs(car.speed) - 3) / 8, 0, 0.75)) : 0;
       if (strength < 0.06) continue;
-      // Spinning tyres throw the smoke backwards; a sliding car leaves it behind.
-      const back = car.burn * 2.4;
-      smoke.emit(w.x, w.z, -Math.sin(car.yaw) * back, -Math.cos(car.yaw) * back, strength, dt);
+      // It leaves the back of the tyre: thrown rearwards by a spinning wheel, and out of the arch to the car's side.
+      const fx = Math.sin(car.yaw);
+      const fz = Math.cos(car.yaw);
+      const side = Math.sign((w.x - car.position.x) * fz - (w.z - car.position.z) * fx);
+      const back = car.burn * 2.6;
+      const out = 0.4 + car.burn * 1.3;
+      smoke.emit(w.x - fx * 0.22 + fz * side * 0.08, w.z - fz * 0.22 - fx * side * 0.08, -fx * back + fz * side * out, -fz * back - fx * side * out, strength, dt);
     }
   };
 
@@ -1602,10 +1547,6 @@ export function buildTransportSystem(
     if (hijack?.standIn) group.remove(hijack.standIn.root);
     hijack = null;
     allCarVisuals.forEach((cv) => cv.lod?.dispose());
-    allCarVisuals.forEach(clearHalos);
-    haloMat.map?.dispose();
-    haloMat.dispose();
-    haloGeo.dispose();
     skids.dispose();
     smoke.dispose();
     bits.dispose();

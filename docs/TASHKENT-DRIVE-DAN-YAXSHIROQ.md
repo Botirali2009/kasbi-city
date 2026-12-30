@@ -101,7 +101,7 @@ Qoldi:
 ### 2-bosqich, telefon sinovidan keyingi tuzatishlar (2026-12-30)
 
 - Kuzov: buzilgan normallar tuzatildi (`docs/tools/car-normals.mjs`), uzoq nusxalar qayta yasaldi. Yaqin nusxa 2,6 barobar uzoqroqdan oldindan yuklanadi. Mashina fayli o'zgarsa, `carLod.ts` dagi `FILES` raqamini oshirish shart (kesh).
-- Stop-chiroq: sof qizil, yorqinligi 1 atrofida. Undan yuqorisini rang o'tkazgich pushti qiladi; nur alohida disk bilan beriladi.
+- Stop-chiroq: sof qizil, yorqinligi 1 atrofida. Undan yuqorisini rang o'tkazgich pushti qiladi. Havoda nur diski yo'q, shishaning o'zi yonadi (`docs/tools/car-lamps.mjs`).
 - Joyida tutatish: gaz va tormoz birga. Tutun `tyreSmoke.ts` da.
 - Zarba: `carDents.ts` kuzovni urilgan joyidan ezadi, `crashBits.ts` parchalar. Xarita qayta ochilsa yoki garajda tanlansa mashina tiklanadi.
 - Telefonda aylanadigan rul (`DrivePads.tsx`).
