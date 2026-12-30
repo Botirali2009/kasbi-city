@@ -79,3 +79,21 @@ Qoldi:
 - Haqiqiy telefonda FPS o'lchash (maqsad 30+), kompyuterda 60.
 - Hikoya qismining odamlari va yo'lak teksturalari hali KTX2 emas (Meshopt bor).
 - Zal va hovlida draw call hali 700-890: lift (~220) va derazalar (~130) birlashtirilsa kamayadi.
+
+### 2-bosqich, 2026-12-30
+
+- Haydash endi haqiqiy fizika: cannon-es `RaycastVehicle` prujina va g'ildirak tegishini hisoblaydi, shinalar, uzatma, tormoz va qo'l tormozi `src/world/carPhysics.ts` da (sekundiga 120 qadam). Har mashinaning sozlamasi: `src/world/carTuning.ts`.
+- Urilgan mashina itariladi, 2,4 s turib qoladi, keyin o'z yo'lagiga qaytadi. Haydovchi tushib qolsa mashina o'zi sekin to'xtaydi.
+- Tekshirish: `node docs/tools/car-physics-test.mjs` (brauzersiz, taxminan 3 s).
+
+| Mashina | 0-100, s (katalog) | Eng yuqori, km/soat (katalog) | 80 dan to'xtash, m | Burilishda, g | Og'ish | Burilish aylanasi, m |
+|---|---|---|---|---|---|---|
+| Sardor (onix) | 10,1 (10,6) | 186 (185) | 26,1 | 0,86 | 2,8° | 9,0 |
+| Uchqun (damas) | 19,5 (19,5) | 119 (118) | 32,6 | 0,72 | 4,1° | 6,4 |
+| Oltin (spark) | 12,2 (12,4) | 163 (162) | 26,8 | 0,88 | 2,8° | 7,8 |
+| Qorabek (cobalt) | 11,6 (11,7) | 171 (170) | 28,2 | 0,79 | 5,2° | 9,4 |
+| Lochin (malibu13) | 8,8 (8,6) | 211 (210) | 25,9 | 0,87 | 3,2° | 10,3 |
+| Toshkent (malibu19) | 6,6 (6,1) | 250 (248) | 23,7 | 0,98 | 1,8° | 10,8 |
+
+- Tovush: shina g'iyqillashi va to'qnashuv, haqiqiy CC0 yozuvlar (`public/audio/car`).
+- Qolgani: yer hamma joyda tekis (yo'lak cheti va "yotgan politsiyachi" mashinani silkitmaydi).

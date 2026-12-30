@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { clamp } from '../engine/constants';
+import { isTouchDevice } from '../engine/deviceTier';
 import type { CollisionBox } from '../engine/geometryBuilder';
 import type { InteractionRegistry } from '../engine/interaction';
 import type { QualityPreset } from '../types/scene';
@@ -17,6 +18,9 @@ import {
   buildCarSpoilerGroup,
 } from './carMaterials';
 import { CarLod, type CarLook } from './carLod';
+import { CarPhysics, type OtherCar } from './carPhysics';
+import { CAR_TUNING } from './carTuning';
+import { SkidMarks } from './skidMarks';
 
 export type VehicleKind = 'bike' | 'car';
 
@@ -25,6 +29,21 @@ export interface ActiveVehicleHud {
   name: string;
   speedKmh: number;
   lightState: 'green' | 'yellow' | 'red';
+  /** Cars only: 'R', 'D' while standing, or the gear number. */
+  gear?: string;
+  /** Cars only: engine speed, 0..1 of the red line in twentieths. */
+  revs?: number;
+  handbrake?: boolean;
+}
+
+/** What the sound system needs to know about the driven car. */
+export interface CarSoundState {
+  model: CarModelId;
+  /** 0..1 between idle and the red line. */
+  revs: number;
+  throttle: number;
+  speed: number;
+  squeal: number;
 }
 
 export interface TransportCallbacks {
@@ -32,17 +51,27 @@ export interface TransportCallbacks {
   onEnterVehicle: (kind: VehicleKind, name: string) => void;
   onExitVehicle: (kind: VehicleKind, exitX: number, exitY: number, exitZ: number, yaw: number) => void;
   onStatusToast: (msg: string) => void;
+  /** A car hit something, at this closing speed (m/s). */
+  onCrash?: (speed: number) => void;
 }
 
 export interface VehicleInput {
   throttle: number; // -1..1
   steer: number; // -1..1 (+left, -right)
   sprint: boolean;
+  /** Pedal pressed all the way; otherwise a key press drives calmly. */
+  fullGas: boolean;
+  /** Freezes the driven car. */
+  paused: boolean;
+  handbrake: boolean;
 }
 
 export interface TransportHandle {
   group: THREE.Group;
   getActiveVehicle: () => ActiveVehicleHud | null;
+  getCarSound: () => CarSoundState | null;
+  /** The car knocked something light over. */
+  slowCar: (share: number) => void;
   isRiding: () => boolean;
   isAnimatingEnter: () => boolean;
   exitCurrentVehicle: () => void;
@@ -64,6 +93,10 @@ export interface TransportHandle {
     cameraLookAt: THREE.Vector3;
     vehiclePos: THREE.Vector3;
     vehicleYaw: number;
+    /** How fast the camera closes in on cameraPos (1/s). */
+    follow: number;
+    /** Extra field of view, in degrees. */
+    fov: number;
   } | null;
   dispose: () => void;
 }
@@ -81,6 +114,7 @@ interface CarVisual {
   glbWheels: GlbWheel[];
   /** World metres per GLB unit, to turn road speed into wheel turns. */
   glbScale: number;
+  wheelRadius: number;
   targetLength: number;
   targetWidth: number;
   colorHex: number;
@@ -90,11 +124,11 @@ interface GlbWheel {
   steer: THREE.Object3D;
   spin: THREE.Object3D;
   front: boolean;
-  radius: number;
+  left: boolean;
+  baseY: number;
   axis: THREE.Vector3;
 }
 
-/** Collect the wheel pivots that the asset pipeline split out of each car model. */
 /** Display name of each model in the game (own names, no real brands). */
 const CAR_DISPLAY_NAME: Record<CarModelId, string> = {
   onix: 'Sardor sedan',
@@ -105,30 +139,45 @@ const CAR_DISPLAY_NAME: Record<CarModelId, string> = {
   malibu19: 'Toshkent sedan',
 };
 
-function collectGlbWheels(model: THREE.Object3D): GlbWheel[] {
+/** Collect the wheel pivots that the asset pipeline split out of each car model. */
+function collectGlbWheels(model: THREE.Object3D, carRoot: THREE.Object3D): GlbWheel[] {
   const out: GlbWheel[] = [];
+  const at = new THREE.Vector3();
+  carRoot.updateWorldMatrix(true, true);
   model.traverse((obj) => {
-    const ud = obj.userData as { kcWheel?: boolean; front?: boolean; radius?: number; axis?: number[] };
+    const ud = obj.userData as { kcWheel?: boolean; front?: boolean; axis?: number[] };
     if (!ud.kcWheel || !obj.children[0]) return;
     out.push({
       steer: obj,
       spin: obj.children[0],
       front: Boolean(ud.front),
-      radius: Math.max(0.0001, ud.radius ?? 1),
+      left: carRoot.worldToLocal(obj.getWorldPosition(at)).x > 0,
+      baseY: obj.position.y,
       axis: new THREE.Vector3(...((ud.axis as [number, number, number]) ?? [1, 0, 0])).normalize(),
     });
   });
   return out;
 }
 
-/** Roll the wheels by the distance travelled and turn the front pair with the steering input. */
-function animateGlbWheels(cv: CarVisual, speed: number, steer: number, dt: number): void {
-  if (cv.glbWheels.length === 0) return;
+/** Roll the wheels by the distance travelled. */
+function rollWheels(cv: CarVisual, speed: number, dt: number): void {
   for (const w of cv.glbWheels) {
-    const r = w.radius * cv.glbScale;
-    w.spin.rotateOnAxis(w.axis, (speed * dt) / Math.max(0.05, r));
-    if (w.front) w.steer.rotation.y += (steer * 0.5 - w.steer.rotation.y) * Math.min(1, dt * 10);
+    w.spin.rotateOnAxis(w.axis, (speed * dt) / cv.wheelRadius);
+    if (w.front) w.steer.rotation.y *= Math.max(0, 1 - dt * 6);
   }
+  if (cv.fallbackGroup.visible) for (const w of cv.wheels) w.rotation.x += (speed / 0.31) * dt;
+}
+
+/** Steering, spinning, locking and spring travel of each wheel, as the physics has them. */
+function poseWheels(cv: CarVisual, car: CarPhysics, dt: number): void {
+  for (const w of cv.glbWheels) {
+    const st = car.wheels.find((k) => k.front === w.front && k.left === w.left);
+    if (!st) continue;
+    w.spin.rotateOnAxis(w.axis, (st.surface * dt) / cv.wheelRadius);
+    w.steer.position.y = w.baseY + st.lift / cv.glbScale;
+    if (w.front) w.steer.rotation.y = car.steerAngle;
+  }
+  if (cv.fallbackGroup.visible) for (const w of cv.wheels) w.rotation.x += (car.speed / 0.31) * dt;
 }
 
 interface TrafficCarState {
@@ -143,6 +192,8 @@ interface TrafficCarState {
   targetSpeed: number;
   parkedByPlayer: boolean;
   aiActive: boolean;
+  /** Knocked out of its lane; > 0 counts down until it drives on (s). */
+  dazed: number;
   visual: CarVisual;
 }
 
@@ -459,6 +510,7 @@ function createBrandFreeCar(
     lod: null,
     glbWheels: [],
     glbScale: 1,
+    wheelRadius: 0.3,
     wheels,
     headMats: [headMat],
     tailMats: [tailMat],
@@ -537,6 +589,7 @@ export function buildTransportSystem(
 ): TransportHandle {
   const group = new THREE.Group();
   group.name = 'stage10_transport';
+  const touchScreen = isTouchDevice();
 
   const geos: THREE.BufferGeometry[] = [];
   const mats: THREE.Material[] = [];
@@ -567,7 +620,7 @@ export function buildTransportSystem(
   let playerCarZ = 54.05;
   let playerCarYaw = -Math.PI * 0.5;
   playerCar.root.position.set(playerCarX, 0.072, playerCarZ);
-  playerCar.root.rotation.y = playerCarYaw;
+  playerCar.root.rotation.set(0, playerCarYaw, 0);
   const playerSpoilerSlot = new THREE.Group();
   playerCar.root.add(playerSpoilerSlot);
   group.add(playerCar.root);
@@ -623,6 +676,7 @@ export function buildTransportSystem(
       targetSpeed: spec.speed,
       parkedByPlayer: false,
       aiActive: true,
+      dazed: 0,
       visual,
     };
   });
@@ -634,7 +688,7 @@ export function buildTransportSystem(
     const lod = new CarLod(modelId, cv.targetLength, look, (level, scale) => {
       cv.headMats = lod.headMats;
       cv.tailMats = lod.tailMats;
-      cv.glbWheels.push(...collectGlbWheels(level));
+      cv.glbWheels.push(...collectGlbWheels(level, cv.root));
       cv.glbScale = scale;
       cv.fallbackGroup.visible = false;
       onLevel?.();
@@ -642,6 +696,7 @@ export function buildTransportSystem(
     cv.lod?.dispose();
     cv.lod = lod;
     cv.glbWheels.length = 0;
+    cv.wheelRadius = CAR_TUNING[modelId].wheelRadius;
     lod.setCastShadow(lastShadowCast === true);
     cv.glbSlot.rotation.y = CAR_CATALOG[modelId].forwardZRotY;
     cv.glbSlot.add(lod.object);
@@ -666,7 +721,16 @@ export function buildTransportSystem(
   // Active state
   let activeVehicle: VehicleKind | null = null;
   let drivenCarIndex = -1; // -1 = Sardor playerCar, >=0 = trafficCars[idx]
-  let carSpeed = 0;
+  /** Physics of the car being driven, or of one still rolling after its driver got out. */
+  let car: CarPhysics | null = null;
+  let coasting = 0;
+  let camYaw = 0;
+  let camDist = 5.9;
+  let camSettle = 0;
+  let camShake = 0;
+  let camTime = 0;
+  const skids = new SkidMarks(0.079);
+  group.add(skids.mesh);
   let lastLightState: 'green' | 'yellow' | 'red' = 'green';
   let hijack: HijackAnim | null = null;
   const ejectedDrivers: EjectedDriver[] = [];
@@ -705,15 +769,128 @@ export function buildTransportSystem(
       playerCarZ = z;
       playerCarYaw = yaw;
       playerCar.root.position.set(x, 0.072, z);
-      playerCar.root.rotation.y = yaw;
+      playerCar.root.rotation.set(0, yaw, 0);
     } else {
       const tc = trafficCars[idx];
       tc.x = x;
       tc.z = z;
       tc.yaw = yaw;
       tc.visual.root.position.set(x, 0.072, z);
-      tc.visual.root.rotation.y = yaw;
+      tc.visual.root.rotation.set(0, yaw, 0);
     }
+  };
+
+  const modelOf = (idx: number): CarModelId => (idx === -1 ? playerModelId : trafficSpecs[idx].modelId);
+
+  const startCar = (idx: number) => {
+    const info = getCarTransform(idx);
+    const m = 0.9;
+    car = new CarPhysics(modelOf(idx), 0.072, info.x, info.z, info.yaw,
+      mapMode === 'highway'
+        ? { minX: -224 - m, maxX: 224 + m, minZ: -72 - m, maxZ: 72 + m }
+        : { minX: -116 - m, maxX: 116 + m, minZ: 46.5 - m, maxZ: 108.5 + m });
+    coasting = 0;
+    camYaw = info.yaw;
+    camDist = 5.9;
+    camSettle = 0;
+  };
+
+  /** Ends the simulation and leaves the car standing where it is. */
+  const parkCar = () => {
+    if (!car) return;
+    const { visual } = getCarTransform(drivenCarIndex);
+    for (const w of visual.glbWheels) w.steer.position.y = w.baseY;
+    setCarPos(drivenCarIndex, car.position.x, car.position.z, car.yaw);
+    trafficCars.forEach((tc) => {
+      if (tc.dazed > 0) tc.speed = 0;
+    });
+    car = null;
+    coasting = 0;
+  };
+
+  /** One frame of the driven (or still rolling) car, with everything around it that it can hit. */
+  const stepCar = (dt: number, input: VehicleInput | null) => {
+    if (!car) return;
+    const info = getCarTransform(drivenCarIndex);
+    const near: OtherCar[] = [];
+    for (let j = -1; j < trafficCars.length; j++) {
+      if (j === drivenCarIndex || (j >= 0 && !trafficCars[j].visual.root.visible)) continue;
+      const o = getCarTransform(j);
+      if (!car.struck(j) && Math.hypot(o.x - info.x, o.z - info.z) > 45) continue;
+      const tc = j >= 0 ? trafficCars[j] : null;
+      near.push({ key: j, x: o.x, z: o.z, yaw: o.yaw, speed: tc?.aiActive ? tc.speed : 0, mass: CAR_TUNING[modelOf(j)].mass, halfL: o.halfL, halfW: o.halfW });
+    }
+    car.setOthers(near);
+
+    const pedal = input ? input.throttle : 0;
+    car.update(
+      dt,
+      input
+        ? {
+            gas: Math.max(0, pedal) * (input.fullGas ? 1 : 0.72),
+            brake: Math.max(0, -pedal),
+            steer: input.steer,
+            handbrake: input.handbrake,
+          }
+        : { gas: 0, brake: car.speed > 0.6 ? 0.7 : 0, steer: 0, handbrake: Math.abs(car.speed) < 2 },
+      activeColliders,
+    );
+
+    for (const o of near) {
+      const hit = car.struck(o.key);
+      if (!hit) continue;
+      setCarPos(o.key, hit.x, hit.z, hit.yaw);
+      const stopped = hit.speed < 0.15;
+      if (o.key >= 0) {
+        trafficCars[o.key].speed = 0;
+        if (!stopped) trafficCars[o.key].dazed = 2.4;
+      }
+      if (stopped) car.release(o.key);
+    }
+
+    const crash = car.takeCrash();
+    if (crash && crash.speed > 0.8) {
+      camShake = Math.max(camShake, Math.min(0.28, crash.speed * 0.02));
+      callbacks.onCrash?.(crash.speed);
+      if (input && crash.speed > 2.5 && crashToastCooldown <= 0) {
+        crashToastCooldown = 1.2;
+        callbacks.onStatusToast(crash.car ? 'Avtomobilga urildingiz!' : 'To‘qnashuv!');
+      }
+    }
+
+    setCarPos(drivenCarIndex, car.position.x, car.position.z, car.yaw);
+    info.visual.root.position.set(car.position.x, car.position.y, car.position.z);
+    info.visual.root.quaternion.set(car.quaternion.x, car.quaternion.y, car.quaternion.z, car.quaternion.w);
+    poseWheels(info.visual, car, dt);
+    skids.update(car.wheels);
+  };
+
+  /** Longest clear distance for the chase camera behind the car, so it never sits inside a wall. */
+  const clearBehind = (x: number, z: number, dx: number, dz: number, want: number): number => {
+    let best = want;
+    for (const [x0, z0, x1, z1, y0, y1] of activeColliders) {
+      if (y1 < 1.7 || y0 > 2.4) continue;
+      let t0 = 0;
+      let t1 = best;
+      if (Math.abs(dx) < 1e-5) {
+        if (x < x0 || x > x1) continue;
+      } else {
+        const a = (x0 - x) / dx;
+        const b = (x1 - x) / dx;
+        t0 = Math.max(t0, Math.min(a, b));
+        t1 = Math.min(t1, Math.max(a, b));
+      }
+      if (Math.abs(dz) < 1e-5) {
+        if (z < z0 || z > z1) continue;
+      } else {
+        const a = (z0 - z) / dz;
+        const b = (z1 - z) / dz;
+        t0 = Math.max(t0, Math.min(a, b));
+        t1 = Math.min(t1, Math.max(a, b));
+      }
+      if (t0 < t1 && t0 > 0.3) best = Math.min(best, t0 - 0.35);
+    }
+    return Math.max(2.4, best);
   };
 
   const startHijackAnimation = (idx: number) => {
@@ -724,7 +901,7 @@ export function buildTransportSystem(
       trafficCars[idx].parkedByPlayer = true;
       trafficCars[idx].aiActive = false;
     }
-    carSpeed = 0;
+    if (car) parkCar();
     const doorRightX = Math.cos(info.yaw);
     const doorRightZ = -Math.sin(info.yaw);
     const doorX = info.x + doorRightX * 1.48;
@@ -764,7 +941,7 @@ export function buildTransportSystem(
     };
     callbacks.onEnterVehicle('car', info.name);
     callbacks.onStatusToast(
-      isAiCar ? 'Hoy, to‘xta! Bu mening mashinam!' : `${info.name} · W/S/A/D, E — chiqish`,
+      isAiCar ? 'Hoy, to‘xta! Bu mening mashinam!' : touchScreen ? info.name : `${info.name} · W A S D, Space — qo‘l tormozi, E — chiqish`,
     );
   };
 
@@ -786,7 +963,7 @@ export function buildTransportSystem(
         bikeSpeed = 0;
         const name = callbacks.hasOwnedBicycle() ? 'Shaxsiy velosiped' : 'Maktab velosipedi';
         callbacks.onEnterVehicle('bike', name);
-        callbacks.onStatusToast(`${name} · E — tushish`);
+        callbacks.onStatusToast(touchScreen ? name : `${name} · E — tushish`);
       },
     },
     ['global'],
@@ -834,8 +1011,9 @@ export function buildTransportSystem(
       hijack = null;
     }
     activeVehicle = null;
+    parkCar();
+    skids.clear();
     drivenCarIndex = -1;
-    carSpeed = 0;
     bikeSpeed = 0;
     mapMode = mode;
 
@@ -845,7 +1023,7 @@ export function buildTransportSystem(
       playerCarZ = 3.2;
       playerCarYaw = Math.PI * 0.5;
       playerCar.root.position.set(playerCarX, 0.072, playerCarZ);
-      playerCar.root.rotation.y = playerCarYaw;
+      playerCar.root.rotation.set(0, playerCarYaw, 0);
       trafficCars.forEach((tc, i) => {
         const sp = trafficSpecs[i];
         tc.laneZ = sp.hwyLaneZ;
@@ -855,8 +1033,9 @@ export function buildTransportSystem(
         tc.speed = sp.speed;
         tc.parkedByPlayer = false;
         tc.aiActive = true;
+        tc.dazed = 0;
         tc.visual.root.position.set(tc.x, 0.072, tc.z);
-        tc.visual.root.rotation.y = tc.yaw;
+        tc.visual.root.rotation.set(0, tc.yaw, 0);
       });
     } else {
       bike.root.visible = true;
@@ -867,7 +1046,7 @@ export function buildTransportSystem(
       playerCarZ = 54.05;
       playerCarYaw = -Math.PI * 0.5;
       playerCar.root.position.set(playerCarX, 0.072, playerCarZ);
-      playerCar.root.rotation.y = playerCarYaw;
+      playerCar.root.rotation.set(0, playerCarYaw, 0);
       trafficCars.forEach((tc, i) => {
         const sp = trafficSpecs[i];
         tc.laneZ = sp.schoolLaneZ;
@@ -877,8 +1056,9 @@ export function buildTransportSystem(
         tc.speed = sp.speed;
         tc.parkedByPlayer = false;
         tc.aiActive = true;
+        tc.dazed = 0;
         tc.visual.root.position.set(tc.x, 0.072, tc.z);
-        tc.visual.root.rotation.y = tc.yaw;
+        tc.visual.root.rotation.set(0, tc.yaw, 0);
       });
     }
   };
@@ -942,9 +1122,11 @@ export function buildTransportSystem(
       callbacks.onExitVehicle('bike', sideX, 0.06, sideZ, bikeYaw);
     } else {
       const info = getCarTransform(drivenCarIndex);
-      const sideX = info.x + Math.cos(info.yaw) * 1.65;
-      const sideZ = info.z - Math.sin(info.yaw) * 1.65;
-      carSpeed = 0;
+      // The driver's door, or the other side when a wall is there.
+      const side = isBoxBlocked(info.x + Math.cos(info.yaw) * 1.65, info.z - Math.sin(info.yaw) * 1.65, 0.3, activeColliders) ? -1 : 1;
+      const sideX = info.x + Math.cos(info.yaw) * 1.65 * side;
+      const sideZ = info.z - Math.sin(info.yaw) * 1.65 * side;
+      coasting = 5;
       callbacks.onExitVehicle('car', sideX, 0.072, sideZ, info.yaw);
     }
   };
@@ -963,8 +1145,11 @@ export function buildTransportSystem(
     return {
       kind: 'car',
       name: info.name,
-      speedKmh: Math.round(Math.abs(carSpeed) * 3.6),
+      speedKmh: Math.round(Math.abs(car?.speed ?? 0) * 3.6),
       lightState: lastLightState,
+      gear: car?.gear === -1 ? 'R' : car && car.speed > 1 ? String(car.gear) : 'D',
+      revs: car ? Math.round((car.rpm / CAR_TUNING[car.model].redlineRpm) * 20) / 20 : 0,
+      handbrake: car?.handbrake ?? false,
     };
   };
 
@@ -1085,7 +1270,18 @@ export function buildTransportSystem(
         continue;
       }
 
-      let wantSpeed = tc.targetSpeed;
+      if (tc.dazed > 0) {
+        // Just been hit: lights on, engine stalled, then back to its lane.
+        tc.dazed -= clampedDt;
+        tc.visual.tailMats.forEach((m) => {
+          m.emissiveIntensity = 3.2;
+        });
+        continue;
+      }
+
+      const laneYaw = tc.dir === 1 ? Math.PI * 0.5 : -Math.PI * 0.5;
+      const offLane = Math.abs(tc.z - tc.laneZ) > 0.03 || Math.abs(Math.sin(tc.yaw - laneYaw)) > 0.02 || Math.cos(tc.yaw - laneYaw) < 0;
+      let wantSpeed = offLane ? Math.min(4.5, tc.targetSpeed) : tc.targetSpeed;
       if (mapMode === 'school') {
         const stopLineX = tc.dir === 1 ? -8.2 : 8.2;
         const distToStop = (stopLineX - tc.x) * tc.dir;
@@ -1119,18 +1315,25 @@ export function buildTransportSystem(
       if (tc.speed < wantSpeed) tc.speed = Math.min(wantSpeed, tc.speed + accel * clampedDt);
       else tc.speed = Math.max(wantSpeed, tc.speed - accel * clampedDt);
 
-      tc.x += tc.dir * tc.speed * clampedDt;
+      if (offLane) {
+        // Steer back to a point ahead in the lane.
+        const goal = Math.atan2(tc.dir * 6, tc.laneZ - tc.z);
+        const err = Math.atan2(Math.sin(goal - tc.yaw), Math.cos(goal - tc.yaw));
+        const most = (tc.speed / 4.2) * clampedDt;
+        tc.yaw += clamp(err, -most, most);
+        tc.x += Math.sin(tc.yaw) * tc.speed * clampedDt;
+        tc.z += Math.cos(tc.yaw) * tc.speed * clampedDt;
+      } else {
+        tc.z = tc.laneZ;
+        tc.yaw = laneYaw;
+        tc.x += tc.dir * tc.speed * clampedDt;
+      }
       if (tc.dir === 1 && tc.x > maxLoopX) tc.x = -maxLoopX;
       if (tc.dir === -1 && tc.x < -maxLoopX) tc.x = maxLoopX;
 
       tc.visual.root.position.set(tc.x, 0.072, tc.z);
-      tc.visual.root.rotation.y = tc.yaw;
-      animateGlbWheels(tc.visual, tc.speed, 0, clampedDt);
-      if (tc.visual.fallbackGroup.visible) {
-        tc.visual.wheels.forEach((w) => {
-          w.rotation.x += (tc.speed / 0.31) * clampedDt;
-        });
-      }
+      tc.visual.root.rotation.set(0, tc.yaw, 0);
+      rollWheels(tc.visual, tc.speed, clampedDt);
       tc.visual.headMats.forEach((m) => {
         m.emissiveIntensity = headIntensity;
       });
@@ -1148,6 +1351,13 @@ export function buildTransportSystem(
       playerCar.tailMats.forEach((m) => {
         m.emissiveIntensity = nightLevel > 0.25 ? 0.75 : 0.12;
       });
+    }
+
+    // A car whose driver just got out rolls to a stop by itself.
+    if (car && activeVehicle !== 'car') {
+      stepCar(clampedDt, null);
+      coasting -= clampedDt;
+      if (coasting <= 0 || Math.abs(car.speed) < 0.05) parkCar();
     }
 
     // --- 2) GTA-Style Carjack / Enter Animation Sequence ---
@@ -1202,9 +1412,9 @@ export function buildTransportSystem(
         drivenCarIndex = hijack.carIndex;
         hijack = null;
         activeVehicle = 'car';
-        carSpeed = 0;
+        startCar(drivenCarIndex);
       }
-      return { cameraPos: camPos, cameraLookAt: camLook, vehiclePos: vehiclePosOut, vehicleYaw: info.yaw };
+      return { cameraPos: camPos, cameraLookAt: camLook, vehiclePos: vehiclePosOut, vehicleYaw: info.yaw, follow: 9, fov: 0 };
     }
 
     // --- 3) Active Bicycle Riding ---
@@ -1237,93 +1447,46 @@ export function buildTransportSystem(
       camPos.set(bike.root.position.x - Math.sin(bikeYaw) * 3.2, bike.root.position.y + 1.85, bike.root.position.z - Math.cos(bikeYaw) * 3.2);
       camLook.set(bike.root.position.x + Math.sin(bikeYaw) * 2.5, bike.root.position.y + 1.15, bike.root.position.z + Math.cos(bikeYaw) * 2.5);
       vehiclePosOut.copy(bike.root.position);
-      return { cameraPos: camPos, cameraLookAt: camLook, vehiclePos: vehiclePosOut, vehicleYaw: bikeYaw };
+      return { cameraPos: camPos, cameraLookAt: camLook, vehiclePos: vehiclePosOut, vehicleYaw: bikeYaw, follow: 9, fov: 0 };
     }
 
-    // --- 4) Active Car Driving WITH SOLID CAR-TO-CAR BUMPER COLLISIONS! ---
-    if (activeVehicle === 'car') {
+    // --- 4) Active Car Driving ---
+    if (activeVehicle === 'car' && car) {
       const info = getCarTransform(drivenCarIndex);
+      if (!input.paused) stepCar(clampedDt, input);
       info.visual.headMats.forEach((m) => {
         m.emissiveIntensity = Math.max(0.85, headIntensity);
       });
-      const isBraking = input.throttle < 0;
       info.visual.tailMats.forEach((m) => {
-        m.emissiveIntensity = isBraking ? 3.6 : nightLevel > 0.25 ? 1.1 : 0.2;
+        m.emissiveIntensity = car!.braking ? 3.6 : nightLevel > 0.25 ? 1.1 : 0.2;
       });
 
-      const pSpecs = drivenCarIndex === -1 ? CAR_CATALOG[playerModelId].specs : null;
-      const spdMult = pSpecs ? pSpecs.speedMult : 1.0;
-      const accMult = pSpecs ? pSpecs.accelMult : 1.0;
-      const brkMult = pSpecs ? pSpecs.brakeMult : 1.0;
-      const strMult = pSpecs ? pSpecs.steerMult : 1.0;
-
-      const maxFwd = (input.sprint ? (mapMode === 'highway' ? 28.0 : 22.0) : 17.5) * spdMult;
-      const targetSpd = input.throttle > 0 ? input.throttle * maxFwd : input.throttle * 6.5 * brkMult;
-      const rate = input.throttle > 0 ? 2.8 * accMult : input.throttle < 0 ? 3.2 * brkMult : 1.6;
-      carSpeed += (targetSpd - carSpeed) * (1 - Math.exp(-rate * clampedDt));
-      if (Math.abs(carSpeed) < 0.08 && input.throttle === 0) carSpeed = 0;
-
-      const steerFactor = clamp(Math.abs(carSpeed) / 5.5, 0, 1) * (carSpeed >= 0 ? 1 : -1);
-      const nextYaw = info.yaw + input.steer * steerFactor * 1.48 * strMult * clampedDt;
-
-      const minX = mapMode === 'highway' ? -224 : -116;
-      const maxX = mapMode === 'highway' ? 224 : 116;
-      const minZ = mapMode === 'highway' ? -72 : 46.5;
-      const maxZ = mapMode === 'highway' ? 72 : 108.5;
-
-      let nx = clamp(info.x + Math.sin(nextYaw) * carSpeed * clampedDt, minX, maxX);
-      let nz = clamp(info.z + Math.cos(nextYaw) * carSpeed * clampedDt, minZ, maxZ);
-
-      if (isBoxBlocked(nx, nz, 1.0, activeColliders)) {
-        if (Math.abs(carSpeed) > 3 && crashToastCooldown <= 0) {
-          crashToastCooldown = 1.2;
-          callbacks.onStatusToast('To‘qnashuv!');
-        }
-        nx = info.x;
-        nz = info.z;
-        carSpeed *= -0.25;
-      }
-
-      // Check solid car-to-car bumper collisions against EVERY other car!
-      for (let j = -1; j < trafficCars.length; j++) {
-        if (j === drivenCarIndex) continue;
-        if (j >= 0 && !trafficCars[j].visual.root.visible) continue;
-        const other = getCarTransform(j);
-        const dx = nx - other.x;
-        const dz = nz - other.z;
-        const minDist = (info.halfL + other.halfL) * 0.68;
-        const dist = Math.hypot(dx, dz);
-        if (dist < minDist && dist > 0.001) {
-          const ux = dx / dist;
-          const uz = dz / dist;
-          const overlap = minDist - dist;
-          nx += ux * overlap * 0.72;
-          nz += uz * overlap * 0.72;
-          // Push struck car slightly along impact vector and halt it briefly!
-          setCarPos(j, other.x - ux * overlap * 0.35, other.z - uz * overlap * 0.35, other.yaw);
-          if (j >= 0) {
-            trafficCars[j].speed = 0;
-          }
-          if (Math.abs(carSpeed) > 2.2 && crashToastCooldown <= 0) {
-            crashToastCooldown = 1.1;
-            callbacks.onStatusToast('Avtomobilga urildingiz!');
-          }
-          carSpeed *= -0.22;
-        }
-      }
-
-      setCarPos(drivenCarIndex, nx, nz, nextYaw);
-      animateGlbWheels(info.visual, carSpeed, input.steer, clampedDt);
-      if (info.visual.fallbackGroup.visible) {
-        info.visual.wheels.forEach((w) => {
-          w.rotation.x += (carSpeed / 0.31) * clampedDt;
-        });
-      }
-
-      camPos.set(nx - Math.sin(nextYaw) * 5.9, 2.62, nz - Math.cos(nextYaw) * 5.9);
-      camLook.set(nx + Math.sin(nextYaw) * 3.5, 1.05, nz + Math.cos(nextYaw) * 3.5);
-      vehiclePosOut.set(nx, 0.072, nz);
-      return { cameraPos: camPos, cameraLookAt: camLook, vehiclePos: vehiclePosOut, vehicleYaw: nextYaw };
+      // Chase camera: swings round after the car, looks into slides, and backs off with speed.
+      const spec = CAR_CATALOG[car.model];
+      const v = Math.abs(car.speed);
+      const goal = car.yaw + (car.speed > 3 ? clamp(car.drift, -0.9, 0.9) * 0.5 : 0);
+      const turn = Math.atan2(Math.sin(goal - camYaw), Math.cos(goal - camYaw));
+      camYaw += turn * (1 - Math.exp(-(3.4 + v * 0.09) * clampedDt));
+      const dx = -Math.sin(camYaw);
+      const dz = -Math.cos(camYaw);
+      const { x: cx, y: cy, z: cz } = car.position;
+      const free = clearBehind(cx, cz, dx, dz, 3.7 + spec.defaultLength * 0.5 + v * 0.045);
+      camDist += (free - camDist) * (1 - Math.exp(-(free < camDist ? 14 : 2.6) * clampedDt));
+      camTime += clampedDt;
+      camShake *= Math.exp(-6 * clampedDt);
+      camSettle = Math.min(1, camSettle + clampedDt);
+      const height = spec.defaultHeight + 1.12;
+      camPos.set(cx + dx * camDist + Math.sin(camTime * 61) * camShake, height + Math.sin(camTime * 47) * camShake, cz + dz * camDist);
+      camLook.set(cx - dx * 3.2, 1.02 + (cy - 0.072) * 0.5, cz - dz * 3.2);
+      vehiclePosOut.set(cx, 0.072, cz);
+      return {
+        cameraPos: camPos,
+        cameraLookAt: camLook,
+        vehiclePos: vehiclePosOut,
+        vehicleYaw: car.yaw,
+        follow: 9 + camSettle * 60,
+        fov: Math.min(11, v * 0.3),
+      };
     }
 
     return null;
@@ -1339,6 +1502,7 @@ export function buildTransportSystem(
     if (hijack?.standIn) group.remove(hijack.standIn.root);
     hijack = null;
     allCarVisuals.forEach((cv) => cv.lod?.dispose());
+    skids.dispose();
     geos.forEach((g) => g.dispose());
     mats.forEach((m) => m.dispose());
   };
@@ -1346,6 +1510,18 @@ export function buildTransportSystem(
   return {
     group,
     getActiveVehicle,
+    getCarSound: () => {
+      if (!car || activeVehicle !== 'car') return null;
+      const t = CAR_TUNING[car.model];
+      return {
+        model: car.model,
+        revs: clamp((car.rpm - t.idleRpm) / (t.redlineRpm - t.idleRpm), 0, 1),
+        throttle: car.throttle,
+        speed: Math.abs(car.speed),
+        squeal: car.squeal,
+      };
+    },
+    slowCar: (share) => car?.slow(share),
     isRiding: () => activeVehicle !== null || hijack !== null,
     isAnimatingEnter: () => hijack !== null,
     exitCurrentVehicle,

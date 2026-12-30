@@ -40,3 +40,10 @@ O'quvchilar, o'qituvchilar, qorovul va farrosh: Microsoft Rocketbox avatarlari (
 ## Voices
 
 Spoken lines of the story in `public/audio/voice/` were made by the project owner with VoiceLab (voicelab.uz) text-to-speech, voices Xurshid, Abdulhay Otaxo'jayev, Safiya, Gulbahor and Nozima.
+
+## Mashina tovushlari (public/audio/car)
+
+Hammasi haqiqiy yozuv, CC0 1.0, "game-sound-effects" npm to'plami (ChrisWu132/game-sfx) orqali olingan:
+
+- `skid.mp3`: Freesound mualliflari yozuvi, FSD50K to'plamining CC0 qismidan (`tire_skid-2`), takrorlanadigan qilib kesilgan (`docs/tools/loop-audio.py`).
+- `crash1.mp3`, `crash2.mp3`: OpenGameArt mualliflari yozuvlari (`car_crash-1`, `car_crash-2`).

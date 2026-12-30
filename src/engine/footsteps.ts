@@ -39,6 +39,11 @@ export class FootstepSynth {
     }
   }
 
+  /** The page's one audio context, once the first key press or tap has created it. */
+  public getContext(): AudioContext | null {
+    return this.ctx;
+  }
+
   public unlock(): void {
     if (!this.enabled) return;
     try {

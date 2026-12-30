@@ -1,10 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE_DEBUG from 'three';
 import {
-  ChevronLeft as DriveLeft,
-  ChevronRight as DriveRight,
-  ChevronsUp as DriveGas,
-  ChevronsDown as DriveBrake,
   AppWindow,
   Archive,
   ArchiveRestore,
@@ -64,6 +60,7 @@ import {
   X,
   Route,
 } from 'lucide-react';
+import { DrivePads } from './DrivePads';
 import { SPOTS } from '../engine/constants';
 import { SchoolEngine } from '../engine/schoolEngine';
 import { gameClock } from '../sim/gameClock';
@@ -346,21 +343,7 @@ export default function SchoolWalkthrough() {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<SchoolEngine | null>(null);
   const isTouchDevice = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
-  const drivePads = useRef({ gas: false, brake: false, left: false, right: false });
-  const setDrivePad = (k: 'gas' | 'brake' | 'left' | 'right', on: boolean) => {
-    drivePads.current[k] = on;
-    const d = drivePads.current;
-    engineRef.current?.setTouchDrive((d.gas ? 1 : 0) - (d.brake ? 1 : 0), (d.left ? 1 : 0) - (d.right ? 1 : 0));
-  };
-
   const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
-  const hasVehicle = !!hud.vehicle;
-  useEffect(() => {
-    if (!hasVehicle) {
-      drivePads.current = { gas: false, brake: false, left: false, right: false };
-      engineRef.current?.setTouchDrive(0, 0);
-    }
-  }, [hasVehicle]);
   const [settings, setSettings] = useState<UserSettings>(INITIAL_SETTINGS);
   const [joy, setJoy] = useState<JoystickState>({ active: false, ox: 0, oy: 0, dx: 0, dy: 0 });
   const [pointerLocked, setPointerLocked] = useState(false);
@@ -1075,8 +1058,12 @@ export default function SchoolWalkthrough() {
       )}
 
       {/* Stage 10 Active Vehicle Speedometer & Exit Pill */}
-      {started && hud.vehicle && !pcSession && !hud.phoneOpen && (
-        <div className="fixed bottom-20 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 rounded-xl bg-[#0d141f]/92 border border-sky-400/40 px-4 py-2 text-white shadow-2xl">
+      {started && hud.vehicle && !hud.paused && !pcSession && !hud.phoneOpen && (
+        <div
+          className={`fixed left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 whitespace-nowrap rounded-xl bg-[#0d141f]/85 border border-sky-400/40 pl-4 pr-2 py-1.5 text-white shadow-2xl ${
+            isTouchDevice ? 'bottom-4 portrait:bottom-48' : 'bottom-4'
+          }`}
+        >
           {hud.vehicle.kind === 'bike' ? (
             <Bike className="w-5 h-5 text-sky-300 shrink-0" aria-hidden="true" />
           ) : (
@@ -1093,6 +1080,25 @@ export default function SchoolWalkthrough() {
               <span className="text-[10px] text-slate-300">km/soat</span>
             </div>
           </div>
+          {hud.vehicle.gear && (
+            <div className="flex items-center gap-2" title="Uzatma">
+              <span
+                className={`w-6 text-center font-mono-data text-lg font-bold leading-none ${
+                  hud.vehicle.handbrake ? 'text-amber-300' : 'text-sky-200'
+                }`}
+              >
+                {hud.vehicle.gear}
+              </span>
+              <span className="relative block w-14 h-1.5 rounded-full bg-white/15 overflow-hidden">
+                <span
+                  className={`absolute inset-y-0 left-0 w-full origin-left ${
+                    (hud.vehicle.revs ?? 0) > 0.9 ? 'bg-rose-400' : 'bg-sky-300'
+                  }`}
+                  style={{ transform: `scaleX(${Math.min(1, hud.vehicle.revs ?? 0)})` }}
+                />
+              </span>
+            </div>
+          )}
           <span
             title="Svetofor"
             className={`w-2.5 h-2.5 rounded-full shrink-0 ${
@@ -1106,64 +1112,35 @@ export default function SchoolWalkthrough() {
           <button
             type="button"
             onClick={() => engineRef.current?.exitVehicle()}
-            className="inline-flex items-center gap-1 rounded-lg bg-white/10 hover:bg-white/20 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer"
+            aria-label="Tushish"
+            title="Tushish (E)"
+            className="inline-flex items-center gap-1.5 h-10 rounded-lg bg-white/10 hover:bg-white/20 px-3 text-xs font-semibold text-white cursor-pointer"
           >
-            <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>E</span>
+            <LogOut className="w-4 h-4" aria-hidden="true" />
+            {!isTouchDevice && <span>E</span>}
+          </button>
+          <button
+            type="button"
+            title="Pauza (Esc)"
+            aria-label="Pauza"
+            onClick={() => {
+              setPauseView('menu');
+              setOpenPanel('none');
+              engineRef.current?.setPaused(true);
+            }}
+            className="-ml-1 w-10 h-10 flex items-center justify-center rounded-lg text-slate-200 hover:bg-white/10 cursor-pointer"
+          >
+            <Pause className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
       )}
 
       {/* Touch driving pads: steering bottom-left, pedals bottom-right */}
-      {started && hud.vehicle && isTouchDevice && !pcSession && !hud.phoneOpen && (
-        <>
-          <div className="fixed bottom-6 left-5 z-30 flex gap-3">
-            {(
-              [
-                ['left', DriveLeft],
-                ['right', DriveRight],
-              ] as const
-            ).map(([k, Icon]) => (
-              <button
-                key={k}
-                type="button"
-                onPointerDown={(e) => {
-                  e.currentTarget.setPointerCapture(e.pointerId);
-                  setDrivePad(k, true);
-                }}
-                onPointerUp={() => setDrivePad(k, false)}
-                onPointerCancel={() => setDrivePad(k, false)}
-                onContextMenu={(e) => e.preventDefault()}
-                className="w-16 h-16 flex items-center justify-center rounded-full bg-[#101822]/70 border-2 border-white/30 text-white active:bg-sky-500/60 touch-none select-none"
-              >
-                <Icon className="w-8 h-8" aria-hidden="true" />
-              </button>
-            ))}
-          </div>
-          <div className="fixed bottom-6 right-5 z-30 flex items-end gap-3">
-            {(
-              [
-                ['brake', DriveBrake, 'w-16 h-16 bg-rose-900/70 border-rose-300/50'],
-                ['gas', DriveGas, 'w-[72px] h-24 bg-emerald-900/70 border-emerald-300/50'],
-              ] as const
-            ).map(([k, Icon, cls]) => (
-              <button
-                key={k}
-                type="button"
-                onPointerDown={(e) => {
-                  e.currentTarget.setPointerCapture(e.pointerId);
-                  setDrivePad(k, true);
-                }}
-                onPointerUp={() => setDrivePad(k, false)}
-                onPointerCancel={() => setDrivePad(k, false)}
-                onContextMenu={(e) => e.preventDefault()}
-                className={`${cls} flex items-center justify-center rounded-2xl border-2 text-white active:brightness-150 touch-none select-none`}
-              >
-                <Icon className="w-8 h-8" aria-hidden="true" />
-              </button>
-            ))}
-          </div>
-        </>
+      {started && hud.vehicle && isTouchDevice && !hud.paused && !pcSession && !hud.phoneOpen && (
+        <DrivePads
+          car={hud.vehicle.kind === 'car'}
+          onDrive={(throttle, steer, handbrake) => engineRef.current?.setTouchDrive(throttle, steer, handbrake)}
+        />
       )}
 
       {/* Contextual Icon-Only Action Prompt ([E] + Lucide SVG icon) */}
@@ -1591,7 +1568,7 @@ export default function SchoolWalkthrough() {
       )}
 
       {/* Bottom-Center Icon-Only Collapsible HUD Dock */}
-      {started && !hud.paused && !errorMsg && !pcSession && !hud.busy && (
+      {started && !hud.paused && !errorMsg && !pcSession && !hud.busy && !hud.vehicle && (
         <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1.5 rounded-xl border border-white/15 bg-[#101822]/90 p-1.5 shadow-2xl">
           {!hudCollapsed ? (
             <>

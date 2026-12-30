@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CarAudio } from './carAudio';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { clamp, FH, floorY, L1, NF, SPOTS } from './constants';
@@ -466,6 +467,7 @@ export class SchoolEngine {
   private lastTime = 0;
   private elapsed = 0;
   private hudTimer = 0;
+  private readonly carAudio = new CarAudio();
   private contextLost = false;
   private isPreloading = false;
   private preloadGen = 0;
@@ -780,6 +782,7 @@ export class SchoolEngine {
         this.emitHud();
       },
       onStatusToast: (msg) => this.showToast(msg),
+      onCrash: (speed) => this.carAudio.crash(speed),
     });
     this.scene.add(this.transport.group);
 
@@ -1915,9 +1918,10 @@ export class SchoolEngine {
   }
 
   /** On-screen touch pedals and steering buttons (each -1..1, steer +left). */
-  private touchDrive = { throttle: 0, steer: 0 };
+  private touchDrive = { throttle: 0, steer: 0, handbrake: false };
 
-  public setTouchDrive(throttle: number, steer: number): void {
+  public setTouchDrive(throttle: number, steer: number, handbrake = false): void {
+    this.touchDrive.handbrake = handbrake;
     this.touchDrive.throttle = throttle;
     this.touchDrive.steer = steer;
   }
@@ -2927,7 +2931,7 @@ export class SchoolEngine {
     if (e.code === 'Space') {
       if (!this.fly && this.started) {
         e.preventDefault();
-        this.triggerJump();
+        if (!this.transport?.isRiding()) this.triggerJump();
       }
     } else if (e.code === 'KeyE' && !e.repeat && !this.fly) {
       this.triggerInteraction();
@@ -3959,6 +3963,7 @@ export class SchoolEngine {
         const tlPhase = this.streetYard?.getTrafficLightPhase() ?? 'green';
         let throttle = 0;
         let steer = 0;
+        let handbrake = false;
         if (this.transport.isRiding() && this.started && !this.paused && !this.phoneOpen) {
           if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) throttle += 1;
           if (this.keys.has('KeyS') || this.keys.has('ArrowDown')) throttle -= 1;
@@ -3972,6 +3977,7 @@ export class SchoolEngine {
           steer += this.touchDrive.steer;
           throttle = clamp(throttle, -1, 1);
           steer = clamp(steer, -1, 1);
+          handbrake = this.keys.has('Space') || this.touchDrive.handbrake;
         }
         const rideCam = this.transport.update(
           dt,
@@ -3983,7 +3989,15 @@ export class SchoolEngine {
             throttle,
             steer,
             sprint: this.run || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'),
+            fullGas: this.run || this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchDrive.throttle > 0,
+            handbrake,
+            paused: this.paused,
           },
+        );
+        this.carAudio.update(
+          this.footsteps.getContext(),
+          this.transport.getCarSound(),
+          this.settings.sound && this.started && !this.paused,
         );
         if (this.mapMode === 'highway') this.highwayCity?.update(dt);
         if (rideCam) {
@@ -3992,11 +4006,18 @@ export class SchoolEngine {
             const vHud = this.transport.getActiveVehicle();
             if (vHud && this.highwayCity.checkPoleImpact(rideCam.vehiclePos.x, rideCam.vehiclePos.z, rideCam.vehicleYaw, vHud.speedKmh)) {
               this.showToast('Ustun urilib quladi!');
+              this.transport.slowCar(0.18);
             }
           }
           this.yaw = rideCam.vehicleYaw + Math.PI;
           this.smoothEyeY = rideCam.vehiclePos.y;
-          const lerpAmt = 1 - Math.exp(-9 * dt);
+          const lerpAmt = 1 - Math.exp(-rideCam.follow * dt);
+          const rideFov = this.settings.fov + rideCam.fov;
+          if (Math.abs(rideFov - this.currentFov) > 0.02) {
+            this.currentFov += (rideFov - this.currentFov) * (1 - Math.exp(-4 * dt));
+            this.camera.fov = this.currentFov;
+            this.camera.updateProjectionMatrix();
+          }
           this.camera.position.lerp(rideCam.cameraPos, lerpAmt);
           this.camera.lookAt(rideCam.cameraLookAt);
         }
@@ -4148,6 +4169,7 @@ export class SchoolEngine {
     window.clearTimeout(this.fenceTimerId);
     this.unbindEvents();
     this.footsteps.dispose();
+    this.carAudio.dispose();
 
     if (document.pointerLockElement === this.renderer?.domElement) {
       document.exitPointerLock?.();
