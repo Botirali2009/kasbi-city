@@ -30,13 +30,13 @@ def ribbon(X,u0,uw,alpha,shade,v0=.98,v1=.02):
             q=b+i*m+j;t=[[q,q+m,q+1],[q+1,q+m,q+m+1]];T.extend(t if fl>0 else [x[::-1] for x in t])
 M=7;K=24;w=np.linspace(-1,1,M)
 def lock(s,a0,wd,h,lift,t0=1.,t1=.03,wave=.012,tip=1.):
-    t=np.linspace(0,1,K);v=t0+(t1-t0)*t;ph=rng.uniform(0,6.28);a=a0+wave*np.sin(ph+t*rng.uniform(4,7))+.035*np.exp(-t/.10)*(1-sm(a0,.0,.06))
+    t=np.linspace(0,1,K);v=t0+(t1-t0)*t;ph=rng.uniform(0,6.28);a=a0+wave*np.sin(ph+t*rng.uniform(4,7))+.062*np.exp(-t/.10)*(1-sm(a0,.0,.08))
     hw=wd*(.62+.38*np.sin(np.pi*np.clip(t*1.15,0,1)))*(1-(1-tip)*sm(t,.55,1))
     A=a[:,None]+hw[:,None]*w;Vv=np.repeat(v[:,None],M,1)+.004*w**2;p,m=at(s,A,Vv)
     root=sm(t,0,.10);end=1-sm(t,.86,1)
     o=-.0008+h*(1-w[None]**2)*root[:,None]*(.35+.65*end[:,None])+(lift*np.sin(np.pi*np.clip((1-v)/.62,0,1))**1.0*root)[:,None]
     fr=1-sm(a0,.25,.6);o=o+.0012+(.0058*fr*np.exp(-t/.24)+.0034*fr*np.exp(-(t-.5)**2/.035))[:,None]
-    X=p+m*o[...,None]
+    X=p+m*o[...,None];X[...,0]-=s*(.0062*np.exp(-(t/.07)**1.5))[:,None];X[...,0]=np.where(X[...,0]*s<-.0004,-s*.0004,X[...,0])
     al=(1-sm(abs(w),.80,1.)*.5)[None]*np.ones((K,1))*(1-(1-end)[:,None]*(1 if tip<1 else .25))
     st=(rng.uniform(.84,1.)*(.86+.14*(1-w[None]**2)))*(.78+.22*root[:,None]);ribbon(X,rng.uniform(.012,.20),.09,al,np.broadcast_to(st,al.shape))
 for s in(-1,1):
@@ -48,6 +48,13 @@ for s in(-1,1):
         n_=6;t=np.linspace(0,1,n_);ln=rng.uniform(.5,1.);v=v0+rng.uniform(-.006,.006)-.055*ln*t;a=.035-(.075*ln*rng.uniform(.75,1.1))*np.sin(t*1.5)
         ww=np.linspace(-1,1,3);hv=.011*(1-.7*t);p,m=at(s,np.repeat(a[:,None],3,1),v[:,None]+hv[:,None]*ww);X=p+m*(.0062-.0030*t)[:,None,None]
         al=np.array([.0,1.,.0])[None]*(1-sm(t,.15,1))[:,None]*rng.uniform(.55,.95);ribbon(X,rng.uniform(.5,.62),.05,al,np.full(al.shape,.9))
+# the parting: thin, with fine roots crossing it so it does not read as a bare line
+part=np.where(L==np.where(n==72)[0][0])[0];P[part,0]*=1.6;d_=P[part]-ctr;P[part]+=unit(d_)*(.0030*sm(P[part][:,2],.02,.09))[:,None]
+for v_ in np.linspace(-.02,.62,64):
+    s=rng.choice([-1,1]);n_=6;t=np.linspace(0,1,n_);a=v_+rng.uniform(-.012,.012)+rng.uniform(-.02,.03)*t
+    ww=np.linspace(-1,1,3);p,m=at(s,a[:,None]+.012*ww,np.repeat((1-.16*t)[:,None],3,1));fr=1-sm(v_,.25,.6)
+    X=p+m*(.0022+.0062*fr*np.exp(-t*.16/.23))[:,None,None];X[...,0]-=s*(.0034*(1-t)**2)[:,None]
+    al=np.array([.15,1.,.15])[None]*(sm(t,-.35,.35)*(1-sm(t,.55,1)))[:,None];ribbon(X,rng.uniform(.02,.2),.05,al,np.full(al.shape,.92))
 def curve(pts,t):
     from scipy.interpolate import CubicSpline
     pts=np.array(pts,float);d=np.r_[0,np.cumsum(np.linalg.norm(np.diff(pts,axis=0),axis=1))];return CubicSpline(d/d[-1],pts)(t)
@@ -63,6 +70,8 @@ for s in(-1,1):
 # keep the cap (a little darker, it is the shade between the locks) and the hairline fringe; drop the flat strips and the old wisps
 drop=np.isin(L,np.where((n==160)|((n==48)))[0]);keepF=F[~drop[F[:,0]]];C0[cap,:3]*=.86
 b=len(P);V=np.r_[P,np.concatenate(V)];UV=np.r_[U,np.concatenate(UV)];NN=np.r_[N,np.concatenate(NN)];CC=np.r_[C0,np.concatenate(CC)];T=np.r_[keepF,np.array(T)+b]
+# no pointed tooth where the parting meets the forehead
+q=(V[:,2]>.1)&(V[:,1]>1.570)&(V[:,1]<1.598);wx=1-sm(abs(V[:,0]),.004,.013);dy=np.where(q,(1.598-V[:,1])*.52*wx,0);V[:,1]+=dy;V[:,2]-=dy*.25
 use=np.unique(T);mp=np.full(len(V),-1);mp[use]=np.arange(len(use));print('hair tris',len(T))
 out={'hair':dict(v=V[use].ravel().tolist(),u=UV[use].ravel().tolist(),n=NN[use].ravel().tolist(),c=np.round(CC[use].clip(0,1)*255).astype(int).ravel().tolist(),i=mp[T].ravel().tolist())}
 # sweater: soft folds, shallow, none near the scarf; the seams stay closed because the offset depends on position only
