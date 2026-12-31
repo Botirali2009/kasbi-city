@@ -50,6 +50,9 @@ export const REGIONS = {
   chair3: { x: [-52.80, -52.20], y: [0, 1.2], z: [-19.1, -18.2], inst: 'furn-leftwing-f2' },
   chair4: { x: [-51.32, -50.72], y: [0, 1.2], z: [-19.1, -18.2], inst: 'furn-leftwing-f2' },
   chair5: { x: [-50.58, -49.98], y: [0, 1.2], z: [-19.1, -18.2], inst: 'furn-leftwing-f2' },
+  // ---- hall
+  hallSeat: { x: [-56.38, -55.76], y: [0, 1.4], z: [-1.1, -0.3], inst: 'stage3_assembly_hall' },
+  hallSeatBack: { x: [-56.38, -55.76], y: [0.4, 1.9], z: [-10.3, -9.45], inst: 'stage3_assembly_hall' },
   bookRow: { x: [-56.8, -56.4], y: [1.15, 1.56], z: [-20, -13.7], inst: 'stage3_library' },
   bookGap: { x: [-56.8, -56.4], y: [0.8, 1.15], z: [-16.9, -16.35], inst: 'stage3_library' },
 } satisfies Record<string, Region>;

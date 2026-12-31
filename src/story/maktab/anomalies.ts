@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { gone, matOf, none, real, spin, thing, tint, type Change, type Level } from './changes';
 import { F2 } from './levels';
+import { HALL } from './hallChanges';
 import { LIBRARY } from './libraryChanges';
 import type { MaktabGame } from './MaktabGame';
 import type { Piece } from './regions';
@@ -351,18 +352,21 @@ function paintLocker(g: MaktabGame, hex: number | null) {
 }
 
 /** Rooms beyond the corridor that a loop can lead through. */
-export type Room = 'L';
+export type Room = 'L' | 'Z';
 export type Route = 'K' | Room;
-const ROOM: Record<Room, Change[]> = { L: LIBRARY };
-export const ALL: Change[] = [...CORRIDOR, ...LIBRARY];
+const ROOM: Record<Room, Change[]> = { L: LIBRARY, Z: HALL };
+export const ALL: Change[] = [...CORRIDOR, ...LIBRARY, ...HALL];
 
 /** Which way the next loop goes. A room is met at its own number; later the open ones come back at random. */
 export function routeFor(count: number, visited: Room[], rnd = Math.random): Route {
   if (count < 6) return 'K';
   if (!visited.includes('L')) return 'L';
-  if (count === 7 || count === 9) return 'L';
-  if (count === 8 || count === 10) return 'K';
-  return rnd() < 0.4 ? 'L' : 'K';
+  const hall = visited.includes('Z');
+  if (count < 11 && !hall) return count === 7 || count === 9 ? 'L' : 'K';
+  if (!hall || count === 12 || count === 14) return 'Z';
+  if (count === 13) return 'K';
+  const r = rnd();
+  return r < 0.3 ? 'L' : r < 0.6 ? 'Z' : 'K';
 }
 
 /** What comes next: nothing changed, or a change this run hasn't shown yet. Clear ones first, only small ones near the end. */

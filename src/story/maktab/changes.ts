@@ -71,3 +71,6 @@ export const thing = (id: string, level: Level, get: (g: MaktabGame) => THREE.Ob
   },
   ...extra,
 });
+
+/** Something that stands one way on an ordinary night and another way now. */
+export const flip = (id: string, level: Level, set: (g: MaktabGame, normal: boolean) => void): Change => ({ id, level, on: (g) => set(g, false), off: (g) => set(g, true) });

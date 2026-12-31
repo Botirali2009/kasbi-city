@@ -8,7 +8,7 @@ import { Clocks } from './clocks';
 import { Things } from './things';
 import { wetFloorSign } from './dressing';
 import { checkpointFor, clearStory, loadStory, saveStory, TARGET, type StorySave } from './save';
-import { COUNT_LINES, LIBRARY_IN, LIBRARY_LIST, WEST_SHUT, MARK_LINE, MISTAKE_LINES, START } from './script';
+import { COUNT_LINES, HALL_BELLS, HALL_IN, HALL_SHUT, LIBRARY_IN, LIBRARY_LIST, WEST_SHUT, MARK_LINE, MISTAKE_LINES, START } from './script';
 import { EAST, SHAFT_DX, STOREY, WEST } from './shaft';
 import { EYE, type Blocker } from './walker';
 import { F1, F2, NightSchool } from './world';
@@ -472,6 +472,10 @@ export class MaktabGame {
     return this.school.library;
   }
 
+  get hall() {
+    return this.school.hall;
+  }
+
   /** Lay out the way of a new loop; the player is on the far stairs and sees none of it. */
   private setRoute(r: Route) {
     this.route = r;
@@ -482,16 +486,21 @@ export class MaktabGame {
     b.westDown.set(room);
     b.westUp.set(room);
     this.school.libraryOpen = r === 'L';
+    this.school.hallOpen = r === 'Z';
+    this.hinted = false;
+    this.listDue = false;
+    this.hall.setDoors(r === 'Z');
     const door = this.school.shell.interactables.doorAt(-49, F2, -16.9);
     if (door) door.open = r === 'L';
   }
 
   private updateRoute() {
     if (this.route === 'K' || !this.inLoopArea()) return;
+    const hall = this.route === 'Z';
     const first = !this.rooms.includes(this.route);
     if (first && !this.hinted && this.pos.x < -24 && this.pos.x > -33 && !this.line) {
       this.hinted = true;
-      this.say([WEST_SHUT]);
+      this.say([this.route === 'L' ? WEST_SHUT : HALL_SHUT]);
     }
     if (!this.through && this.pos.x < -50.2) {
       this.through = true;
@@ -499,14 +508,14 @@ export class MaktabGame {
       this.school.barriers.westDown.set(false);
       this.school.barriers.westUp.set(false);
       if (first) {
-        this.after(1, () => this.say(LIBRARY_IN));
+        this.after(1, () => this.say(hall ? HALL_IN : LIBRARY_IN));
         this.listDue = true;
       }
       if (first) this.rooms.push(this.route);
     }
-    if (this.listDue && !this.line && this.pos.x < -50.2 && Math.hypot(this.pos.x + 51.4, this.pos.z + 13.5) < 1.7) {
+    if (this.listDue && !this.line && this.pos.x < -50.2 && (hall ? this.pos.z > 2.2 : Math.hypot(this.pos.x + 51.4, this.pos.z + 13.5) < 1.7)) {
       this.listDue = false;
-      this.say(LIBRARY_LIST);
+      this.say(hall ? HALL_BELLS : LIBRARY_LIST);
     }
   }
 

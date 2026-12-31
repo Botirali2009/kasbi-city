@@ -1,9 +1,6 @@
-import { gone, matOf, none, real, thing, tint, type Change, type Level } from './changes';
+import { flip, gone, matOf, none, real, thing, tint, type Change } from './changes';
 import { F2 } from './levels';
-import type { MaktabGame } from './MaktabGame';
 import { BANKER } from './night';
-
-const flip = (id: string, level: Level, set: (g: MaktabGame, normal: boolean) => void): Change => ({ id, level, on: (g) => set(g, false), off: (g) => set(g, true) });
 
 let wait = 0;
 

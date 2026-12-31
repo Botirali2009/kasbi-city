@@ -23,6 +23,9 @@ export const COUNT_LINES: Record<number, Line[] | 'sms'> = {
 
 /** On the way to the library for the first time. */
 export const WEST_SHUT: Line = { who: 'me', via: 'thought', text: "Zina yopiq... Kutubxona tomondan aylanib o'taman." };
+export const HALL_SHUT: Line = { who: 'me', via: 'thought', text: "Yana yopiq... Bu safar zal orqali o'taman." };
+export const HALL_IN: Line[] = [{ who: 'guard', via: 'intercom', text: "Zalga kirdingmi? Sharlarni yorib yuborma, direktor ertalab birma-bir sanaydi." }];
+export const HALL_BELLS: Line[] = [{ who: 'me', via: 'thought', text: "Bu qo'ng'iroqlarni Dilnoza bilan osgandik... nega buni endi esladim?" }];
 export const LIBRARY_IN: Line[] = [{ who: 'guard', via: 'intercom', text: "Kutubxonaga kirdingmi? Kitoblarga tegma, kutubxonachi opa ertalab sanaydi." }];
 export const LIBRARY_LIST: Line[] = [{ who: 'me', via: 'thought', text: "\"Dilnoza K. — O'tkan kunlar\". Kitobni qaytarmabdi... ertaga ham kelmaydimi?" }];
 

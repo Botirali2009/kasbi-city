@@ -73,10 +73,10 @@ export function mainPart(cx: number, cz: number): 'MR' | 'MA' | 'MW' | 'ME' | 'M
   return 'MC';
 }
 
-/** The 2nd floor of the left block: LH the bridge and the way along the rooms, LL the library, LX rooms that stay shut. */
-export function leftPart(x0: number, x1: number, z0: number, z1: number): 'LH' | 'LL' | 'LX' {
+/** The 2nd floor of the left block: LH the bridge and the way along the rooms, LL the library, LZ the hall, LX rooms that stay shut. */
+export function leftPart(x0: number, x1: number, z0: number, z1: number): 'LH' | 'LL' | 'LZ' | 'LX' {
   if (z1 - z0 > 20 || x1 - x0 > 20) return 'LH';
-  if ((x0 + x1) / 2 < -49.01) return z0 < -11.95 && z1 > -21.55 ? 'LL' : 'LX';
+  if ((x0 + x1) / 2 < -49.01) return z0 < -11.95 && z1 > -21.55 ? 'LL' : z0 >= -11.96 ? 'LZ' : 'LX';
   if ((x0 + x1) / 2 > -40.5) return 'LH';
   return (z0 + z1) / 2 > -1.81 && (z0 + z1) / 2 < 1.81 ? 'LH' : (x0 + x1) / 2 < -46.55 ? 'LH' : 'LX';
 }

@@ -15,6 +15,7 @@ export const NIGHT_LAMPS: number[] = Array.from({ length: LAMPS }, (_, i) => (i 
  * Position, colour, strength.
  */
 const WAY = 4;
+const LIB = 9;
 const ROOM_LAMPS: [number, number, number, number, number][] = [
   [-38.1, 7.35, 0, 0xffe9c4, 1],
   [-43.2, 8.1, 0, 0xffe9c4, 1.1],
@@ -25,7 +26,13 @@ const ROOM_LAMPS: [number, number, number, number, number][] = [
   [-53.7, 5.42, -19.5, 0xffc27a, 0.13],
   [-50.6, 5.42, -19.5, 0xffc27a, 0.13],
   [-50.55, 5.5, -15.2, 0xd8f0b0, 0],
+  [-57.4, 8.1, -4.3, 0xffe9c4, 1.25],
+  [-51.8, 8.1, 0.9, 0xffe9c4, 0.8],
+  [-57.4, 8.1, 6.1, 0xffe0b0, 1.05],
+  [-58.9, 7.3, 6.35, 0xffe2b0, 0],
 ];
+/** The spotlight over the stage. */
+export const SPOT = 12;
 export const BANKER = 8;
 
 const PARS = /* glsl */ `
@@ -58,8 +65,8 @@ float nGlow(vec3 q) {
   }
   if (nStair(q) > 0.5) return uSconce * uPower;
   if (nAtrium(q) > 0.5) return 0.0;
-  if (q.x < -33.0 && q.z < 7.0) {
-    for (int i = 0; i < ${WAY + 2}; i++) {
+  if (q.x < -33.0 && q.z < 7.4) {
+    for (int i = 0; i < ${ROOM_LAMPS.length}; i++) {
       vec3 d = abs(q - uRoomP[i]);
       if (max(d.x, d.z) < 0.8 && d.y < 0.6) return step(0.01, uRoomC[i].r) * uPower;
     }
@@ -128,21 +135,27 @@ const LIGHT = /* glsl */ `
     }
   }
   if (q.x < -33.0 && q.y > 4.0 && q.y < 8.7) {
-    bool lib = nLib(q) > 0.5;
-    for (int k = 0; k < ${ROOM_LAMPS.length - WAY}; k++) {
-      int i = lib ? k + ${WAY} : k;
-      if (!lib && k >= ${WAY}) break;
+    int from = 0;
+    int to = ${WAY};
+    if (nLib(q) > 0.5) {
+      from = ${WAY};
+      to = ${LIB};
+    } else if (q.x < -49.0 && q.z > -11.95) {
+      from = ${LIB};
+      to = ${ROOM_LAMPS.length};
+    }
+    for (int i = from; i < to; i++) {
       vec3 c = uRoomC[i] * uPower;
       if (c.r <= 0.001) continue;
-      vec3 to = uRoomP[i] - q;
-      float d2 = dot(to, to);
-      vec3 L = to / sqrt(d2);
+      vec3 up = uRoomP[i] - q;
+      float d2 = dot(up, up);
+      vec3 L = up / sqrt(d2);
       IncidentLight nl;
       nl.color = c * 7.4 * pow(clamp(L.y * 0.85 + 0.15, 0.0, 1.0), 0.6) / (d2 + 0.7);
       nl.direction = (viewMatrix * vec4(L, 0.0)).xyz;
       nl.visible = true;
       RE_Direct(nl, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
-      bounce += c * 0.5 / (1.0 + (to.x * to.x + to.z * to.z) * 0.16);
+      bounce += c * 0.5 / (1.0 + (up.x * up.x + up.z * up.z) * 0.16);
     }
   }
   if (nAtrium(q) > 0.5 && q.y < 10.8) {

@@ -10,6 +10,7 @@ import type { QualityPreset } from '../../types/scene';
 import { makeBarrier, makeNumberBoard, type Barrier, type NumberBoard } from './dressing';
 import { bakeStatic, DoorBatch } from './batch';
 import { Loose } from './loose';
+import { Hall } from './hall';
 import { Library } from './library';
 import { NightLight } from './night';
 import { REGIONS } from './regions';
@@ -43,6 +44,8 @@ export class NightSchool {
   readonly library: Library;
   /** The library is on tonight's way. */
   libraryOpen = false;
+  readonly hall: Hall;
+  hallOpen = false;
   private outside: THREE.Object3D[] = [];
   private roomGroups: THREE.Object3D[] = [];
   /** Furniture of the story's corridor. */
@@ -120,7 +123,11 @@ export class NightSchool {
     for (const k of Object.values(this.barriers)) scene.add(k.group);
 
     this.library = new Library(this.shell.zoneTargets.library!, b);
-    scene.add(this.library.group, this.hallDoors(b));
+    this.hall = new Hall(this.shell.zoneTargets.assemblyHall!, b, this.mats.doorWood);
+    // nobody has left the screen and the stage lights on
+    this.shell.assemblyHall?.setScreenOn(false);
+    this.shell.assemblyHall?.setStageLightsOn(false);
+    scene.add(this.library.group, this.hall.group);
     this.night.reset();
     this.nightMaterials();
     for (const m of this.shell.staticMeshes) {
@@ -152,24 +159,6 @@ export class NightSchool {
 
   get mats(): Record<string, THREE.MeshStandardMaterial> {
     return this.matLib.mats as unknown as Record<string, THREE.MeshStandardMaterial>;
-  }
-
-  /** The hall stands shut until its own loop. */
-  private hallDoors(b: Blocker[]): THREE.Group {
-    const g = new THREE.Group();
-    const steel = new THREE.MeshStandardMaterial({ color: 0xaeb4ba, roughness: 0.3, metalness: 0.8 });
-    for (const s of [-1, 1]) {
-      const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.05, 2.33, 1.335), this.mats.doorWood);
-      leaf.position.set(0, 1.17, s * 0.672);
-      const kick = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.22, 1.26), steel);
-      kick.position.set(0, 0.14, s * 0.672);
-      const pull = new THREE.Mesh(new THREE.CapsuleGeometry(0.014, 0.42, 6, 14), steel);
-      pull.position.set(0.07, 1.08, s * 0.1);
-      g.add(leaf, kick, pull);
-    }
-    g.position.set(-49, F2, 0);
-    b.push([-49.1, -1.4, -48.9, 1.4, F2, F2 + 2.4]);
-    return g;
   }
 
   private nightMaterials() {
@@ -242,7 +231,7 @@ export class NightSchool {
       // other floors are seen through the open lobby, and from the stairs
       else if (c.part === 'MC') hide = c.floor < 4 && c.floor !== f && (inShaft ? Math.abs(c.floor - f) > 1 : Math.abs(p.x) > 9);
       else if (c.part === 'LH') hide = f !== 2 || p.z < -2.5;
-      else if (c.part === 'LL' || c.part === 'LX') hide = true;
+      else if (c.part === 'LL' || c.part === 'LZ' || c.part === 'LX') hide = true;
       else if (c.part === 'L') hide = p.x > -20;
       else if (c.part === 'R') hide = p.x < 20;
       else if (c.part === 'O') hide = Math.abs(p.x) > 13;
@@ -254,6 +243,8 @@ export class NightSchool {
     if (f === 2) for (const g of this.corridor) g.visible = true;
     // from the corridor the rooms behind closed doors are not drawn at all
     if (roomsShut) for (const g of this.roomGroups) g.visible = false;
+    this.library.group.visible = false;
+    this.hall.group.visible = p.x < -20;
     s.zoneTargets.library!.visible = s.zoneTargets.assemblyHall!.visible = s.zoneTargets.basketball!.visible = false;
     s.zoneTargets.streetYard!.visible = Math.abs(p.x) < 9 && p.y < F2 - 1;
   }
@@ -263,11 +254,14 @@ export class NightSchool {
     const s = this.shell;
     const row = Math.abs(p.z) < 2.2;
     const inRoom = p.x < -49;
-    const near = inRoom || (this.libraryOpen && p.x < -45.5 && p.z < -7);
+    const inHall = inRoom && p.z > -11.95;
+    const hall = inHall || (this.hallOpen && p.z > -4 && p.z < 4);
+    const near = (inRoom && !inHall) || (this.libraryOpen && p.x < -45.5 && p.z < -7);
     for (const c of this.parts) {
       let hide = c.floor !== 2;
       if (c.part === 'LH' || (c.part === 'L' && c.floor === 3)) hide = false;
-      else if (c.part === 'LL') hide = !near;
+      else if (c.part === 'LL') hide = !near && !inHall;
+      else if (c.part === 'LZ') hide = !hall;
       else if (c.part === 'G') hide = false;
       // the end wall of the main building, seen through the windows of the bridge
       else if (c.part === 'MW' && row && p.x > -41) hide = false;
@@ -279,9 +273,12 @@ export class NightSchool {
     for (const d of this.doors.meshes) d.mesh.visible = d.wing < 0 ? d.floor === 2 : d.wing === 0 && d.floor === 2 && row;
     for (const o of this.outside) o.visible = false;
     for (const g of this.corridor) g.visible = row;
+    this.hall.group.visible = hall || row;
     if (!inRoom) for (const g of this.roomGroups) g.visible = false;
     s.zoneTargets.library!.visible = near;
-    s.zoneTargets.assemblyHall!.visible = s.zoneTargets.basketball!.visible = s.zoneTargets.streetYard!.visible = false;
+    s.zoneTargets.assemblyHall!.visible = hall;
+    this.library.group.visible = near;
+    s.zoneTargets.basketball!.visible = s.zoneTargets.streetYard!.visible = false;
   }
 
   dispose() {
