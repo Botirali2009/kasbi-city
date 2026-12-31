@@ -4,11 +4,13 @@ import { createGuard, createPlayerBody, createShadowGirl, type Person, type Play
 import { CALL, lineDur, UNKNOWN_SMS, type Line, type PhoneState } from '../navbatchi/story';
 import { isVoiced, voiceId } from '../navbatchi/voice';
 import { CORRIDOR, pickChange, type Change } from './anomalies';
+import { Clocks } from './clocks';
+import { Things } from './things';
 import { wetFloorSign } from './dressing';
 import { checkpointFor, clearStory, loadStory, saveStory, TARGET, type StorySave } from './save';
 import { COUNT_LINES, MARK_LINE, MISTAKE_LINES, START } from './script';
 import { EAST, SHAFT_DX, STOREY, WEST } from './shaft';
-import { EYE } from './walker';
+import { EYE, type Blocker } from './walker';
 import { F1, F2, NightSchool } from './world';
 
 export type Phase = 'loading' | 'ready' | 'playing' | 'paused' | 'finished';
@@ -51,6 +53,12 @@ export class MaktabGame {
   readonly audio = new NavbatchiAudio();
   readonly pos = new THREE.Vector3(-1.5, F1, 4.0);
   readonly looseSign = wetFloorSign();
+  readonly things = new Things();
+  readonly clocks: Clocks;
+  /** Copies that live as long as one change. */
+  readonly extra = new THREE.Group();
+  private blocks: Blocker[] = [];
+  readonly redLed = new THREE.MeshStandardMaterial({ color: 0x200000, emissive: 0xff1a08, emissiveIntensity: 3 });
   time = 0;
   private renderer: THREE.WebGLRenderer;
   private phase: Phase = 'loading';
@@ -142,7 +150,8 @@ export class MaktabGame {
     this.looseSign.rotation.y = 1.2;
     this.looseSign.visible = false;
     this.girlHolder.visible = false;
-    this.scene.add(this.looseSign, this.girlHolder);
+    this.scene.add(this.looseSign, this.girlHolder, this.things.group, this.extra);
+    this.clocks = new Clocks(this.school.loose, this.scene);
     this.makeChalk();
     this.school.night.patch(this.scene);
     this.school.board.set(0);
@@ -202,6 +211,11 @@ export class MaktabGame {
     if (this.disposed) return;
     this.cb.onProgress(1);
     this.setPhase('ready');
+    void this.things.letters();
+    void this.things.loadLate((o) => {
+      this.school.night.patch(o);
+      return this.renderer.compileAsync(o, this.camera, this.scene).catch(() => undefined);
+    });
   }
 
   // ---------------------------------------------------------------- public API
@@ -406,7 +420,7 @@ export class MaktabGame {
         this.told.push(c);
         this.after(3.2, () => this.tell(COUNT_LINES[c]));
       }
-      const next = pickChange(this.seen, this.count, this.plain);
+      const next = pickChange(this.seen, this.count, this.plain, this);
       this.plain = next ? 0 : this.plain + 1;
       this.setChange(next);
     } else {
@@ -432,8 +446,18 @@ export class MaktabGame {
     } else this.say(l);
   }
 
+  /** Something that stands in the way as long as this change lasts. */
+  block(x0: number, z0: number, x1: number, z1: number): void {
+    const b: Blocker = [x0, z0, x1, z1, F2, F2 + 0.9];
+    this.blocks.push(b);
+    this.school.walker.blockers.push(b);
+  }
+
   private setChange(c: Change | null) {
     this.change?.off(this);
+    this.extra.clear();
+    this.blocks.forEach((b) => this.school.walker.blockers.splice(this.school.walker.blockers.indexOf(b), 1));
+    this.blocks = [];
     this.change = c;
     c?.on(this);
   }
@@ -495,6 +519,7 @@ export class MaktabGame {
     this.updateGuard(dt);
     this.updateKey(dt);
     this.updateGirl(dt);
+    this.clocks.update(dt, this.now);
     this.school.update(dt, this.camera, this.pos, this.yaw);
     this.camera.updateMatrixWorld();
     this.frustum.setFromProjectionMatrix(this.m4.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse));
@@ -627,8 +652,13 @@ export class MaktabGame {
     this.cb.onPhone(p);
   }
 
+  /** Seconds since midnight: the watch begins at four past ten. */
+  private get now() {
+    return 22 * 3600 + 240 + this.time;
+  }
+
   private clock(): string {
-    const t = 22 * 60 + 4 + Math.floor(this.time / 60);
+    const t = Math.floor(this.now / 60);
     return `${Math.floor(t / 60) % 24}:${String(t % 60).padStart(2, '0')}`;
   }
 

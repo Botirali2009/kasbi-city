@@ -78,6 +78,37 @@ export class DoorBatch {
     }
   }
 
+  /** One door leaf out of the batch, as an object that turns about its own middle; `put` returns it. */
+  take(x: number, y: number, z: number): { leaf: THREE.Group; put: () => void } | null {
+    const box = new THREE.Box3();
+    const c = new THREE.Vector3();
+    const d = this.items.find((k) => {
+      box.setFromObject(k.pivot).getCenter(c);
+      return Math.abs(c.x - x) < 0.8 && Math.abs(c.z - z) < 0.3 && Math.abs(c.y - y - 1) < 0.8;
+    });
+    if (!d) return null;
+    const leaf = new THREE.Group();
+    leaf.position.set(c.x, y, c.z);
+    for (const p of d.parts) {
+      const one = new THREE.InstancedMesh(p.mesh.geometry, p.mesh.material, 1);
+      one.setMatrixAt(0, p.node.matrixWorld.clone().premultiply(new THREE.Matrix4().makeTranslation(-c.x, -y, -c.z)));
+      leaf.add(one);
+      p.mesh.setMatrixAt(p.i, new THREE.Matrix4().makeScale(0, 0, 0));
+      p.mesh.instanceMatrix.needsUpdate = true;
+    }
+    this.group.add(leaf);
+    return {
+      leaf,
+      put: () => {
+        leaf.removeFromParent();
+        for (const p of d.parts) {
+          p.mesh.setMatrixAt(p.i, p.node.matrixWorld);
+          p.mesh.instanceMatrix.needsUpdate = true;
+        }
+      },
+    };
+  }
+
   update(): void {
     for (const d of this.items) {
       if (d.last === d.src.progress) continue;

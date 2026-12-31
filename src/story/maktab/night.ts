@@ -39,6 +39,12 @@ float nGlow(vec3 q) {
   if (nAtrium(q) > 0.5) return 0.0;
   return q.z > 7.45 || abs(q.x) > 72.0 ? 1.0 : 0.0;
 }
+// the tube itself takes the colour of its light
+vec3 nTube(vec3 q) {
+  if (abs(q.z) > 1.64 || abs(q.x) > 33.0) return vec3(1.0);
+  vec3 c = uTint[int(clamp(floor((q.x + 33.0) / 6.0), 0.0, ${LAMPS - 1}.0))];
+  return mix(c, c * c, step(0.02, distance(c, vec3(1.0))));
+}
 `;
 
 const LIGHT = /* glsl */ `
@@ -181,7 +187,7 @@ export class NightLight {
       if (lamp)
         shader.fragmentShader = shader.fragmentShader.replace(
           '#include <emissivemap_fragment>',
-          '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= nGlow(vNightW + vec3(0.0, -0.05, 0.0)) * 1.6;',
+          '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= nGlow(vNightW + vec3(0.0, -0.05, 0.0)) * 1.6 * nTube(vNightW);',
         );
     };
     mat.needsUpdate = true;

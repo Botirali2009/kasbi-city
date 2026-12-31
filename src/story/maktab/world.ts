@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { initAssetLoaders } from '../../engine/assetLoaders';
-import { L1 } from '../../engine/constants';
+import { F1, F2, F3 } from './levels';
 import { detectTier } from '../../engine/deviceTier';
 import { createMaterialLibrary, type MaterialLibrary } from '../../engine/materials';
 import { SceneOptimizer } from '../../engine/optimizer';
@@ -9,13 +9,13 @@ import { buildSchoolShell, registerSchoolCulling, type SchoolShell } from '../..
 import type { QualityPreset } from '../../types/scene';
 import { makeBarrier, makeNumberBoard, type Barrier, type NumberBoard } from './dressing';
 import { bakeStatic, DoorBatch } from './batch';
+import { Loose } from './loose';
 import { NightLight } from './night';
+import { REGIONS } from './regions';
 import { alignStairTextures, EAST, equalizeStairs, mainPart, splitMainBuilding, STOREY } from './shaft';
 import { EYE, RADIUS, Walker } from './walker';
 
-export const F1 = L1;
-export const F2 = L1 + STOREY;
-export const F3 = L1 + STOREY * 2;
+export { F1, F2, F3 };
 
 const QUALITY: Record<QualityPreset, { dpr: number; aniso: number }> = {
   low: { dpr: 1, aniso: 2 },
@@ -37,7 +37,8 @@ export class NightSchool {
   private env: THREE.WebGLRenderTarget;
   private sky = new THREE.Mesh();
   private parts: { mesh: THREE.Object3D; part: string; floor: number }[] = [];
-  private doors: DoorBatch;
+  readonly doors: DoorBatch;
+  readonly loose: Loose;
   private outside: THREE.Object3D[] = [];
   private roomGroups: THREE.Object3D[] = [];
   /** A room that can be looked into (its door is open); others are not drawn. */
@@ -122,8 +123,13 @@ export class NightSchool {
       }
     this.doors = new DoorBatch(interactables.doorLeaves);
     scene.add(this.doors.group);
+    this.loose = new Loose(scene, this.walker, REGIONS, F2, this.shell.staticMeshes, new Map(Object.entries(this.mats).map(([k, m]) => [m, k])), gb.col);
     this.outside = this.shell.exterior.treeCells.map((c) => c.group);
     this.roomGroups = [this.shell.classroomFurn.group, this.shell.teacherBoards.group, this.shell.computerLabs.group, this.shell.restrooms.group];
+  }
+
+  get mats(): Record<string, THREE.MeshStandardMaterial> {
+    return this.matLib.mats as unknown as Record<string, THREE.MeshStandardMaterial>;
   }
 
   private nightMaterials() {
@@ -178,7 +184,7 @@ export class NightSchool {
     this.optimizer.updateFrameCulling(camera, p.x, p.y, p.z, false, this.quality, s.zoneTargets, s.interactables, dt, s.gb.rooms, false, 1);
     this.doors.update();
     const inside = Math.abs(p.x) < 33.2 && p.z < 7.4 && p.z > -7.6;
-    for (const o of this.outside) o.visible = !inside || Math.abs(p.x) < 13;
+    for (const o of this.outside) o.visible = !inside || (Math.abs(p.x) < 13 && p.y < F2 - 1);
     for (const d of this.doors.meshes) d.mesh.visible = true;
     if (!inside) return;
     const f = Math.max(1, Math.min(3, Math.floor((p.y - F1 + 0.3) / STOREY) + 1));

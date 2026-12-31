@@ -140,7 +140,7 @@ export class InteractableManager {
   private smartBoards: InteractiveSmartBoard[] = [];
   private smartBoardOffMat!: THREE.MeshStandardMaterial;
   private root = new THREE.Group();
-  private coolersGroup = new THREE.Group();
+  private coolersGroup = Object.assign(new THREE.Group(), { name: 'coolers' });
   private disposables: Array<{ dispose: () => void }> = [];
 
   // 3D Drinking Animation Rig (supports BOTH Cold blue tap & Hot red tap with rising 3D steam!)

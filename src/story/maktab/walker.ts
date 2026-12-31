@@ -10,6 +10,8 @@ export type Blocker = [number, number, number, number, number, number];
 /** Walking in the school: walls, furniture, closed doors, stairs. */
 export class Walker {
   blockers: Blocker[] = [];
+  /** Boxes of furniture that is not in its place just now. */
+  readonly off = new Set<CollisionBox>();
   private near: CollisionBox[] = [];
   private nearX = Infinity;
   private nearZ = Infinity;
@@ -20,13 +22,17 @@ export class Walker {
     private doors: (x: number, z: number, y: number) => [number, number],
   ) {}
 
+  refreshSoon(): void {
+    this.nearX = Infinity;
+  }
+
   /** Only boxes within a few metres are tested; the short list is rebuilt as you walk. */
   private refresh(x: number, z: number) {
     if (Math.abs(x - this.nearX) < 2 && Math.abs(z - this.nearZ) < 2) return;
     this.nearX = x;
     this.nearZ = z;
     const R = 3.2;
-    this.near = this.col.filter((c) => c[6] || (c[0] < x + R && c[2] > x - R && c[1] < z + R && c[3] > z - R));
+    this.near = this.col.filter((c) => !this.off.has(c) && (c[6] || (c[0] < x + R && c[2] > x - R && c[1] < z + R && c[3] > z - R)));
   }
 
   move(nx: number, nz: number, y: number): [number, number] {
