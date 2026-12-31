@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { loadProp } from './models';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DOOR_X, H, HP, LC, LIGHT_X, W, WINDOW_X } from './layout';
 import {
@@ -6,7 +7,6 @@ import {
   buildExitSign,
   buildFireCabinet,
   buildLightSwitch,
-  buildLockers,
   buildPlant,
   buildPvcWindow,
   buildRadiator,
@@ -216,11 +216,19 @@ export interface DoorHandle {
   voidMesh: THREE.Mesh;
 }
 
+/** Dilnoza's locker (upper row, third door): shut at 0, swung out into the corridor at -1.75. */
+export interface LockerDoor {
+  /** Middle of the open compartment. */
+  at: THREE.Vector3;
+  angle: number;
+  open(angle: number): void;
+}
+
 export interface ClueProps {
   photo: THREE.Mesh;
   photoNormal: THREE.Material;
   photoBlur: THREE.Material;
-  locker: THREE.Group;
+  locker: LockerDoor;
   chalk: THREE.Mesh;
   musicGlow: THREE.Group;
   phone: THREE.Group;
@@ -256,49 +264,31 @@ function buildClues(group: THREE.Group, mats: SharedMaterials): ClueProps {
   photo.rotation.y = Math.PI;
   group.add(photo);
 
-  // name sticker on the third upper locker, and the same locker standing open
-  const lx = (DOOR_X[1] + DOOR_X[2]) / 2 + 0.2;
-  const lz = hw - 0.437;
-  const tagMat = new THREE.MeshStandardMaterial({ map: clueTex.tag, roughness: 0.6 });
-  const tag = new THREE.Mesh(new THREE.PlaneGeometry(0.11, 0.045), tagMat);
-  tag.position.set(lx, 1.83, lz - 0.002);
-  tag.rotation.y = Math.PI;
-  group.add(tag);
-  const locker = new THREE.Group();
-  {
-    const inside = new THREE.Mesh(new THREE.PlaneGeometry(0.38, 0.88), new THREE.MeshStandardMaterial({ color: 0x0d1116, roughness: 0.9 }));
-    inside.position.set(lx, 1.47, lz - 0.004);
-    inside.rotation.y = Math.PI;
-    const shelf = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.015, 0.2), new THREE.MeshStandardMaterial({ color: 0x2f5d8a, roughness: 0.5, metalness: 0.3 }));
-    shelf.position.set(lx, 1.72, lz - 0.02);
-    const piv = new THREE.Group();
-    piv.position.set(lx + 0.19, 1.47, lz - 0.01);
-    const door = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.88, 0.015), new THREE.MeshStandardMaterial({ color: 0x2f5d8a, roughness: 0.45, metalness: 0.35 }));
-    door.position.x = -0.19;
-    const dtag = new THREE.Mesh(new THREE.PlaneGeometry(0.11, 0.045), tagMat);
-    dtag.position.set(-0.19, 0.36, -0.009);
-    dtag.rotation.y = Math.PI;
-    piv.add(door, dtag);
-    piv.rotation.y = -1.75;
-    // her blue scarf hanging from the hook, a soft folded strip
-    const scarfGeo = new THREE.PlaneGeometry(0.13, 0.62, 4, 16);
-    const pos = scarfGeo.attributes.position as THREE.BufferAttribute;
-    for (let i = 0; i < pos.count; i++) {
-      const y = pos.getY(i);
-      pos.setZ(i, Math.sin(y * 18) * 0.012 + (0.31 - y) * 0.06);
-    }
-    scarfGeo.computeVertexNormals();
-    const scarfMat = new THREE.MeshStandardMaterial({ color: 0x3b7fd1, roughness: 0.85, side: THREE.DoubleSide });
-    const scarf = new THREE.Mesh(scarfGeo, scarfMat);
-    scarf.position.set(lx + 0.05, 1.5, lz - 0.02);
-    scarf.rotation.y = Math.PI;
-    const scarf2 = new THREE.Mesh(scarfGeo, scarfMat);
-    scarf2.position.set(lx - 0.06, 1.44, lz - 0.03);
-    scarf2.rotation.set(0.05, Math.PI, 0.06);
-    locker.add(inside, shelf, piv, scarf, scarf2);
-  }
-  locker.visible = false;
-  group.add(locker);
+  // the lockers between doors 202 and 203; hers opens, with her blue scarf on the hook inside
+  const lx = (DOOR_X[1] + DOOR_X[2]) / 2;
+  let lockerDoor: THREE.Object3D | undefined;
+  let scarf: THREE.Object3D | undefined;
+  const locker: LockerDoor = {
+    at: new THREE.Vector3(lx + 0.2, 1.42, hw - 0.4),
+    angle: 0,
+    open(angle) {
+      locker.angle = angle;
+      if (lockerDoor) lockerDoor.rotation.y = angle;
+      if (scarf) scarf.visible = angle !== 0;
+    },
+  };
+  const tagTex = clueTex.tag;
+  void loadProp('locker_block.glb')
+    .then((model) => {
+      model.position.set(lx, 0, hw - 0.226);
+      model.rotation.y = Math.PI;
+      lockerDoor = model.getObjectByName('door_dk');
+      scarf = model.getObjectByName('scarf');
+      model.getObjectByName('tag')?.clear().add(new THREE.Mesh(new THREE.PlaneGeometry(0.11, 0.045), new THREE.MeshStandardMaterial({ map: tagTex, roughness: 0.7 })));
+      locker.open(locker.angle);
+      group.add(model);
+    })
+    .catch(() => undefined);
 
   // chalk words on the wall between doors 203 and 204
   const chalk = new THREE.Mesh(
@@ -356,18 +346,24 @@ function buildClues(group: THREE.Group, mats: SharedMaterials): ClueProps {
   const phone = new THREE.Group();
   const phoneScreen = new THREE.MeshBasicMaterial({ map: clueTex.call });
   {
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.009, 0.155), new THREE.MeshStandardMaterial({ color: 0x5d8fd6, roughness: 0.55 }));
-    const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.068, 0.145), phoneScreen);
+    const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.0664, 0.1424), phoneScreen);
     scr.rotation.x = -Math.PI / 2;
     scr.position.y = 0.0048;
     const glow = new THREE.PointLight(0x9ff0cf, 0.5, 1.2, 2);
     glow.position.y = 0.12;
-    phone.add(body, scr, glow);
+    phone.add(scr, glow);
   }
   phone.position.copy(CLUE_POS.phone).setY(0.005);
   phone.rotation.y = 0.6;
   phone.visible = false;
   group.add(phone);
+  void loadProp('phone_dilnoza.glb')
+    .then((model) => {
+      (model.getObjectByName('screen_mesh') as THREE.Mesh).visible = false;
+      model.rotation.x = -Math.PI / 2;
+      phone.add(model);
+    })
+    .catch(() => undefined);
 
   return { photo, photoNormal, photoBlur, locker, chalk, musicGlow, phone, phoneScreen };
 }
@@ -820,10 +816,6 @@ export function buildModule(mats: SharedMaterials, props: PropMaterials, live: b
   // ---------- lockers between doors 202 and 203 ----------
   {
     const lx = (DOOR_X[1] + DOOR_X[2]) / 2;
-    const lk = buildLockers(props, 6);
-    lk.position.set(lx, 0, hw);
-    lk.rotation.y = Math.PI;
-    group.add(lk);
     // a cardboard box and a ball left on top of the lockers (anomaly)
     const card = new THREE.MeshStandardMaterial({ color: 0x9c7a4e, roughness: 0.95 });
     const crate = box(0.5, 0.32, 0.36, card, lx - 0.5, 1.89 + 0.16, hw - 0.22);

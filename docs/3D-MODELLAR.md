@@ -175,6 +175,7 @@ Technical rules, follow all of them:
 ### 4. O'yinchining sumkasi
 
 - **Fayl:** `public/models/story/props/backpack.glb`
+- **Holat:** tayyor (Astra), 202-xonaga ulangan (2026-12-31).
 - **Qayerda:** 202-xona, eshik yonidagi parta. 1-bobning maqsadi shu sumka.
 - **Kod:** `NavbatchiGame.ts` → `buildFinalRoom()` (`bag`). Hozir ikkita ko'k quti.
 - **O'lcham (kenglik x balandlik x chuqurlik):** 0,32 x 0,44 x 0,20 m
@@ -202,6 +203,7 @@ Technical rules, follow all of them:
 ### 5. Dilnozaning telefoni
 
 - **Fayl:** `public/models/story/props/phone_dilnoza.glb`
+- **Holat:** tayyor, kod bilan yasalgan, koridor va qorovul sahnasiga ulangan (2026-12-31). Skriptlar: `docs/tools/props/` (`textures.py`, `build.mjs`), siqish `prop-pipeline.mjs`.
 - **Qayerda:** 1-bob: koridor polida jiringlab yotadi. 2-bob: qorovul "topilgan narsalar" qutisidan beradi.
 - **Kod:** `people.ts` → `makeHerPhone()`; `corridorModule.ts` → `buildClues()` (`phone`, `phoneScreen`).
 - **O'lcham (kenglik x balandlik x chuqurlik):** 0,0756 x 0,1516 x 0,0105 m
@@ -231,6 +233,7 @@ Technical rules, follow all of them:
 ### 6. Dilnozaning ko'k ro'moli (ilgichda)
 
 - **Fayl:** `public/models/story/props/scarf_hanging.glb`
+- **Holat:** ro'mol 7-model ichida yasalgan (`scarf` obyekti), alohida fayl shart emas (2026-12-31).
 - **Qayerda:** 2-qavat, "D.K." shkafining ichi. Telefon paroli (26.05) shu ro'molda.
 - **Kod:** `corridorModule.ts` → `buildClues()` (`scarf`, `scarf2`); `NavbatchiGame.ts` → `hLocker()`.
 - **O'lcham (kenglik x balandlik x chuqurlik):** 0,24 x 0,62 x 0,09 m
@@ -258,6 +261,7 @@ Technical rules, follow all of them:
 ### 7. Koridor shkaflari, bittasi ochiladigan
 
 - **Fayl:** `public/models/story/props/locker_block.glb`
+- **Holat:** tayyor, kod bilan yasalgan, koridorga ulangan; eshik `door_dk`, kodda `clues.locker.open(burchak)` (2026-12-31). Skriptlar: `docs/tools/props/` (`textures.py`, `build.mjs`), siqish `prop-pipeline.mjs`.
 - **Qayerda:** 2-qavat koridori, 202 va 203 eshiklari orasi. Koridor uch nusxada chiziladi.
 - **Kod:** `props.ts` → `buildLockers()`; `corridorModule.ts` → `buildModule()`, `buildClues()` (`locker`); `anomalies.ts` (eshik burchagi).
 - **O'lcham (kenglik x balandlik x chuqurlik):** 2,42 x 1,89 x 0,45 m
@@ -395,6 +399,7 @@ Technical rules, follow all of them:
 ### 12. Muzey vitrinasi
 
 - **Fayl:** `public/models/story/museum/museum_showcase.glb`
+- **Holat:** tayyor, kod bilan yasalgan, 110-muzeyga ulangan (2026-12-31). Skriptlar: `docs/tools/props/` (`textures.py`, `build.mjs`), siqish `prop-pipeline.mjs`.
 - **Qayerda:** 110-muzey, g'arbiy devor, ikki dona.
 - **Kod:** `guardRoom.ts` → muzey bloki (`base`, `glassBox`, `cap`). Hozir uchta quti.
 - **O'lcham (kenglik x balandlik x chuqurlik):** 1,52 x 1,95 x 0,66 m

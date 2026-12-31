@@ -49,7 +49,6 @@ export interface PropMaterials {
   leaf: THREE.MeshStandardMaterial;
   pvc: THREE.MeshStandardMaterial;
   windowGlass: THREE.MeshStandardMaterial;
-  lockerBlue: THREE.MeshStandardMaterial;
   exitSign: THREE.MeshStandardMaterial;
 }
 
@@ -76,7 +75,6 @@ export function createPropMaterials(): PropMaterials {
     leaf: std({ color: 0x3d6b2c, roughness: 0.55, side: THREE.DoubleSide }),
     pvc: std({ color: 0xf1f1ee, roughness: 0.35 }),
     windowGlass: std({ color: 0x8fb0c8, roughness: 0.04, metalness: 0.1, transparent: true, opacity: 0.14, depthWrite: false }),
-    lockerBlue: std({ color: 0x2f5d8a, roughness: 0.45, metalness: 0.35 }),
     exitSign: std({ color: 0x0b3d1a, emissive: 0x23d164, emissiveIntensity: 1.6 }),
   };
 }
@@ -380,34 +378,6 @@ export function buildPvcWindow(m: PropMaterials, w: number, h: number, y0: numbe
   glass.renderOrder = 3;
   group.add(glass);
   return { group, glass };
-}
-
-// ------------------------------------------------------------------ locker bank
-let lockerGeo: { body: THREE.BufferGeometry; vents: THREE.BufferGeometry; handles: THREE.BufferGeometry } | null = null;
-
-export function buildLockers(m: PropMaterials, cols = 6): THREE.Group {
-  if (!lockerGeo) {
-    const cw = 0.4;
-    const ch = 0.9;
-    const w = cols * cw;
-    const body: THREE.BufferGeometry[] = [at(new THREE.BoxGeometry(w, 1.84, 0.42), 0, 0.97, 0.21), at(new THREE.BoxGeometry(w + 0.02, 0.08, 0.44), 0, 0.04, 0.22)];
-    const vents: THREE.BufferGeometry[] = [];
-    const handles: THREE.BufferGeometry[] = [];
-    for (let c = 0; c < cols; c++) {
-      for (let r = 0; r < 2; r++) {
-        const x = -w / 2 + cw / 2 + c * cw;
-        const y = 0.1 + ch / 2 + r * (ch + 0.02);
-        body.push(at(new THREE.BoxGeometry(cw - 0.02, ch - 0.02, 0.015), x, y, 0.428));
-        for (let v = 0; v < 5; v++) vents.push(at(new THREE.BoxGeometry(0.2, 0.008, 0.006), x, y + ch / 2 - 0.1 - v * 0.022, 0.437));
-        handles.push(at(new RoundedBoxGeometry(0.03, 0.09, 0.02, 2, 0.008), x + cw / 2 - 0.06, y, 0.442));
-        handles.push(at(new THREE.CylinderGeometry(0.01, 0.01, 0.012, 10), x + cw / 2 - 0.06, y - 0.08, 0.44, Math.PI / 2));
-      }
-    }
-    lockerGeo = { body: merge(body), vents: merge(vents), handles: merge(handles) };
-  }
-  const g = new THREE.Group();
-  g.add(new THREE.Mesh(lockerGeo.body, m.lockerBlue), new THREE.Mesh(lockerGeo.vents, m.darkPlastic), new THREE.Mesh(lockerGeo.handles, m.chrome));
-  return g;
 }
 
 // ------------------------------------------------------------------ small wall details

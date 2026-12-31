@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { loadProp } from './models';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
@@ -408,30 +409,15 @@ export function createShadowGirl(dark: boolean): Promise<Person> {
 
 /** Dilnoza's phone from the guard's lost-property box: soft blue case with a "D.K." sticker on the back. */
 export function makeHerPhone(): THREE.Group {
-  const { group } = makePhone(0x5d8fd6);
-  const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 64;
-  const x = c.getContext('2d')!;
-  x.fillStyle = '#f6f1e2';
-  x.fillRect(0, 0, 128, 64);
-  x.fillStyle = '#1f3c6e';
-  x.font = '700 40px Arial';
-  x.textAlign = 'center';
-  x.textBaseline = 'middle';
-  x.fillText('D.K.', 64, 34);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  const sticker = new THREE.Mesh(new THREE.PlaneGeometry(0.03, 0.015), new THREE.MeshStandardMaterial({ map: t, roughness: 0.7 }));
-  sticker.position.set(0, -0.02, -0.0045);
-  sticker.rotation.y = Math.PI;
-  group.add(sticker);
-  group.traverse((o) => ((o as THREE.Mesh).renderOrder = 0));
-  // held up to you by the back, so the sticker faces you
-  group.rotation.y = Math.PI;
   const holder = new THREE.Group();
-  holder.add(group);
-  holder.scale.setScalar(2.2);
+  void loadProp('phone_dilnoza.glb')
+    .then((model) => {
+      // held up to you by the back, so the sticker faces you
+      model.rotation.y = Math.PI;
+      holder.add(model);
+    })
+    .catch(() => undefined);
+  holder.scale.setScalar(1.3);
   holder.visible = false;
   return holder;
 }
@@ -478,12 +464,12 @@ export async function renderPortrait(file = 'sardor.glb', size = 256): Promise<s
 }
 
 /** A modern smartphone: thin metal frame, rounded corners, black glass with a narrow bezel, camera bump on the back. */
-function makePhone(caseColor?: number): { group: THREE.Group; screen: THREE.Vector3[] } {
+function makePhone(): { group: THREE.Group; screen: THREE.Vector3[] } {
   const W = 0.0716, H = 0.1476, D = 0.0078;
   const g = new THREE.Group();
-  const frame = new THREE.MeshStandardMaterial({ color: caseColor ?? 0x3a3d44, roughness: caseColor ? 0.6 : 0.28, metalness: caseColor ? 0.05 : 0.85 });
+  const frame = new THREE.MeshStandardMaterial({ color: 0x3a3d44, roughness: 0.28, metalness: 0.85 });
   const glass = new THREE.MeshStandardMaterial({ color: 0x050608, roughness: 0.08, metalness: 0.1 });
-  const back = new THREE.MeshStandardMaterial({ color: caseColor ?? 0x23262d, roughness: caseColor ? 0.65 : 0.4, metalness: caseColor ? 0.05 : 0.3 });
+  const back = new THREE.MeshStandardMaterial({ color: 0x23262d, roughness: 0.4, metalness: 0.3 });
   const body = new THREE.Mesh(new RoundedBoxGeometry(W, H, D, 4, 0.0085), frame);
   g.add(body);
   // front glass and back panel, inset into the frame

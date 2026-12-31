@@ -1441,11 +1441,12 @@ export class NavbatchiGame {
     // your backpack on the first desk by the door
     {
       const bag = new THREE.Group();
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.4, 0.16), new THREE.MeshStandardMaterial({ color: 0x1f3554, roughness: 0.8 }));
-      body.position.y = 0.2;
-      const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 0.05), new THREE.MeshStandardMaterial({ color: 0x2a4a74, roughness: 0.8 }));
-      pocket.position.set(0, 0.13, -0.1);
-      bag.add(body, pocket);
+      void loadProp('backpack.glb')
+        .then((model) => {
+          model.rotation.y = Math.PI;
+          bag.add(model);
+        })
+        .catch(() => undefined);
       bag.position.copy(deskAt[1]).add(new THREE.Vector3(0.34, 0, 0.08));
       bag.rotation.y = 0.3;
       g.add(bag);
@@ -1807,9 +1808,7 @@ export class NavbatchiGame {
     this.hBusy = true;
     this.inputLocked = true;
     const first = !this.hNotebook.includes('scarf');
-    const lk = this.m0.clues.locker;
-    if (!lk.visible) {
-      lk.visible = true;
+    if (this.m0.clues.locker.angle === 0) {
       this.hLockerT = 0;
       this.audio.play('lock', { vol: 0.35, rate: 1.3 });
     }
@@ -1828,8 +1827,7 @@ export class NavbatchiGame {
     if (this.hLockerT < 0) return;
     this.hLockerT += dt;
     const k = Math.min(1, this.hLockerT / 0.8);
-    const piv = this.m0.clues.locker.children[2];
-    if (piv) piv.rotation.y = -1.75 * (1 - Math.pow(1 - k, 3));
+    this.m0.clues.locker.open(-1.75 * (1 - Math.pow(1 - k, 3)));
     if (k >= 1) this.hLockerT = -1;
   }
 
@@ -2154,12 +2152,7 @@ export class NavbatchiGame {
     this.journalK = 0;
     if (this.journalHeld) this.journalHeld.visible = false;
     if (this.journalDesk) this.journalDesk.visible = true;
-    {
-      const lk = this.m0.clues.locker;
-      lk.visible = false;
-      const piv = lk.children[2];
-      if (piv) piv.rotation.y = -1.75;
-    }
+    this.m0.clues.locker.open(0);
     const tu = this.tursunoy;
     if (tu) {
       const sp = this.room.museum.spot;
@@ -2774,7 +2767,8 @@ export class NavbatchiGame {
     const p = this.clueTmp;
     if (a.id === 'clue_music') this.m0.group.localToWorld(p.copy(CLUE_POS.music));
     else if (a.id === 'clue_phone') this.m0.group.localToWorld(p.copy(CLUE_POS.phone));
-    else (a.id === 'clue_photo' ? c.photo : a.id === 'clue_locker' ? c.locker : c.chalk).getWorldPosition(p);
+    else if (a.id === 'clue_locker') this.m0.group.localToWorld(p.copy(c.locker.at));
+    else (a.id === 'clue_photo' ? c.photo : c.chalk).getWorldPosition(p);
     const dx = p.x - this.px;
     const dz = p.z - this.pz;
     const dist = Math.hypot(dx, dz);

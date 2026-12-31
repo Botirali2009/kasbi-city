@@ -96,7 +96,6 @@ export function resetModule(m: ModuleHandle, mats: SharedMaterials): void {
   m.extinguisherBody.color.setHex(0xb21d17);
   const c = m.clues;
   c.photo.material = c.photoNormal;
-  c.locker.visible = false;
   c.chalk.visible = false;
   c.musicGlow.visible = false;
   c.phone.visible = false;
@@ -105,7 +104,7 @@ export function resetModule(m: ModuleHandle, mats: SharedMaterials): void {
   CLUE_POS.music.x = DOOR_X[2];
   c.chalk.position.copy(c.chalk.userData.base as THREE.Vector3);
   c.chalk.scale.setScalar(1);
-  c.locker.children[2].rotation.y = -1.75;
+  c.locker.open(0);
 }
 
 export interface Anomaly {
@@ -218,9 +217,8 @@ export const CLUES: Clue[] = [
     id: 'clue_locker',
     from: 1,
     apply: (m) => {
-      m.clues.locker.visible = true;
       // the door stands only a little open: the blue scarf shows in the gap
-      m.clues.locker.children[2].rotation.y = pick([-0.45, -0.6, -0.8]);
+      m.clues.locker.open(pick([-0.45, -0.6, -0.8]));
     },
   },
   {

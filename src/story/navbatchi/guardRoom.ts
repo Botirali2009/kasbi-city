@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { loadProp } from './models';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { SharedMaterials } from './corridorModule';
 import { buildPlant, buildRadiator, buildExitSign, buildFireCabinet, type PropMaterials } from './props';
@@ -703,25 +704,30 @@ export function buildGuardRoom(mats: SharedMaterials, props: PropMaterials): Gua
     mus.add(spotL, spotL.target);
     lights.push(spotL as unknown as THREE.PointLight);
     // ---- two glass display cases on the west wall: medals and old books
-    const glassC = new THREE.MeshStandardMaterial({ color: 0xcfe2ea, roughness: 0.04, metalness: 0.1, transparent: true, opacity: 0.16, depthWrite: false });
     const medals = new THREE.MeshStandardMaterial({ map: makeMedalBoard(), roughness: 0.8 });
     const bookMats = [0x6b2b20, 0x2a4a6b, 0x4e5a2a, 0x7a5a2a].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8 }));
-    for (const cz of [-6.6, -4.3]) {
-      const cx = MX0 + 0.42;
-      const base = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.9, 1.5), mats.darkWood);
-      base.position.set(cx, 0.45, cz);
-      const glassBox = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.0, 1.48), glassC);
-      glassBox.position.set(cx, 1.4, cz);
-      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.05, 1.52), mats.darkWood);
-      cap.position.set(cx, 1.925, cz);
-      const board = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.65), medals);
-      board.position.set(MX0 + 0.14, 1.45, cz);
-      board.rotation.y = Math.PI / 2;
-      mus.add(base, glassBox, cap, board);
-      // old books lying open on the bottom of the case
+    const cases = [-6.6, -4.3];
+    const caseX = MX0 + 0.42;
+    void loadProp('museum_showcase.glb')
+      .then((model) => {
+        for (const cz of cases) {
+          const m = model.clone();
+          m.position.set(caseX, 0, cz);
+          m.rotation.y = Math.PI / 2;
+          mus.add(m);
+        }
+      })
+      .catch(() => undefined);
+    for (const cz of cases) {
+      // medals above the glass shelf, leaning on the felt
+      const board = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.42, 0.012), [mats.darkWood, mats.darkWood, mats.darkWood, mats.darkWood, medals, mats.darkWood]);
+      board.position.set(caseX - 0.235, 1.615, cz);
+      board.rotation.set(0, Math.PI / 2, 0);
+      mus.add(board);
+      // old books on the felt
       for (let i = 0; i < 3; i++) {
         const b = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.04, 0.3), bookMats[(i + (cz > -5 ? 2 : 0)) % 4]);
-        b.position.set(cx + 0.05, 0.925, cz - 0.45 + i * 0.45);
+        b.position.set(caseX + 0.05, 0.94, cz - 0.45 + i * 0.45);
         b.rotation.y = (i - 1) * 0.25;
         mus.add(b);
       }
