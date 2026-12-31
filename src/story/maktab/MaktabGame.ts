@@ -4,13 +4,14 @@ import { createGuard, createPlayerBody, createShadowGirl, type Person, type Play
 import { CALL, lineDur, UNKNOWN_SMS, type Line, type PhoneState } from '../navbatchi/story';
 import { isVoiced, voiceId } from '../navbatchi/voice';
 import { ALL, pickChange, routeFor, type Change, type Room, type Route } from './anomalies';
+import { sound } from './changes';
 import { hum } from './canteenChanges';
 import { Dread } from './dread';
 import { Clocks } from './clocks';
 import { Things } from './things';
 import { wetFloorSign } from './dressing';
 import { checkpointFor, clearStory, loadStory, saveStory, TARGET, type StorySave } from './save';
-import { COUNT_LINES, HALL_BELLS, HALL_IN, HALL_SHUT, BREATH, CALL_AGAIN, CANTEEN_IN, CANTEEN_WAY, ELSEWHERE, LIBRARY_IN, LIBRARY_LIST, WEST_SHUT, MARK_LINE, MISTAKE_LINES, START } from './script';
+import { COUNT_LINES, HALL_BELLS, HALL_IN, HALL_SHUT, BREATH, CALL_AGAIN, CAT_LOOK, CANTEEN_IN, CANTEEN_WAY, ELSEWHERE, LIBRARY_IN, LIBRARY_LIST, WEST_SHUT, YARD_GUARD, YARD_IN, YARD_WAY, MARK_LINE, MISTAKE_LINES, START } from './script';
 import { EAST, SHAFT_DX, STOREY, WEST } from './shaft';
 import { EYE, type Blocker } from './walker';
 import { F1, F2, NightSchool } from './world';
@@ -49,11 +50,13 @@ const TORCH = 1.5;
 const GUARD = new THREE.Vector3(-4.75, F1, 5.75);
 
 /** Changes you find by ear. */
-const SOUNDS = new Set(['echo_steps', 'bell_rings', 'l_page_turn', 'z_mic_breath', 'z_applause', 'o_tap_running', 'o_fridge_silent']);
+const SOUNDS = new Set(['echo_steps', 'bell_rings', 'l_page_turn', 'z_mic_breath', 'z_applause', 'o_tap_running', 'o_fridge_silent', 'h_sprinkler']);
 /** Kept with the lines already told: the breath behind you has been explained. */
 const BREATH_TOLD = 100;
 const ELSEWHERE_TOLD = 101;
 const CALLED_AGAIN = 102;
+const CAT_SEEN = 103;
+const GUARD_ASKED = 104;
 
 export class MaktabGame {
   readonly scene = new THREE.Scene();
@@ -371,10 +374,10 @@ export class MaktabGame {
     this.armed = false;
     this.farX = Infinity;
     const b = this.school.barriers;
-    b.bridge.set(this.route === 'K');
+    b.bridge.set(this.route === 'K' || this.route === 'H');
     b.eastDown.set(true);
     b.centralUp.set(true);
-    b.centralDown.set(true);
+    b.centralDown.set(this.route !== 'H');
     this.school.board.set(this.count);
     this.showChalk();
   }
@@ -501,6 +504,15 @@ export class MaktabGame {
     return this.school.canteen;
   }
 
+  get yard() {
+    return this.school.yard;
+  }
+
+  /** Under the open sky. */
+  get outside() {
+    return this.school.isOutside(this.pos);
+  }
+
   get hall() {
     return this.school.hall;
   }
@@ -511,12 +523,14 @@ export class MaktabGame {
     this.through = false;
     const b = this.school.barriers;
     const room = r !== 'K';
-    b.bridge.set(!room);
+    b.bridge.set(!room || r === 'H');
+    b.centralDown.set(r !== 'H');
     b.westDown.set(room);
     b.westUp.set(room);
     this.school.libraryOpen = r === 'L';
     this.school.hallOpen = r === 'Z';
     this.school.setCanteen(r === 'O');
+    this.school.setYard(r === 'H');
     this.hinted = false;
     this.below = false;
     this.listDue = false;
@@ -551,8 +565,39 @@ export class MaktabGame {
     }
   }
 
+  /** Down the central stairs, out to the front yard and in again by the side door. */
+  private updateYard() {
+    const p = this.pos;
+    const first = !this.rooms.includes('H');
+    if (first && !this.hinted && this.inLoopArea() && p.x < 14 && !this.line) {
+      this.hinted = true;
+      this.say([YARD_WAY]);
+    }
+    if (first && !this.told.includes(GUARD_ASKED) && p.y < F1 + 0.3 && p.z > 0.5 && !this.line) {
+      this.told.push(GUARD_ASKED);
+      this.say(YARD_GUARD);
+    }
+    if (!this.through && p.z > 15.2) {
+      this.through = true;
+      this.listDue = first;
+      if (first) this.rooms.push('H');
+      this.school.barriers.westUp.set(false);
+    }
+    if (this.listDue && !this.line) {
+      this.listDue = false;
+      this.say(YARD_IN);
+    }
+    if (this.yard.cats && !this.told.includes(CAT_SEEN) && !this.line && Math.hypot(p.x + 11.4, p.z - 17.2) < 5.6 && this.outside) {
+      this.told.push(CAT_SEEN);
+      this.audio.play('mew', { vol: 0.5, pan: 0 });
+      this.after(1.6, () => !this.line && this.say(CAT_LOOK));
+    }
+  }
+
   private updateRoute() {
     hum(this);
+    sound(this, 'crickets', this.route !== 'H' ? 0 : this.outside ? 0.5 : this.pos.y < F1 + 1 ? 0.1 : 0);
+    if (this.route === 'H') return this.updateYard();
     if (this.route === 'O') return this.updateCanteen();
     if (this.route === 'K' || !this.inLoopArea()) return;
     const hall = this.route === 'Z';

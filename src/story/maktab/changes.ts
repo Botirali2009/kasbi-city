@@ -16,6 +16,17 @@ export interface Change {
 }
 export type Level = Change['level'];
 
+/** How loud something at (x, z) is where the player stands. */
+export const near = (g: MaktabGame, at: { x: number; z: number }, reach: number): number => Math.max(0, 1 - Math.hypot(g.pos.x - at.x, g.pos.z - at.z) / reach) ** 2;
+
+const heard = { tap: 0, fridge: 0, crickets: 0 };
+/** Follow the player's distance, without a new order to the mixer in every frame. */
+export function sound(g: MaktabGame, name: keyof typeof heard, vol: number): void {
+  if (Math.abs(vol - heard[name]) < 0.012 && (vol > 0 || heard[name] === 0)) return;
+  heard[name] = vol;
+  g.audio.setLoop(name, vol, 0.15);
+}
+
 export const none = () => undefined;
 
 /** Turn `o` in the plane of the wall about a point `c` metres above its foot. */

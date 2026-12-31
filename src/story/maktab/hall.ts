@@ -76,7 +76,7 @@ function wrongDay() {
   });
 }
 
-function balloonGeo() {
+export function balloonGeo() {
   const g = new THREE.SphereGeometry(0.15, 20, 16);
   const p = g.getAttribute('position');
   for (let i = 0; i < p.count; i++)

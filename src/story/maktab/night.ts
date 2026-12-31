@@ -56,6 +56,25 @@ export const KITCHEN = 21;
 /** The glow of the drinks fridge. */
 export const FRIDGE = 22;
 
+/** Lamps of the front yard: the posts, the canopy over the porch, the gate, the side door. */
+const YARD_LAMPS: [number, number, number, number, number][] = [
+  [-5.5, 3.9, 25.5, 0xffd49a, 0.9],
+  [5.5, 3.9, 25.5, 0xffd49a, 0.9],
+  [-5.5, 3.9, 36.5, 0xffd49a, 0.7],
+  [5.5, 3.9, 36.5, 0xffd49a, 0.7],
+  [-5.5, 3.9, 47, 0xffd49a, 0.8],
+  [5.5, 3.9, 47, 0xffd49a, 0.8],
+  [-14.5, 3.9, 23.6, 0xffd49a, 1],
+  [14.5, 3.9, 23.6, 0xffd49a, 0.8],
+  [-28, 3.9, 23.6, 0xffd49a, 0.9],
+  [28, 3.9, 23.6, 0xffd49a, 0.7],
+  [0, 8.3, 11, 0xfff0d8, 1.5],
+  [-6.25, 2.9, 51.4, 0xffd49a, 0.6],
+  [6.25, 2.9, 51.4, 0xffd49a, 0.6],
+  [-36.5, 2.8, 2.5, 0xffe2ae, 0.75],
+];
+export const CANOPY = 10;
+
 const PARS = /* glsl */ `
 varying vec3 vNightW;
 uniform float uLamp[${LAMPS}];
@@ -67,6 +86,10 @@ uniform float uPower;
 uniform vec3 uMoon;
 uniform vec3 uRoomP[${ROOM_LAMPS.length}];
 uniform vec3 uRoomC[${ROOM_LAMPS.length}];
+uniform vec3 uYardP[${YARD_LAMPS.length}];
+uniform vec3 uYardC[${YARD_LAMPS.length}];
+uniform float uPanes;
+bool nYard(vec3 q) { return q.z > 7.45 || (q.x < -33.0 && q.x > -40.36 && q.z > 1.95); }
 float nLib(vec3 q) { return q.x < -49.0 && q.z < -11.95 && q.z > -21.55 ? 1.0 : 0.0; }
 float nStair(vec3 q) {
   float ax = abs(q.x);
@@ -84,6 +107,14 @@ float nGlow(vec3 q) {
     int f = int(clamp(floor((q.y - 0.5) / 3.5), 0.0, 2.0));
     return uLamp[i] * uFloor[f] * uPower;
   }
+  if (nYard(q)) {
+    if (abs(q.y - 8.41) < 0.15 && length(q.xz - vec2(0.0, 8.5)) < 3.6) return step(0.01, uYardC[${10}].r + uYardC[${10}].g + uYardC[${10}].b);
+    for (int i = 0; i < ${YARD_LAMPS.length}; i++) {
+      vec3 d = abs(q - uYardP[i]);
+      if (max(d.x, d.z) < 0.6 && d.y < 0.6) return step(0.01, uYardC[i].r);
+    }
+    return 0.0;
+  }
   if (nStair(q) > 0.5) return uSconce * uPower;
   if (nAtrium(q) > 0.5) return 0.0;
   if (q.x < -33.0 && q.z < 7.4) {
@@ -97,6 +128,10 @@ float nGlow(vec3 q) {
 }
 // the tube itself takes the colour of its light
 vec3 nTube(vec3 q) {
+  if (q.y > 8.2 && q.y < 8.6 && q.z > 7.5) {
+    vec3 k = uYardC[10] / max(0.05, max(uYardC[10].r, max(uYardC[10].g, uYardC[10].b)));
+    return k * k;
+  }
   if (abs(q.z) > 1.64 || abs(q.x) > 33.0) return vec3(1.0);
   vec3 c = uTint[int(clamp(floor((q.x + 33.0) / 6.0), 0.0, ${LAMPS - 1}.0))];
   return mix(c, c * c, step(0.02, distance(c, vec3(1.0))));
@@ -155,7 +190,7 @@ const LIGHT = /* glsl */ `
       bounce += col * 0.35 / (1.0 + d2 * 0.12);
     }
   }
-  if (q.x < -33.0 && q.y < 8.7) {
+  if (q.x < -33.0 && q.y < 8.7 && !nYard(q)) {
     int from = 0;
     int to = ${WAY};
     if (q.y < 4.1 || (q.x > -46.65 && q.z < -30.75)) {
@@ -194,7 +229,20 @@ const LIGHT = /* glsl */ `
     RE_Direct(nl, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
     bounce += vec3(1.0, 0.86, 0.66) * uAtrium * uPower * (0.012 + 0.12 / (1.0 + d2 * 0.25));
   }
-  if (q.z > 7.45) {
+  if (nYard(q)) {
+    for (int i = 0; i < ${YARD_LAMPS.length}; i++) {
+      vec3 up = uYardP[i] - q;
+      float d2 = dot(up, up);
+      if (d2 > 360.0) continue;
+      vec3 c = uYardC[i] * (1.0 - smoothstep(120.0, 360.0, d2));
+      vec3 L = up / sqrt(d2);
+      IncidentLight nl;
+      nl.color = c * 15.0 / (d2 + 1.2);
+      nl.direction = (viewMatrix * vec4(L, 0.0)).xyz;
+      nl.visible = true;
+      RE_Direct(nl, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+      bounce += c * 0.22 / (1.0 + d2 * 0.12);
+    }
     IncidentLight nl;
     nl.color = uMoon;
     nl.direction = normalize((viewMatrix * vec4(0.45, 0.8, 0.4, 0.0)).xyz);
@@ -224,26 +272,30 @@ export class NightLight {
   readonly sconce = { value: 1 };
   readonly atrium = { value: 1 };
   readonly power = { value: 1 };
+  readonly yardAt = { value: YARD_LAMPS.map(([x, y, z]) => new THREE.Vector3(x, y, z)) };
+  readonly yard = { value: YARD_LAMPS.map(() => new THREE.Vector3()) };
+  /** 1: light behind every window of the 2nd floor, seen from the yard. */
+  readonly panes = { value: 0 };
   readonly moon = { value: new THREE.Vector3(0.16, 0.2, 0.3) };
   private done = new WeakSet<THREE.Material>();
 
   /** Teach every lit material under `root` the night light. `lampMats` glow only where their own lamp is on. */
-  patch(root: THREE.Object3D, lampMats?: Set<THREE.Material>): void {
+  patch(root: THREE.Object3D, lampMats?: Set<THREE.Material>, glass?: Set<THREE.Material>): void {
     root.traverse((o) => {
       const m = (o as THREE.Mesh).material;
       if (!m) return;
-      for (const mat of Array.isArray(m) ? m : [m]) this.patchMaterial(mat, lampMats?.has(mat) ?? false);
+      for (const mat of Array.isArray(m) ? m : [m]) this.patchMaterial(mat, lampMats?.has(mat) ?? false, glass?.has(mat) ?? false);
     });
   }
 
-  private patchMaterial(mat: THREE.Material, lamp: boolean): void {
+  private patchMaterial(mat: THREE.Material, lamp: boolean, glass: boolean): void {
     if (this.done.has(mat)) return;
     this.done.add(mat);
     const lit = mat as THREE.MeshStandardMaterial;
     if (!(lit.isMeshStandardMaterial || (mat as THREE.MeshLambertMaterial).isMeshLambertMaterial || (mat as THREE.MeshPhongMaterial).isMeshPhongMaterial)) return;
     const before = mat.onBeforeCompile;
     const key = mat.customProgramCacheKey();
-    mat.customProgramCacheKey = () => `${key}|night${lamp ? 'L' : ''}`;
+    mat.customProgramCacheKey = () => `${key}|night${lamp ? 'L' : glass ? 'G' : ''}`;
     mat.onBeforeCompile = (shader, renderer) => {
       before.call(mat, shader, renderer);
       Object.assign(shader.uniforms, {
@@ -254,6 +306,9 @@ export class NightLight {
         uAtrium: this.atrium,
         uPower: this.power,
         uMoon: this.moon,
+        uYardP: this.yardAt,
+        uYardC: this.yard,
+        uPanes: this.panes,
         uRoomP: this.roomAt,
         uRoomC: this.room,
       });
@@ -276,6 +331,16 @@ export class NightLight {
           '#include <emissivemap_fragment>',
           '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= nGlow(vNightW + vec3(0.0, -0.05, 0.0)) * 1.6 * nTube(vNightW);',
         );
+      if (glass)
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
+          if (uPanes > 0.0 && vNightW.z > 7.2 && vNightW.y > 4.6 && vNightW.y < 7.4) {
+            float room = floor((vNightW.x + 40.0) / 3.35);
+            float k = fract(sin(room * 12.9898) * 43758.5453);
+            totalEmissiveRadiance += uPanes * vec3(1.0, 0.74, 0.42) * (0.5 + 0.5 * k) * mix(0.75, 1.15, (vNightW.y - 4.6) / 2.8);
+          }`,
+        );
     };
     mat.needsUpdate = true;
   }
@@ -286,7 +351,15 @@ export class NightLight {
     this.room.value[i].set(c.r, c.g, c.b).multiplyScalar(level);
   }
 
+  /** Lamp `i` of the yard; its usual light when nothing else is given. */
+  setYard(i: number, level = YARD_LAMPS[i][4], hex = YARD_LAMPS[i][3]): void {
+    const c = new THREE.Color(hex);
+    this.yard.value[i].set(c.r, c.g, c.b).multiplyScalar(level);
+  }
+
   reset(): void {
+    YARD_LAMPS.forEach((_, i) => this.setYard(i));
+    this.panes.value = 0;
     ROOM_LAMPS.forEach((_, i) => this.setRoom(i));
     this.lamp.value.splice(0, LAMPS, ...NIGHT_LAMPS);
     this.tint.value.forEach((v) => v.set(1, 1, 1));

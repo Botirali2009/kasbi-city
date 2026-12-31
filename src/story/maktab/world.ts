@@ -13,6 +13,7 @@ import { Loose } from './loose';
 import { Hall } from './hall';
 import { Canteen } from './canteen';
 import { Library } from './library';
+import { Yard } from './yard';
 import { NightLight, REAR } from './night';
 import { REGIONS } from './regions';
 import { alignStairTextures, EAST, equalizeStairs, leftPart, mainPart, splitMainBuilding, STOREY, WEST } from './shaft';
@@ -27,6 +28,10 @@ const QUALITY: Record<QualityPreset, { dpr: number; aniso: number }> = {
 };
 
 /** The real school at night, without the town, traffic, pupils or the open game's rules. */
+/** Layers of small things indoors, and of those just behind the front door. */
+const INNER = 1;
+const LOBBY = 2;
+
 export class NightSchool {
   readonly quality: QualityPreset;
   readonly dpr: number;
@@ -34,7 +39,7 @@ export class NightSchool {
   readonly shell: SchoolShell;
   readonly walker: Walker;
   readonly board: NumberBoard;
-  readonly barriers: Record<'bridge' | 'westDown' | 'westUp' | 'spine' | 'eastDown' | 'centralUp' | 'centralDown' | 'lobbyWest', Barrier>;
+  readonly barriers: Record<'bridge' | 'westDown' | 'westUp' | 'spine' | 'eastDown' | 'centralUp' | 'centralDown' | 'lobbyWest' | 'foyerWest' | 'foyerEast' | 'mess', Barrier>;
   private matLib: MaterialLibrary;
   private optimizer = new SceneOptimizer();
   private env: THREE.WebGLRenderTarget;
@@ -49,9 +54,13 @@ export class NightSchool {
   hallOpen = false;
   readonly canteen: Canteen;
   canteenOpen = false;
+  readonly yard: Yard;
+  yardOpen = false;
   private canteenChairs: THREE.Object3D;
   private outside: THREE.Object3D[] = [];
   private roomGroups: THREE.Object3D[] = [];
+  /** Pieces of the building that are seen from the yard. */
+  private shellParts = new Set<THREE.Object3D>();
   /** Furniture of the story's corridor. */
   private corridor: THREE.Object3D[] = [];
   /** A room that can be looked into (its door is open); others are not drawn. */
@@ -121,6 +130,9 @@ export class NightSchool {
       westUp: makeBarrier(b, 'x', WEST.x0, WEST.xm - 0.1, -2.75, F2, 1),
       spine: makeBarrier(b, 'x', -48.9, -46.7, -19.3, F2, 1),
       lobbyWest: makeBarrier(b, 'z', -1.4, 1.4, -26.2, F1, -1),
+      foyerWest: makeBarrier(b, 'z', -1.4, 1.4, -8.6, F1, 1),
+      foyerEast: makeBarrier(b, 'z', -1.4, 1.4, 8.6, F1, -1),
+      mess: makeBarrier(b, 'z', -1.05, 1.05, -39.45, F1, 1),
       centralUp: makeBarrier(b, 'x', 1.7, 3.95, -2.75, F2, 1),
       centralDown: makeBarrier(b, 'x', 4.15, 6.4, -2.75, F2, 1),
     };
@@ -131,6 +143,8 @@ export class NightSchool {
     this.hall = new Hall(this.shell.zoneTargets.assemblyHall!, b, this.mats.doorWood);
     this.canteenChairs = this.shell.classroomFurn.group.getObjectByName('furn-leftwing-f1')!;
     this.canteen = new Canteen(this.canteenChairs, gb.studentChairs, b, this.mats.doorWood);
+    this.yard = new Yard(this.shell, scene, this.walker, this.night, this.canteen.south);
+    scene.add(this.yard.group, this.yard.sky);
     this.canteen.onLoad = (o) => this.night.patch(o);
     // nobody has left the screen and the stage lights on
     this.shell.assemblyHall?.setScreenOn(false);
@@ -153,6 +167,8 @@ export class NightSchool {
         const [part, f] = key.split('|');
         this.parts.push({ mesh, part, floor: +f });
       }
+    this.findShell();
+    this.sortInner();
     this.doors = new DoorBatch(interactables.doorLeaves);
     scene.add(this.doors.group);
     this.loose = new Loose(scene, this.walker, REGIONS, F2, this.shell.staticMeshes, new Map(Object.entries(this.mats).map(([k, m]) => [m, k])), gb.col);
@@ -163,6 +179,38 @@ export class NightSchool {
     });
     this.outside = this.shell.exterior.treeCells.map((c) => c.group);
     this.roomGroups = [this.shell.classroomFurn.group, this.shell.teacherBoards.group, this.shell.computerLabs.group, this.shell.restrooms.group];
+  }
+
+  /** Which pieces have a face on the outside of the front: judged once, triangle by triangle. */
+  private findShell() {
+    const v = new THREE.Vector3();
+    for (const { mesh, part } of this.parts) {
+      if (part === 'G' || part === 'W') {
+        this.shellParts.add(mesh);
+        continue;
+      }
+      const { mats } = this;
+      const g = (mesh as THREE.Mesh).geometry;
+      if ((mesh as THREE.Mesh).material === mats.glass || (mesh as THREE.Mesh).material === mats.blueGlass) {
+        this.shellParts.add(mesh);
+        continue;
+      }
+      const pos = g.getAttribute('position');
+      const nor = g.getAttribute('normal');
+      const left = part[0] === 'L';
+      const right = part === 'R';
+      for (let i = 0; i < pos.count; i += 3) {
+        const k = g.index ? g.index.getX(i) : i;
+        v.fromBufferAttribute(pos, k);
+        const nx = nor.getX(k);
+        const nz = nor.getZ(k);
+        const seen = left ? (nx > 0.5 && v.x > -40.35) || (nz > 0.5 && v.z > 8.8) || v.y > 8.6 : right ? (nx < -0.5 && v.x < 40.35) || (nz > 0.5 && v.z > 8.8) || v.y > 8.7 : (nz > 0.5 && v.z > 7.42) || (nx < -0.5 && v.x < -32.95) || v.y > 11.2;
+        if (seen) {
+          this.shellParts.add(mesh);
+          break;
+        }
+      }
+    }
   }
 
   get mats(): Record<string, THREE.MeshStandardMaterial> {
@@ -201,7 +249,7 @@ export class NightSchool {
       const s = m as THREE.MeshStandardMaterial;
       if (s.emissiveMap) s.emissiveIntensity = 0.02;
     });
-    this.night.patch(this.scene, lamps);
+    this.night.patch(this.scene, lamps, new Set([mats.glass, mats.blueGlass]));
   }
 
   async load(onProgress: (ratio: number) => void): Promise<void> {
@@ -216,12 +264,33 @@ export class NightSchool {
     this.night.setRoom(REAR, open ? 1 : 0);
   }
 
+  /** Whether tonight's way leads through the front yard. */
+  setYard(open: boolean): void {
+    this.yardOpen = open;
+    this.barriers.foyerWest.set(open);
+    this.barriers.foyerEast.set(open);
+    this.barriers.mess.set(open);
+    if (open) this.barriers.lobbyWest.set(true);
+    this.yard.setSide(open);
+    const { interactables } = this.shell;
+    for (const x of [-0.78, 0.78]) for (const z of [7.34, 5.66]) {
+      const d = interactables.doorAt(x, F1, z);
+      if (d) d.open = open;
+    }
+  }
+
+  /** Outside, under the sky. */
+  isOutside(p: THREE.Vector3): boolean {
+    return p.z > 7.4 || (p.x < -33.2 && p.x > -40 && p.z > 1.9);
+  }
+
   /** Doors, coolers and moving parts. */
   update(dt: number, camera: THREE.PerspectiveCamera, p: THREE.Vector3, yaw: number) {
     this.matLib.tickTextureUploads(this.renderer);
     // busy = true: doors don't open by themselves, at night the rooms are locked
     this.shell.interactables.update(dt, p.x, p.y, p.z, yaw, false, camera, true);
     this.shell.corridorFurn.update(dt);
+    this.yard.update(dt, camera.position);
   }
 
   cull(camera: THREE.PerspectiveCamera, p: THREE.Vector3, dt: number) {
@@ -231,6 +300,14 @@ export class NightSchool {
     const inside = Math.abs(p.x) < 33.2 && p.z < 7.4 && p.z > -7.6;
     for (const o of this.outside) o.visible = !inside || (Math.abs(p.x) < 13 && p.y < F2 - 1);
     for (const d of this.doors.meshes) d.mesh.visible = true;
+    const out = this.isOutside(p);
+    this.yard.group.visible = this.yard.sky.visible = out || (this.yardOpen && p.y < F2 - 1 && (Math.abs(p.x) < 9 || p.x < -33));
+    this.glazing(out);
+    camera.layers.set(0);
+    if (!out) camera.layers.enable(INNER);
+    if (!out || (Math.abs(p.x) < 9 && p.z < 26)) camera.layers.enable(LOBBY);
+    if (out) return this.cullYard(p);
+    if (this.yardOpen && p.y < F2 - 1) for (const c of this.shell.exterior.treeCells) if (c.box.distanceToPoint(p) > 45) c.group.visible = false;
     if (!inside) {
       this.canteen.group.visible = false;
       if (p.x < 0 && p.y > F2 - 1) this.cullLeft(p);
@@ -268,6 +345,59 @@ export class NightSchool {
     this.hall.group.visible = p.x < -20;
     s.zoneTargets.library!.visible = s.zoneTargets.assemblyHall!.visible = s.zoneTargets.basketball!.visible = false;
     s.zoneTargets.streetYard!.visible = Math.abs(p.x) < 9 && p.y < F2 - 1;
+  }
+
+  /** From outside a dark window shows the night, not the empty shell behind it. */
+  private glazing(out: boolean) {
+    const k = out ? 0.965 : 0.72;
+    for (const g of [this.mats.glass, this.mats.blueGlass] as THREE.MeshStandardMaterial[]) if (g?.transparent) g.opacity = k;
+  }
+
+  /** Small things indoors get a layer of their own: nobody in the yard can see them. */
+  private sortInner() {
+    const skip = new Set<THREE.Object3D>(this.parts.map((c) => c.mesh));
+    for (const g of [this.yard.group, this.yard.sky, this.shell.streetYard.group, ...this.shell.exterior.treeCells.map((c) => c.group)]) g.traverse((o) => skip.add(o));
+    const at = new THREE.Sphere();
+    this.scene.updateMatrixWorld(true);
+    this.scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || skip.has(m)) return;
+      const q = m as THREE.InstancedMesh;
+      if (q.isInstancedMesh) {
+        if (!q.count) return;
+        q.computeBoundingSphere();
+        at.copy(q.boundingSphere!);
+      } else {
+        if (!m.geometry.boundingSphere) m.geometry.computeBoundingSphere();
+        at.copy(m.geometry.boundingSphere!);
+      }
+      at.applyMatrix4(m.matrixWorld);
+      const { x, y, z } = at.center;
+      if (at.radius > 9 || y > 11 || Math.abs(x) > 72) return;
+      if (Math.abs(x) < 9 && y < F2 - 0.6 && z > -7.4 && z < 7.2) m.layers.set(LOBBY);
+      else if ((Math.abs(x) < 32.8 && z > -7.4 && z < 7.1) || (Math.abs(x) > 40.6 && z < 8.6 && z > -36) || (Math.abs(x) >= 32.8 && z < 1.6 && z > -2)) m.layers.set(INNER);
+    });
+  }
+
+  /** In the front yard: the outer walls, and what can be seen through the open doors. */
+  private cullYard(p: THREE.Vector3) {
+    const s = this.shell;
+    const porch = Math.abs(p.x) < 9 && p.z < 26;
+    const nook = p.x < -28 && p.z < 16;
+    for (const c of this.parts) {
+      const see = this.shellParts.has(c.mesh) || (porch && c.part === 'MA' && c.floor === 1) || (nook && c.part === 'L' && c.floor === 1);
+      if (!see) c.mesh.visible = false;
+      else if (c.mesh.userData.baked) c.mesh.visible = true;
+    }
+    for (const d of this.doors.meshes) d.mesh.visible = porch && d.floor === 1 && d.wing === 0;
+    for (const c of s.exterior.treeCells) if (c.box.distanceToPoint(p) > 62) c.group.visible = false;
+    for (const g of [...this.roomGroups, ...this.corridor]) g.visible = false;
+    s.corridorFurn.group.visible = porch;
+    s.archDetails.group.visible = porch;
+    this.library.group.visible = this.hall.group.visible = false;
+    this.canteen.group.visible = nook;
+    s.zoneTargets.library!.visible = s.zoneTargets.assemblyHall!.visible = s.zoneTargets.basketball!.visible = false;
+    s.zoneTargets.streetYard!.visible = true;
   }
 
   private onlyCanteenChairs() {
