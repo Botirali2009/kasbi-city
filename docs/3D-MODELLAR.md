@@ -148,6 +148,7 @@ Technical rules, follow all of them:
 ### 3. Qizil "Bitiruvchi" lentasi (yotgan)
 
 - **Fayl:** `public/models/story/props/sash_desk.glb`
+- **Holat:** tayyor (Astra), 291 KB ga siqilgan, 202-xonadagi partaga qo'yilgan (2026-12-31).
 - **Qayerda:** 202-xona, sumka yonidagi parta ustida.
 - **Kod:** `NavbatchiGame.ts` → `buildFinalRoom()` (`ribbon`). Hozir yassi tekislik.
 - **O'lcham (kenglik x balandlik x chuqurlik):** 0,62 x 0,04 x 0,30 m

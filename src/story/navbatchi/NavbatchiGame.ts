@@ -1468,7 +1468,7 @@ export class NavbatchiGame {
       bag.position.copy(deskAt[1]).add(new THREE.Vector3(0.34, 0, 0.08));
       bag.rotation.y = 0.3;
       g.add(bag);
-      // pulled out of it: the red graduate ribbon, the class teacher's note and, under it, hers
+      // pulled out of it: the red graduate ribbon, the class teacher's note and hers
       const paper = (lines: string[], sign: string, w: number, h: number) => {
         const c = document.createElement('canvas');
         c.width = 320;
@@ -1494,29 +1494,19 @@ export class NavbatchiGame {
       };
       const notes = new THREE.Group();
       const teacher = paper(['Ertaga oxirgi', "qo'ng'iroqni", 'sen chalasan.'], 'Ustoz', 0.3, 0.21);
-      teacher.position.set(-0.05, 0.004, 0);
+      teacher.position.set(-0.225, 0.002, -0.01);
       const hers = paper(['Iltimos,', 'chalma.'], 'D.', 0.19, 0.14);
-      hers.position.set(-0.24, 0.002, 0.11);
+      hers.position.set(-0.27, 0.005, 0.135);
       hers.rotation.z = 0.25;
-      const rc = document.createElement('canvas');
-      rc.width = 512;
-      rc.height = 64;
-      const rx = rc.getContext('2d')!;
-      rx.fillStyle = '#b3141c';
-      rx.fillRect(0, 0, 512, 64);
-      rx.fillStyle = '#e9c35a';
-      rx.fillRect(0, 4, 512, 3);
-      rx.fillRect(0, 57, 512, 3);
-      rx.font = '600 34px Georgia, serif';
-      rx.textAlign = 'center';
-      rx.fillText('BITIRUVCHI', 256, 44);
-      const rtex = new THREE.CanvasTexture(rc);
-      rtex.colorSpace = THREE.SRGBColorSpace;
-      const ribbon = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.078), new THREE.MeshStandardMaterial({ map: rtex, roughness: 0.55 }));
-      ribbon.rotation.x = -Math.PI / 2;
-      ribbon.rotation.z = 0.55;
-      ribbon.position.set(0.0, 0.006, -0.12);
+      const ribbon = new THREE.Group();
+      ribbon.rotation.y = 0.1;
+      ribbon.position.set(0.175, 0.002, 0.045);
+      ribbon.scale.setScalar(0.78);
+      void loadProp('sash_desk.glb')
+        .then((model) => ribbon.add(model))
+        .catch(() => undefined);
       notes.add(teacher, hers, ribbon);
+      notes.name = 'notes';
       notes.position.copy(deskAt[1]).add(new THREE.Vector3(-0.18, 0, -0.04));
       notes.rotation.y = Math.PI;
       g.add(notes);
