@@ -655,33 +655,33 @@ export function buildGuardRoom(mats: SharedMaterials, props: PropMaterials): Gua
     // ---- the empty shelf in a niche on the north wall, under a small spotlight
     const SX = -10.3;
     const shelfTop = 1.18;
-    const nicheBack = new THREE.Mesh(new THREE.PlaneGeometry(1.1, 1.3), new THREE.MeshStandardMaterial({ color: 0x7a1c22, roughness: 0.9 }));
-    nicheBack.position.set(SX, 1.6, MZ0 + 0.012);
-    mus.add(nicheBack);
-    const shelfBoard = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.05, 0.42), mats.darkWood);
-    shelfBoard.position.set(SX, shelfTop - 0.025, MZ0 + 0.21);
-    mus.add(shelfBoard);
-    for (const dx of [-0.52, 0.52]) {
-      const side = new THREE.Mesh(new THREE.BoxGeometry(0.05, 1.32, 0.44), mats.darkWood);
-      side.position.set(SX + dx, 1.62, MZ0 + 0.22);
-      mus.add(side);
-    }
-    const topB = new THREE.Mesh(new THREE.BoxGeometry(1.09, 0.06, 0.44), mats.darkWood);
-    topB.position.set(SX, 2.29, MZ0 + 0.22);
-    mus.add(topB);
+    void loadProp('bell_niche.glb')
+      .then((model) => {
+        model.position.set(SX, shelfTop - 0.22, MZ0);
+        model.traverse((q) => {
+          const m = q as THREE.Mesh;
+          if ((m.material as THREE.Material | undefined)?.name !== 'plaque') return;
+          const map = makePlaque(["BIRINCHI QO'NG'IROQ", '1961']);
+          map.flipY = false;
+          m.material = new THREE.MeshStandardMaterial({ map, roughness: 0.3, metalness: 0.6 });
+        });
+        mus.add(model);
+      })
+      .catch(() => undefined);
     // dust on the board, with a clean circle where the bell stood
     {
       const c = document.createElement('canvas');
       c.width = 256;
       c.height = 128;
       const x = c.getContext('2d')!;
-      x.fillStyle = 'rgba(205,195,175,0.22)';
+      x.fillStyle = 'rgba(205,195,175,0.36)';
       x.fillRect(0, 0, 256, 128);
       for (let i = 0; i < 1600; i++) {
         x.fillStyle = `rgba(225,215,195,${0.04 + Math.random() * 0.1})`;
         x.fillRect(Math.random() * 256, Math.random() * 128, 1, 1);
       }
       x.globalCompositeOperation = 'destination-out';
+      x.fillStyle = '#000';
       x.beginPath();
       // 14 cm across, the mouth of bell_1961.glb
       x.ellipse(128, 64, 18.7, 22.4, 0, 0, Math.PI * 2);
@@ -692,14 +692,9 @@ export function buildGuardRoom(mats: SharedMaterials, props: PropMaterials): Gua
       dust.position.set(SX, shelfTop + 0.002, MZ0 + 0.21);
       mus.add(dust);
     }
-    const plaque = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.34, 0.085),
-      new THREE.MeshStandardMaterial({ map: makePlaque(["BIRINCHI QO'NG'IROQ", '1961']), roughness: 0.3, metalness: 0.6 }),
-    );
-    plaque.position.set(SX, shelfTop - 0.04, MZ0 + 0.432);
-    mus.add(plaque);
-    const spotL = new THREE.SpotLight(0xffe2b0, 6, 3.2, 0.5, 0.6, 2);
-    spotL.position.set(SX, 2.25, MZ0 + 0.35);
+    const spotL = new THREE.SpotLight(0xffe2b0, 3.4, 3.2, 0.78, 1, 2);
+    // the brass lamp behind the arch
+    spotL.position.set(SX, 2.12, MZ0 + 0.3);
     spotL.target.position.set(SX, shelfTop, MZ0 + 0.21);
     mus.add(spotL, spotL.target);
     lights.push(spotL as unknown as THREE.PointLight);

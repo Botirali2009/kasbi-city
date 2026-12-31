@@ -440,3 +440,66 @@ a.put(500, 310, *plain(200, 200, '8b8d8a', 0.14, 0.55))  # cable
 a.put(710, 340, *plain(120, 120, 'c9c9c4', 0.1, 0.25, 0.95))  # lamp bezel
 a.put(500, 520, *plain(120, 200, 'dcd8cb', 0.08, 0.42))  # clips
 a.save('intercom', 0.9)
+
+# ---------------------------------------------------------------- museum niche: wood, a carved girih frieze, faded velvet, a keel-arched valance
+a = Atlas(1024)
+a.put(4, 4, *wood(300, 1016))
+a.put(512, 464, *wood(250, 508, cells=4))
+h, w = 144, 1016  # 7 tiles of eight-pointed stars and crosses in one row
+c, r, m, hg = wood(h, w, cells=3)
+k = np.linspace(0, 1, 60)[None, :]  # the two halves of the frieze meet end to end
+c[:, -60:] = c[:, -60:] * (1 - k)[..., None] + c[:, 59::-1] * k[..., None]
+yy, xx = np.mgrid[0:h, 0:w]
+p = w / 7
+x, y = (xx % p) - p / 2, (yy - h / 2) * (p / 126.0)
+
+
+def star(x, y, q):
+    return np.minimum(np.maximum(abs(x), abs(y)), (abs(x) + abs(y)) / 2**0.5) - q
+
+
+d = star(x, y, p / 2**1.5)
+strap = 1 - smooth(abs(d), 3.2, 6.0)
+inner = 1 - smooth(abs(star(x, y, p * 0.17)), 1.6, 3.6)
+boss = 1 - smooth(np.hypot(x, y), 5, 10)
+frame = smooth(abs(yy - h / 2), 62, 65)
+up = np.maximum.reduce([strap, inner * 0.7, boss * 0.8, frame])
+up = blur(up, 0.8)
+low = 1 - up
+c = mix(c, hexc('150a05'), low * (0.55 + 0.2 * noise(h, w, 8, 50)))
+c = mix(c, hexc('9a6a42'), np.clip(up - blur(up, 3), 0, 1) * 0.9)
+a.put(4, 312, c, np.clip(r + low * 0.25, 0, 1), m, hg * 0.5 + up * 6)
+# velvet 0.96 x 1.02 m: faded by years of light, still deep red where the bell stood and under the cornice
+h, w = 530, 500
+c, r, m, hg = felt(h, w, '7a1c22')
+yy, xx = np.mgrid[0:h, 0:w]
+X, Y = (xx + 0.5) / w * 0.96 - 0.48, (1 - (yy + 0.5) / h) * 1.02
+nap = noise(h, w, 9, 7)
+fade = smooth(Y, 0.98, 0.62) * smooth(abs(X), 0.5, 0.3)
+c = mix(c, hexc('96504a'), fade * (0.34 + 0.22 * nap))
+prof = np.interp(Y, [0, 0.012, 0.03, 0.07, 0.11, 0.128, 0.14, 0.15, 0.17, 0.2, 0.235, 0.255, 0.262], [0.071, 0.07, 0.062, 0.049, 0.042, 0.03, 0.014, 0.011, 0.015, 0.018, 0.015, 0.009, 0.0])
+ghost = blur((abs(X) < prof).astype(float), 4)
+c = mix(c, hexc('4c0d13') * (0.85 + 0.3 * nap[..., None]), ghost * 0.7)
+edge = np.minimum(np.minimum(0.48 - abs(X), Y), 1.02 - Y)
+c = c * (1 - 0.5 * np.exp(-np.maximum(edge, 0) / 0.035))[..., None]
+c = mix(c, hexc('8d7c68'), np.exp(-Y / 0.02) * 0.25 * nap)
+a.put(4, 464, c, r, 0.0, hg * 0.35)
+c, r, m, hg = plain(120, 120, 'b8893a', 0.14, 0.32, 0.95)
+a.put(512, 722, mix(c, hexc('4c3a1c'), smooth(noise(120, 120, 6, 6), 0.55, 0.9) * 0.6), r, m, hg)
+u = np.linspace(-1, 1, 41)
+top = 0.115 * np.clip(1 - np.abs(u) ** 2.6, 0, 1) ** 0.55 + 0.022 * np.exp(-np.abs(u) / 0.07)
+valance = [(-0.48, 0.0), *[(0.44 * q, t) for q, t in zip(u, top)], (0.48, 0.0), (0.48, 0.17), (-0.48, 0.17)]
+reg = [512, 850, 508, 150]
+__import__('json').dump(dict(outline=[(float(x), float(y)) for x, y in valance], reg=reg), open(f'{out}/valance.json', 'w'))
+w, h = reg[2:]
+im = Image.new('L', (w * 4, h * 4), 0)
+ImageDraw.Draw(im).polygon([((x + 0.48) / 0.96 * w * 4, (0.17 - y) / 0.17 * h * 4) for x, y in valance], fill=255)
+e = edt(np.pad(np.asarray(im) > 127, ((0, 1), (0, 0))), sampling=(0.17 / h / 4, 0.96 / w / 4))[: h * 4]
+e = blur(e.reshape(h, 4, w, 4).mean((1, 3)), 0.8)
+c, r, m, hg = wood(h, w, cells=2)
+g = np.exp(-(((e - 0.011) / 0.0022) ** 2))
+c = mix(c, hexc('150a05'), g * 0.7)
+c = mix(c, hexc('8a5c38'), np.exp(-e / 0.003) * 0.45)
+a.put(reg[0], reg[1], c, r, m, hg * 0.5 - g * 4)
+a.save('niche', 0.9)
+Image.fromarray((np.clip(plain(32, 128, 'b8893a', 0.1)[0], 0, 1) * 255).astype('uint8')).save(f'{out}/plaque_base.png')  # blank: the game writes on it

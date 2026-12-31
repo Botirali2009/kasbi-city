@@ -44,7 +44,7 @@ O'lcham: kenglik x balandlik x chuqurlik, metr. Papka `public/models/` ichida.
 | 8 | Sinf jurnali (11-B) | 1 | 0,21 x 0,03 x 0,28 | 1 500 | 1024 | `story/props/class_journal.glb` |
 | 9 | 202-xona kaliti | 1 | 0,05 x 0,10 x 0,012 | 1 200 | 512 | `story/props/key_202.glb` |
 | 10 | Devordagi interkom | 1 | 0,16 x 0,24 x 0,06 | 900 | 512 | `story/props/intercom_wall.glb` |
-| 11 | Qo'ng'iroq tokchasi (muzey nishasi) | 1 | 1,10 x 1,36 x 0,46 | 1 800 | 1024 | `story/museum/bell_niche.glb` |
+| 11 | Qo'ng'iroq tokchasi (muzey nishasi) | 1 | 1,10 x 1,36 x 0,46 | 1 800 | 1024 | `story/props/bell_niche.glb` |
 | 12 | Muzey vitrinasi | 1 | 1,52 x 1,95 x 0,66 | 2 500 | 1024 | `story/museum/museum_showcase.glb` |
 | 13 | Vitrina ichidagi eksponatlar | 1 | 1,30 x 0,35 x 0,45 | 4 500 | 1024 | `story/museum/museum_exhibits.glb` |
 | 14 | Eski parta (1960-yillar) | 1 | 1,20 x 0,82 x 0,90 | 2 500 | 1024 | `story/museum/old_parta.glb` |
@@ -375,7 +375,8 @@ Technical rules, follow all of them:
 
 ### 11. Qo'ng'iroq tokchasi (muzey nishasi)
 
-- **Fayl:** `public/models/story/museum/bell_niche.glb`
+- **Fayl:** `public/models/story/props/bell_niche.glb`
+- **Holat:** tayyor, kod bilan yasalgan, 110-muzeyga ulangan (2026-12-31). Lavha yozuvi `makePlaque()`, baxmalda qo'ng'iroqning izi. Skriptlar: `docs/tools/props/`.
 - **Qayerda:** 110-muzey, shimoliy devor, balandligi 0,96 m dan boshlanadi. O'yinchi bo'sh tokchaga yaqindan qaraydi.
 - **Kod:** `guardRoom.ts` → muzey bloki (`shelfBoard`, `nicheBack`, `plaque`, `dust`).
 - **O'lcham (kenglik x balandlik x chuqurlik):** 1,10 x 1,36 x 0,46 m

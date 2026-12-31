@@ -483,3 +483,52 @@ const pageMat = (m, doc) => m.setBaseColorTexture(doc.createTexture('page').setI
   for (const y of [0.2, 0.62, 1.04, 1.46]) p.add(slab(0.018, 0.009, 0.0095, 0.002), CLIP, N, { at: [0.0315, y, 0.0048] });
   await write('intercom_wall', 'intercom', [['intercom', 'intercom', p], ['led', 'led', led]], { led: (x) => x.setBaseColorFactor([0.09, 0.005, 0.004, 1]).setEmissiveFactor([1, 0.06, 0.03]).setRoughnessFactor(0.2).setMetallicFactor(0) });
 }
+
+// ================================================================ museum niche of the old bell: origin at the bottom of the back; the shelf's top is at 0.22
+{
+  const N = 1024, W1 = [4, 4, 1016, 300], W2 = [512, 464, 508, 250], FRIEZE = [4, 312, 1016, 144], VELVET = [4, 464, 500, 530], BRASS = [512, 722, 120, 120], VAL = JSON.parse(readFileSync(`${TEX}/valance.json`));
+  const p = new Part(), plq = new Part(), lamp = new Part(), Q = Math.PI / 2, V = (a) => a.map((v) => new THREE.Vector2(...v));
+  const w = (g, at, o = {}) => p.add(g, o.r ?? W1, N, { grain: true, ppm: 750, at, ...o });
+  const lying = (W, D, T, b) => slab(W, D, T, b).applyMatrix4(rot(-Q));
+  // sides: straight above the shelf, a curved bracket below it
+  const prof = [[0, 0], [0.24, 0], [0.262, 0.012], [0.272, 0.04], [0.3, 0.07], [0.352, 0.09], [0.395, 0.112], [0.4, 0.13], [0.4, 1.25], [0, 1.25]];
+  for (const s of [-1, 1]) {
+    const g = new THREE.ExtrudeGeometry(new THREE.Shape(V(prof)), { depth: 0.032, bevelThickness: 0.004, bevelSize: 0.004, bevelOffset: -0.004, bevelSegments: 1 }).translate(0, 0, -0.016).applyMatrix4(rot(0, -Q));
+    w(g, [s * 0.5, 0, 0], { r: s < 0 ? W1 : W2, shade: (q, f) => (f.x * s < -0.5 ? 0.55 + 0.45 * Math.min(1, q.z / 0.3) : 0.6 + 0.4 * Math.min(1, q.z / 0.06)) });
+    // raised bead down the front edge
+    w(slab(0.014, 1.0, 0.012, 0.004), [s * 0.5, 0.74, 0.402], { r: W2 });
+  }
+  p.add(plane(0.96, 1.02), VELVET, N, { fit: true, axis: 2, at: [0, 0.73, 0.05] });
+  // shelf, its deep front edge, the closed panel below
+  w(lying(0.96, 0.4, 0.03, 0.002), [0, 0.205, 0.21], { r: W2, shade: (q, f) => (f.y < 0 ? 0.4 : 0.38 + 0.2 * Math.min(1, q.z / 0.2)) });
+  w(slab(1.06, 0.106, 0.024, 0.004), [0, 0.167, 0.41]);
+  w(slab(1.076, 0.016, 0.034, 0.005), [0, 0.108, 0.41], { r: W2 });
+  w(slab(0.97, 0.09, 0.016, 0.003), [0, 0.06, 0.245], { shade: 0.6 });
+  w(slab(0.84, 0.05, 0.014, 0.006), [0, 0.056, 0.258], { r: W2, shade: 0.75 });
+  w(lying(0.97, 0.25, 0.016, 0.003), [0, 0.012, 0.127], { shade: 0.6 });
+  // brass plate
+  p.add(slab(0.356, 0.099, 0.004, 0.0015), BRASS, N, { at: [0, 0.168, 0.4235], shade: 0.75 });
+  plq.add(plane(0.34, 0.085), [0, 0, 1, 1], 1, { keepUv: true, at: [0, 0.168, 0.4262] });
+  // valance with a keel arch
+  const val = new THREE.ExtrudeGeometry(new THREE.Shape(V(VAL.outline)), { depth: 0.014, bevelThickness: 0.002, bevelSize: 0.002, bevelOffset: -0.002, bevelSegments: 1 });
+  p.add(val, VAL.reg, N, { fit: true, axis: 2, at: [0, 1.075, 0.372] });
+  // roof, carved frieze in two halves, stepped cornice
+  w(lying(0.97, 0.38, 0.02, 0.002), [0, 1.24, 0.19], { shade: 0.4 });
+  for (const s of [-1, 1]) {
+    p.add(plane(0.525, 0.074), FRIEZE, N, { fit: true, axis: 2, at: [s * 0.2625, 1.283, 0.418] });
+    w(plane(0.41, 0.074).applyMatrix4(rot(0, s * Q)), [s * 0.525, 1.283, 0.213], { shade: 0.85 });
+    w(slab(0.012, 0.074, 0.012, 0.003), [s * 0.523, 1.283, 0.416], { r: W2 });
+  }
+  w(lying(1.07, 0.43, 0.018, 0.005), [0, 1.24, 0.215], { r: W2 });
+  w(lying(1.075, 0.434, 0.014, 0.004), [0, 1.325, 0.217], { r: W2, shade: 0.9 });
+  w(lying(1.1, 0.458, 0.028, 0.009), [0, 1.346, 0.229]);
+  // brass picture light behind the arch
+  const shade = new THREE.CylinderGeometry(0.02, 0.02, 0.3, 14).applyMatrix4(rot(0, 0, Q));
+  p.add(shade, BRASS, N, { at: [0, 1.196, 0.3], ppm: 400 });
+  for (const s of [-1, 1]) p.add(new THREE.CylinderGeometry(0.005, 0.005, 0.03, 7, 1, true), BRASS, N, { at: [s * 0.1, 1.222, 0.3], shade: 0.7 });
+  lamp.add(plane(0.27, 0.022).applyMatrix4(rot(Q)), [0, 0, 1, 1], 1, { at: [0, 1.1745, 0.3] });
+  await write('bell_niche', 'niche', [['niche', 'niche', p], ['plaque', 'plaque', plq], ['lamp', 'lamp', lamp]], {
+    plaque: (m, d) => m.setBaseColorTexture(d.createTexture('plaque').setImage(readFileSync(`${TEX}/plaque_base.png`)).setMimeType('image/png')).setRoughnessFactor(0.3).setMetallicFactor(0.6),
+    lamp: (m) => m.setBaseColorFactor([1, 0.9, 0.7, 1]).setEmissiveFactor([1, 0.8, 0.5]).setRoughnessFactor(0.5).setMetallicFactor(0),
+  });
+}
