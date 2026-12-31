@@ -760,12 +760,12 @@ TECHNICAL RULES
 
 ### 24. Dilnoza: qizlar maktab formasi va ko'k ro'mol
 
-- **Fayl:** `public/models/story/clothes/uniform_girl.glb`
-- **Qayerda:** Dilnozaning o'zi (halqa ichida ko'rinishi, final) va marosimdagi sinfdosh qizlar.
-- **Holat:** Dilnozaning o'zi TAYYOR: `public/models/story/dilnoza.glb`, `people.ts` dagi `createDilnoza()` (kremrang sviter, ko'k yubka, ko'k sharf; forma emas). Pastdagi prompt endi faqat marosimdagi sinfdosh qizlar formasi uchun.
-- **Kod:** qizlar uchun `npcAvatars.ts`.
-- **O'lcham (kenglik x balandlik x chuqurlik):** avatar gavdasi bo'yicha (taxminan 0,60 x 1,50 x 0,35 m)
-- **Chegara:** 6 000 uchburchak, tekstura 1024 px
+- **Fayl:** `public/models/npc/student_f1.glb`, `student_f2.glb` va ularning `.lo.glb` yengil nusxalari (kiyim qahramonning o'ziga tikilgan, alohida fayl emas)
+- **Holat:** tayyor, kod bilan yasalgan (2026-12-31). Skriptlar: `docs/tools/uniform/`. Quyidagi prompt endi kerak emas.
+- **Qayerda:** ochiq saytdagi o'quvchi qizlar; marosimdagi sinfdosh qizlar yasalganda shu modellar ishlatiladi.
+- **Dilnozaning o'zi:** alohida tayyor, `public/models/story/dilnoza.glb` (`createDilnoza()`, forma emas).
+- **Ko'rinishi:** oq bluzka (yumaloq yoqa, yig'ma yeng), adras bantik, taxlamali katak yubka (tizzadan past), to'q kolgotka, tasmali tufli. `student_f1`da ustiga adras hoshiyali ko'k nimcha.
+- **Natija:** kiyim 7 700-7 900 uchburchak (yengil nusxa 3 300-4 200), tekstura 1024 px (yengilida 512).
 
 ```text
 Make a game-ready 3D model for a realistic browser game (three.js).
