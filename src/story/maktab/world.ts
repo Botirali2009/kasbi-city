@@ -41,6 +41,8 @@ export class NightSchool {
   readonly loose: Loose;
   private outside: THREE.Object3D[] = [];
   private roomGroups: THREE.Object3D[] = [];
+  /** Furniture of the story's corridor. */
+  private corridor: THREE.Object3D[] = [];
   /** A room that can be looked into (its door is open); others are not drawn. */
   openRoom: number | null = null;
 
@@ -79,7 +81,11 @@ export class NightSchool {
         alignStairTextures(gb);
         splitMainBuilding(gb);
       },
-      onBuilt: equalizeStairs,
+      onBuilt: (gb) => {
+        equalizeStairs(gb);
+        // the numbers on the lockers need every door shut
+        for (const l of gb.lockerUnits) l.lowerAjarRad = l.upperAjarRad = 0;
+      },
     });
     const { gb, interactables, windows, elevator, restrooms } = this.shell;
     registerSchoolCulling(this.optimizer, scene, this.sky, this.shell, q, false);
@@ -124,6 +130,11 @@ export class NightSchool {
     this.doors = new DoorBatch(interactables.doorLeaves);
     scene.add(this.doors.group);
     this.loose = new Loose(scene, this.walker, REGIONS, F2, this.shell.staticMeshes, new Map(Object.entries(this.mats).map(([k, m]) => [m, k])), gb.col);
+    scene.updateMatrixWorld(true);
+    this.corridor = this.shell.corridorFurn.group.children.filter((g) => {
+      const y = new THREE.Box3().setFromObject(g).getCenter(new THREE.Vector3()).y;
+      return y > F2 && y < F3;
+    });
     this.outside = this.shell.exterior.treeCells.map((c) => c.group);
     this.roomGroups = [this.shell.classroomFurn.group, this.shell.teacherBoards.group, this.shell.computerLabs.group, this.shell.restrooms.group];
   }
@@ -205,6 +216,8 @@ export class NightSchool {
       else if (c.mesh.userData.baked) c.mesh.visible = true;
     }
     for (const d of this.doors.meshes) d.mesh.visible = d.wing < 0 ? p.x < -20 : d.wing > 0 ? p.x > 20 : d.floor === f || Math.abs(p.x) < 9 || inShaft;
+    // you look for what is different here: nothing may vanish with distance
+    if (f === 2) for (const g of this.corridor) g.visible = true;
     // from the corridor the rooms behind closed doors are not drawn at all
     if (roomsShut) for (const g of this.roomGroups) g.visible = false;
     s.zoneTargets.library!.visible = s.zoneTargets.assemblyHall!.visible = s.zoneTargets.basketball!.visible = false;
