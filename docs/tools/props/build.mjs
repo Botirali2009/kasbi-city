@@ -650,3 +650,76 @@ const pageMat = (m, doc) => m.setBaseColorTexture(doc.createTexture('page').setI
     },
   });
 }
+
+// ================================================================ packing boxes: "box_closed" and "box_open", each with its origin at its own bottom centre
+{
+  const N = 1024, FRONT = [4, 4, 500, 364], BACK = [512, 4, 500, 364], SHORT = [4, 376, 384, 364], FLAP = [396, 376, 500, 192], CUT = [396, 576, 500, 24], TAPE = [396, 608, 500, 48], IN = [4, 748, 400, 268], NEWS = [412, 664, 300, 352], SUZANI = [720, 664, 300, 200], ROLL = [720, 872, 100, 100], WOOD = [828, 872, 192, 100];
+  const Q = Math.PI / 2, T = (x, y, z) => new THREE.Matrix4().makeTranslation(x, y, z);
+  const warp = (g, f, crease = 0.5) => {
+    const q = g.index ? g.toNonIndexed() : g, P = q.attributes.position, v = new THREE.Vector3();
+    for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i); f(v); P.setXYZ(i, v.x, v.y, v.z); }
+    q.computeVertexNormals();
+    return toCreasedNormals(q, crease);
+  };
+  const ground = (q) => 0.62 + 0.38 * Math.min(1, q.y / 0.12);
+  // ---- closed: soft walls, two knocked corners, tape over the seam
+  const c = new Part(), W = 0.55, H = 0.4, D = 0.42;
+  const soft = (v) => {
+    const x = v.x / (W / 2), y = v.y / H, z = v.z / (D / 2), b = (s, t) => (1 - s * s) * (1 - t * t);
+    const Y = y * 2 - 1;
+    if (Math.abs(x) > 0.98) v.x += Math.sign(x) * 0.006 * b(z, Y);
+    if (Math.abs(z) > 0.98) v.z += Math.sign(z) * 0.009 * b(x, Y);
+    if (y > 0.97) v.y -= 0.007 * b(x, z);
+    for (const [cx, cz, k] of [[1, 1, 0.026], [-1, 1, 0.01], [-1, -1, 0.02]]) {
+      const d = Math.hypot((x - cx) * 0.275, (z - cz) * 0.21, (y - 1) * H), q = Math.max(0, 1 - d / 0.11) ** 1.5;
+      v.x -= cx * k * q * 0.8; v.z -= cz * k * q * 0.8; v.y -= k * q;
+    }
+  };
+  const shell = () => warp(new THREE.BoxGeometry(W, H, D, 8, 6, 6).translate(0, H / 2, 0), soft);
+  c.add(shell(), FRONT, N, { fit: true, axis: 2, pick: (f) => f.z > 0.6, shade: ground });
+  c.add(shell(), BACK, N, { fit: true, axis: 2, pick: (f) => f.z < -0.6, shade: ground });
+  c.add(shell(), SHORT, N, { fit: true, axis: 0, pick: (f) => Math.abs(f.x) > 0.6, shade: ground });
+  for (const s of [-1, 1]) {
+    // each long flap has its own half of the top; the seam is dark
+    c.add(warp(new THREE.BoxGeometry(W, 0.004, D / 2 - 0.0015, 8, 1, 3).translate(0, H + 0.001, (s * (D / 2 + 0.0015)) / 2), soft), FLAP, N, { fit: true, axis: 1, pick: (f) => f.y > 0.6 });
+    c.add(warp(new THREE.BoxGeometry(W, 0.004, D / 2 - 0.0015, 8, 1, 3).translate(0, H + 0.001, (s * (D / 2 + 0.0015)) / 2), soft), FLAP, N, { ppm: 900, pick: (f) => Math.abs(f.y) < 0.6, shade: 0.62 });
+  }
+  c.add(warp(new THREE.PlaneGeometry(W + 0.004, 0.05, 8, 2).rotateX(-Q).translate(0, H + 0.0042, 0), soft), TAPE, N, { fit: true, axis: 1 });
+  for (const s of [-1, 1]) c.add(warp(new THREE.PlaneGeometry(0.05, 0.085, 2, 3).rotateY(s * Q).translate(s * (W / 2 + 0.0016), H - 0.0395, 0), (v) => { const x = v.x; v.x = s * (W / 2); soft(v); v.x += x - s * (W / 2); }), TAPE, N, { ppm: 1000, axis: 0, turn: true });
+  // ---- open
+  const o = new Part(), w = 0.56, h = 0.36, d = 0.42, t = 0.006;
+  const wall = (len, m, reg) => {
+    const g = () => warp(new THREE.BoxGeometry(len, h, t, 5, 4, 1), (v) => { v.z += 0.008 * (1 - (v.x / (len / 2)) ** 2) * (0.5 + v.y / h); });
+    o.add(g(), reg, N, { fit: true, axis: 2, post: m, pick: (f) => f.z > 0.6, shade: (q) => 0.62 + 0.38 * Math.min(1, (q.y + h / 2) / 0.12) });
+    o.add(g(), IN, N, { fit: true, axis: 2, post: m, pick: (f) => f.z < -0.6, shade: 0.7 });
+    o.add(g(), CUT, N, { ppm: 900, post: m, pick: (f) => Math.abs(f.z) < 0.6 });
+  };
+  const flap = (len, m, ang, bend) => {
+    const F = 0.205, g = () => warp(new THREE.BoxGeometry(len - 0.012, F, 0.005, 5, 4, 1).translate(0, F / 2, 0), (v) => { const q = v.y / F; v.z += bend * q * q + 0.012 * q * Math.sin((v.x / len) * 5 + ang * 7); }), post = m.clone().multiply(T(0, h / 2 - 0.001, 0)).multiply(rot(ang));
+    for (const s of [-1, 1]) o.add(g(), FLAP, N, { fit: true, axis: 2, post, pick: (f) => f.z * s > 0.6, shade: s < 0 ? 1 : 0.8 });
+    o.add(g(), CUT, N, { fit: true, post, pick: (f) => Math.abs(f.z) < 0.6 });
+  };
+  for (const [a, off, len, reg, ang, bend] of [[0, d / 2, w, FRONT, 2.25, 0.02], [Math.PI, d / 2, w, BACK, 1.0, 0.03], [Q, w / 2, d, SHORT, 1.7, 0.035], [-Q, w / 2, d, SHORT, 2.5, 0.015]]) {
+    const m = rot(0, a).multiply(T(0, h / 2, off - t / 2));
+    wall(len, m, reg); flap(len, m, ang, bend);
+  }
+  // crumpled newsprint
+  o.add(warp(new THREE.PlaneGeometry(w - 0.02, d - 0.02, 11, 9).rotateX(-Q), (() => { const seen = new Map(); return (v) => { const k = `${v.x.toFixed(3)},${v.z.toFixed(3)}`; if (!seen.has(k)) seen.set(k, [rnd() - 0.5, rnd(), rnd() - 0.5]); const [a, b, e] = seen.get(k), rim = Math.max(Math.abs(v.x) / (w / 2 - 0.01), Math.abs(v.z) / (d / 2 - 0.01)) > 0.98; if (!rim) { v.x += a * 0.035; v.z += e * 0.035; } v.y = 0.2 + b * 0.065; }; })(), 0.25), NEWS, N, { fit: true, axis: 1, shade: (q) => 0.35 + 0.65 * Math.min(1, Math.max(0, (q.y - 0.19) / 0.07)) });
+  for (const [x, y, z, r] of [[-0.19, 0.27, 0.11, 0.062], [0.2, 0.265, 0.12, 0.055], [-0.06, 0.255, 0.14, 0.05]]) {
+    const seen = new Map();
+    o.add(warp(new THREE.IcosahedronGeometry(r, 1), (v) => { const k = v.toArray().map((q) => q.toFixed(3)).join(); if (!seen.has(k)) seen.set(k, 0.72 + rnd() * 0.5); v.multiplyScalar(seen.get(k)); }, 0.25), NEWS, N, { ppm: 700, at: [x, y, z], shade: (q) => 0.45 + 0.55 * Math.min(1, Math.max(0, (q.y - y + r) / (1.6 * r))) });
+  }
+  // a framed photo and a rolled suzani looking out
+  const F = T(0.06, 0.315, -0.02).multiply(rot(-0.42, 0.12, 0.16)), fw = 0.3, fh = 0.24, b = 0.026;
+  for (const s of [-1, 1]) {
+    o.add(slab(fw, b, 0.018, 0.004), WOOD, N, { ppm: 640, grain: true, post: F.clone().multiply(T(0, (s * (fh - b)) / 2, 0)) });
+    o.add(slab(b, fh - 2 * b, 0.018, 0.004), WOOD, N, { ppm: 640, grain: true, post: F.clone().multiply(T((s * (fw - b)) / 2, 0, 0)) });
+  }
+  o.add(plane(fw - 0.01, fh - 0.01).applyMatrix4(rot(0, Math.PI)), IN, N, { post: F.clone().multiply(T(0, 0, -0.008)), shade: 0.6 });
+  const photo = new Part();
+  photo.add(plane(fw - 2 * b + 0.004, fh - 2 * b + 0.004), [0, 0, 1, 1], 1, { keepUv: true, post: F.clone().multiply(T(0, 0, 0.003)) });
+  const R = T(-0.17, 0.33, -0.09).multiply(rot(0.25, 0.2, 0.42));
+  o.add(warp(new THREE.CylinderGeometry(0.044, 0.044, 0.36, 14, 3, true), (v) => { v.x *= 1.12; v.z *= 0.94 + 0.05 * Math.sin(v.y * 30); }, 1), SUZANI, N, { keepUv: true, post: R });
+  o.add(new THREE.CircleGeometry(0.044, 14).rotateX(-Q).scale(1.12, 1, 0.94).translate(0, 0.178, 0), ROLL, N, { fit: true, axis: 1, post: R });
+  await write('exhibit_boxes', 'boxes', [['box_closed', 'boxes', c, [-0.4, 0, 0]], ['box_open', 'boxes', o, [0.4, 0, 0]], ['photo', 'photo', photo, [0, 0, 0], 'box_open']], { photo: (m, d) => m.setBaseColorTexture(d.createTexture('photo').setImage(readFileSync(`${TEX}/plaque_base.png`)).setMimeType('image/png')).setRoughnessFactor(0.5).setMetallicFactor(0) });
+}

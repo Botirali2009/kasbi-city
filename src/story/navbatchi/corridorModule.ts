@@ -823,12 +823,18 @@ export function buildModule(mats: SharedMaterials, props: PropMaterials, live: b
   {
     const lx = (DOOR_X[1] + DOOR_X[2]) / 2;
     // a cardboard box and a ball left on top of the lockers (anomaly)
-    const card = new THREE.MeshStandardMaterial({ color: 0x9c7a4e, roughness: 0.95 });
-    const crate = box(0.5, 0.32, 0.36, card, lx - 0.5, 1.89 + 0.16, hw - 0.22);
-    crate.rotation.y = 0.12;
+    void loadProp('exhibit_boxes.glb')
+      .then((model) => {
+        const crate = model.getObjectByName('box_closed')!;
+        crate.position.set(lx - 0.5, 1.89, hw - 0.22);
+        crate.rotation.y = Math.PI + 0.12;
+        crate.scale.set(0.91, 0.8, 0.86);
+        lockerTop.add(crate);
+      })
+      .catch(() => undefined);
     const ball = new THREE.Mesh(new THREE.SphereGeometry(0.12, 20, 14), new THREE.MeshStandardMaterial({ color: 0xc8551d, roughness: 0.7 }));
     ball.position.set(lx + 0.55, 1.89 + 0.12, hw - 0.2);
-    lockerTop.add(crate, ball);
+    lockerTop.add(ball);
     lockerTop.visible = false;
     group.add(lockerTop);
     obstacles.push({ minX: lx - 1.25, maxX: lx + 1.25, minZ: hw - 0.48, maxZ: hw });

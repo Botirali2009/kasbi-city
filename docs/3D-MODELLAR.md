@@ -49,7 +49,7 @@ O'lcham: kenglik x balandlik x chuqurlik, metr. Papka `public/models/` ichida.
 | 13 | Vitrina ichidagi eksponatlar | 1 | 1,30 x 0,35 x 0,45 | 4 500 | 1024 | `story/museum/museum_exhibits.glb` |
 | 14 | Eski parta (1960-yillar) | 1 | 1,20 x 0,82 x 0,90 | 2 500 | 1024 | `story/props/old_parta.glb` |
 | 15 | Eski globus | 1 | 0,48 x 1,38 x 0,48 | 1 800 | 1024 | `story/props/old_globe.glb` |
-| 16 | Ko'rgazma qutilari | 1 | 1,40 x 0,60 x 0,60 | 1 500 | 1024 | `story/museum/exhibit_boxes.glb` |
+| 16 | Ko'rgazma qutilari | 1 | 1,40 x 0,60 x 0,60 | 1 500 | 1024 | `story/props/exhibit_boxes.glb` |
 | 17 | O'yinchining karavoti | 1 | 1,02 x 0,86 x 2,08 | 3 000 | 1024 | `story/home/bedroom_bed.glb` |
 | 18 | Yotoqxona mebeli | 1 | 4,00 x 2,00 x 0,60 | 5 000 | 1024 | `story/home/bedroom_furniture.glb` |
 | 19 | Paxta gulli choynak va piyolalar | 1 | 0,42 x 0,16 x 0,30 | 2 500 | 1024 | `shared/tea_set.glb` |
@@ -516,7 +516,8 @@ Technical rules, follow all of them:
 
 ### 16. Ko'rgazma qutilari
 
-- **Fayl:** `public/models/story/museum/exhibit_boxes.glb`
+- **Fayl:** `public/models/story/props/exhibit_boxes.glb`
+- **Holat:** tayyor, kod bilan yasalgan, 110-muzeyga va koridordagi shkaf tepasiga ulangan (2026-12-31). Skriptlar: `docs/tools/props/`.
 - **Qayerda:** 110-muzey: Tursunoy opa marosimga tayyorlayotgan qutilar.
 - **Kod:** `guardRoom.ts` → muzey bloki (`card`, `open`). Koridordagi shkaf tepasidagi quti (`lockerTop`) uchun ham.
 - **O'lcham (kenglik x balandlik x chuqurlik):** 1,40 x 0,60 x 0,60 m
