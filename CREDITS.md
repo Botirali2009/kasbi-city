@@ -59,3 +59,7 @@ Tutun shakllari: Kenney, "Smoke Particle Assets" (https://opengameart.org/conten
 - `kasbi.bin`: yo'llar, binolar, kanal va dalalar chegarasi: © OpenStreetMap contributors (ODbL 1.0, https://www.openstreetmap.org/copyright) va Microsoft ML Buildings, Overture Maps Foundation nashri orqali. `kasbi.bin` shu ma'lumotdan yasalgan baza va u ham ODbL 1.0 bilan tarqatiladi. Devor, darvoza, daraxt, ustun va belgilar o'zimizning `docs/tools/kasbi-map.py` bilan, yetishmagan ko'cha va joylar `kasbi-hand.py` bilan qo'lda qo'shilgan.
 - `kasbi.ktx2`: yer, devor va tom suratlari Poly Haven (CC0, https://polyhaven.com). Deraza, eshik, darvoza, peshtaxta va yo'l belgilari o'zimizda chizilgan (`docs/tools/kasbi-textures.py`).
 - `trees.glb`, `trees-far.ktx2`: ez-tree (Daniel Greenheck, MIT, https://github.com/dgreenheck/ez-tree) bilan o'stirilgan, `docs/tools/kasbi-trees`.
+
+## Muzey globusi (public/models/story/props/old_globe.glb)
+
+Qit'alar chizig'i: Natural Earth 1:50m (ommaviy mulk, https://www.naturalearthdata.com), world-atlas (Michael Bostock, ISC) to'plami orqali. Ranglar, tog'lar va daryolar o'zimizda chizilgan (`docs/tools/props/textures.py`).

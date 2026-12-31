@@ -1,4 +1,4 @@
-# Baked PBR atlases for the story props: python textures.py <out dir>   (numpy, scipy, pillow)
+# Baked PBR atlases for the story props: python textures.py <out dir>   (numpy, scipy, pillow; land.png beside it)
 # Writes <name>_base.png, <name>_orm.png (G roughness, B metal) and <name>_normal.png for locker, showcase and phone.
 import sys
 import numpy as np
@@ -595,3 +595,115 @@ a.put(720, 905, mix(c, hexc('2b4a33'), smooth(noise(112, 100, 8, 8), 0.45, 0.6) 
 a.put(828, 905, *plain(112, 90, '100c16', 0.2, 0.08))  # dark glass
 a.put(926, 905, *plain(112, 94, '0c0a08', 0.2, 0.8))  # inside the desk
 a.save('parta', 0.9)
+
+# ---------------------------------------------------------------- old school globe: physical map (equirectangular, 1024 x 1024) and the stand
+# land.png: Natural Earth land 1:50m (public domain) as a 1-bit equirectangular mask
+W = 1024
+land = np.asarray(Image.open(f'{__file__.rpartition("/")[0] or "."}/land.png').convert('L').resize((W, W), Image.BOX), float) / 255
+land = smooth(blur(land, 0.6), 0.2, 0.8)
+yy, xx = np.mgrid[0:W, 0:W]
+lon, lat = (xx + 0.5) / W * 360 - 180, 90 - (yy + 0.5) / W * 180
+cl = np.maximum(np.cos(np.radians(lat)), 0.03)
+
+
+def spot(x, y, rx, ry, tilt=0.0):
+    a = np.radians(tilt)
+    u, v = (lon - x) * np.cos(np.radians(y)), lat - y
+    return np.sqrt(((u * np.cos(a) + v * np.sin(a)) / rx) ** 2 + ((v * np.cos(a) - u * np.sin(a)) / ry) ** 2)
+
+
+# lakes; the Aral Sea still at its size of 1960
+for x, y, rx, ry, a in [(59.8, 45.0, 1.7, 1.9, 0), (74.5, 46.4, 2.2, 0.35, 5), (107.7, 53.5, 3.2, 0.4, 50), (33, -1.2, 1.5, 1.4, 0), (29.6, -6.2, 0.4, 2.9, 12), (34.5, -12, 0.4, 2.6, 0),
+                        (-87, 44, 0.8, 2.3, 0), (-82.5, 45, 1.1, 1.6, 20), (-87.5, 47.6, 2.6, 0.7, 0), (-81, 42.2, 1.7, 0.5, 20), (-78, 43.6, 1.3, 0.5, 0), (-98, 53, 0.7, 2, 15), (-121, 66, 2.2, 1.0, 0), (-114, 61.7, 2.6, 0.6, 10), (31.5, 61, 1.1, 1.0, 0)]:
+    land = land * smooth(spot(x, y, rx, ry, a), 0.85, 1.1)
+
+
+wx, wy = (noise(W, W, 30, 50, 4) - 0.5) * 13, (noise(W, W, 30, 50, 4) - 0.5) * 13  # so that ranges are not straight
+
+
+def ridge(pts, wide):
+    d = np.full((W, W), 1e9)
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+        k = np.cos(np.radians((y0 + y1) / 2))
+        dx, dy = (x1 - x0) * k, y1 - y0
+        px, py = (lon + wx - x0) * k, lat + wy - y0
+        t = np.clip((px * dx + py * dy) / (dx * dx + dy * dy), 0, 1)
+        d = np.minimum(d, np.hypot(px - t * dx, py - t * dy))
+    return np.exp(-((d / wide) ** 2))
+
+
+rough = noise(W, W, 34, 60, 4)
+fold = noise(W, W, 80, 130, 3)
+high = np.zeros((W, W))
+for pts, wide, hi in [
+    ([(-150, 63), (-135, 60), (-120, 50), (-112, 42), (-106, 36), (-104, 26), (-98, 18)], 6, 0.8), ([(-122, 48), (-119, 37)], 2.5, 0.6), ([(-91, 15), (-84, 10)], 1.5, 0.5),
+    ([(-75, 8), (-78, -2), (-76, -11), (-68, -18), (-69, -30), (-72, -45), (-73, -52)], 3.2, 1.0), ([(-82, 35), (-73, 43)], 2, 0.4), ([(-48, -18), (-42, -14)], 5, 0.4), ([(-65, 5), (-60, 4)], 3, 0.35),
+    ([(6, 45), (14, 47)], 1.8, 0.8), ([(0, 42.6), (2, 42.4)], 1, 0.6), ([(20, 49), (25, 46)], 1.3, 0.5), ([(7, 60), (17, 68)], 2.2, 0.55), ([(59, 52), (60, 66)], 1.5, 0.5), ([(40, 43.4), (48, 41)], 1.3, 0.9),
+    ([(30, 38.5), (42, 38.5), (52, 33), (60, 29)], 3, 0.65), ([(-8, 31), (8, 35)], 2, 0.6), ([(38, 14), (39, 7), (36, -2), (33, -10), (29, -28)], 4, 0.6), ([(16, -15), (18, -26)], 4, 0.35), ([(13, 6), (18, 20)], 3, 0.3),
+    ([(68, 36), (74, 38), (80, 42), (88, 43)], 2.5, 0.95), ([(72, 36), (78, 32.5), (86, 28.5), (95, 29)], 2.6, 1.15), ([(80, 34), (88, 34), (98, 33)], 5.5, 0.95), ([(86, 49), (98, 50), (112, 52), (122, 57), (136, 62), (150, 66)], 4, 0.55), ([(98, 28), (104, 25), (100, 18)], 4, 0.5),
+    ([(158, 54), (162, 58)], 1.6, 0.6), ([(137, 36), (140, 39)], 1.2, 0.6), ([(135, -4), (146, -6.5)], 1.6, 0.8), ([(102, 1), (98, 4)], 1, 0.4), ([(147, -36), (151, -28), (146, -18)], 2, 0.4), ([(168, -45), (172, -42)], 1.2, 0.7), ([(75, 14), (77, 20)], 3, 0.3), ([(45, 17), (44, 14)], 2.5, 0.5),
+]:
+    high = np.maximum(high, hi * ridge(pts, wide) * (0.2 + 0.7 * rough + 0.9 * fold))
+dry = np.zeros((W, W))
+for x, y, rx, ry in [(5, 23, 24, 8), (25, 24, 14, 8), (47, 23, 11, 8), (62, 40, 11, 5), (57, 32, 5, 4), (84, 40, 8, 3), (104, 43, 9, 4), (132, -25, 15, 7), (20, -24, 6, 6), (-111, 32, 7, 5), (-69, -25, 2, 6), (71, 27, 4, 3), (-68, -44, 3, 6)]:
+    dry = np.maximum(dry, 1 - smooth(spot(x, y, rx, ry) + (rough - 0.5) * 0.7, 0.6, 1.15))
+sea = np.ones((W, W, 3)) * hexc('86aebd')
+far = edt(np.hstack([land, land, land]) < 0.5, sampling=(180 / W, 360 / W * 0.8))[:, W : 2 * W]
+sea = mix(sea, hexc('6796ae'), smooth(far + (rough - 0.5) * 4, 1.5, 13))
+sea = mix(sea, hexc('a9c8c8'), np.exp(-far / 1.1) * 0.8)
+g = np.ones((W, W, 3)) * hexc('9aa277')
+g = mix(g, hexc('7f9068'), smooth(rough, 0.45, 0.7) * 0.6)
+g = mix(g, hexc('cfb878'), dry * 0.9)
+g = mix(g, hexc('c0a068'), smooth(high, 0.14, 0.42) * 0.95)
+g = mix(g, hexc('9a7048'), smooth(high, 0.4, 0.75) * 0.9)
+g = mix(g, hexc('74503a'), smooth(high, 0.8, 1.1) * 0.9)
+cold = np.maximum(smooth(-lat, 62, 66), np.maximum(1 - smooth(spot(-41, 73, 13, 12), 0.75, 1.0), 0))
+g = mix(g, hexc('dcdcc9'), np.maximum(cold, smooth(lat + rough * 6, 76, 82)) * 0.95)
+g *= (0.95 + 0.1 * rough)[..., None]
+c = sea + (g - sea) * land[..., None]
+coast = np.clip(1 - abs(land - 0.5) * 2, 0, 1)
+c = mix(c, hexc('47606a'), coast * 0.55)
+# rivers
+im = Image.new('L', (W, W * 1), 0)
+d = ImageDraw.Draw(im)
+for pts in [[(73, 38), (68, 37), (65, 38.5), (62, 41), (60, 43.5)], [(77, 41.5), (71, 40.7), (68, 42), (65, 45), (61.5, 46)], [(33, 0), (32, 5), (32.5, 15), (31, 20), (33, 26), (31, 31)], [(-73, -4), (-65, -3), (-58, -3), (-51, -1)], [(-95, 47), (-90, 40), (-91, 33), (-90, 29.5)],
+            [(33, 57), (45, 56), (49, 54), (46, 49), (48, 46)], [(84, 52), (82, 57), (70, 61), (68, 66)], [(95, 52), (92, 60), (87, 67), (83, 71)], [(107, 54), (120, 60), (127, 64), (126, 72)], [(96, 34), (104, 37), (110, 40), (111, 35), (118, 37.5)], [(95, 33), (100, 27), (110, 30), (121, 31.5)],
+            [(79, 31), (83, 26), (89, 24)], [(75, 33), (71, 30), (68, 25)], [(27, -11), (25, 0), (18, 1), (13, -6)], [(-9, 10), (-4, 15), (0, 17), (4, 12), (6, 5)], [(9, 48), (17, 48), (19, 45), (29, 45)], [(-120, 61), (-128, 66), (-135, 69)]]:
+    d.line([((x + 180) / 360 * W, (90 - y) / 180 * W) for x, y in pts], fill=255, width=1, joint='curve')
+c = mix(c, hexc('4f7f96'), np.asarray(im, float) / 255 * land * 0.6)
+# grid every 15 degrees, equator and tropics; the paper gores
+px = 360 / W
+dlon = abs((lon + 7.5) % 15 - 7.5) * cl / px
+dlat = abs((lat + 7.5) % 15 - 7.5) / px * 2
+line = np.maximum(np.clip(0.75 - dlon, 0, 1) * (abs(lat) < 80), np.clip(1.3 - dlat, 0, 1))
+line = np.maximum(line, np.clip(2.2 - abs(lat) / px * 2, 0, 1) * 1.4)
+for q in (23.44, 66.56):
+    line = np.maximum(line, np.clip(1.4 - abs(abs(lat) - q) / px * 2, 0, 1) * (lon % 3 < 1.6))
+c = mix(c, hexc('4a5552'), np.clip(line, 0, 1) * 0.42)
+gore = np.clip(1.2 - abs((lon + 15 + 1.1) % 30 - 15) * cl / px, 0, 1)
+c = mix(c, hexc('5b4a30'), gore * 0.3)
+# yellowed varnish, darker on top with dust, finger-worn over Central Asia, scratches
+c = mix(c, np.repeat(c.mean(2, keepdims=True), 3, 2), np.full((W, W), 0.22))
+c = c * (1 - 0.24 * np.array([0.25, 0.55, 1.35]))
+c = mix(c, hexc('7a5c2e'), noise(W, W, 7, 9) * 0.22 + smooth(noise(W, W, 24, 40), 0.7, 0.95) * 0.3)
+worn = (1 - smooth(spot(66, 40.5, 5.5, 4) + (noise(W, W, 60, 90) - 0.5) * 0.9, 0.35, 1.15)) * 0.24
+c = mix(c, hexc('d9cba4'), worn)
+s = strokes(W, W, 34, 10, 60) * 0.6 + strokes(W, W, 110, 3, 16) * 0.5
+c = mix(c, hexc('e4d9b8'), s * 0.6)
+a = Atlas(W)
+a.put(0, 0, c, np.clip(0.27 + 0.14 * noise(W, W, 9, 12) + s * 0.25 + worn * 0.5, 0, 1), 0.0, high * land * 1.2 - s * 0.8 - gore * 0.5)
+a.save('globe', 0.6)
+
+a = Atlas(512)
+a.put(4, 4, *wood(300, 504, cells=6))
+c, r, m, hg = plain(56, 504, 'b8893a', 0.12, 0.34, 0.95)
+xx = np.arange(504) / 504 * 180
+yy = np.arange(56)[:, None] / 56
+tick = np.maximum((abs((xx + 2.5) % 5 - 2.5) < 0.24) * (yy > 0.68), (abs((xx + 5) % 10 - 5) < 0.3) * (yy > 0.45)) * (yy < 0.9)
+rim = np.maximum(abs(yy - 0.9) < 0.02, abs(yy - 0.12) < 0.02)
+k = np.maximum(tick, rim * np.ones(504)).astype(float)
+c = mix(c, hexc('4c3a1c'), smooth(noise(56, 504, 3, 20), 0.55, 0.9) * 0.55)
+a.put(4, 312, mix(c, hexc('2a1d0a'), k * 0.8), r, m, hg - k * 1.5)
+c, r, m, hg = plain(120, 200, 'b8893a', 0.14, 0.32, 0.95)
+a.put(4, 376, mix(c, hexc('4c3a1c'), smooth(noise(120, 200, 6, 8), 0.55, 0.9) * 0.6), r, m, hg)
+a.save('globestand', 0.8)

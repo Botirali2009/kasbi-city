@@ -772,32 +772,14 @@ export function buildGuardRoom(mats: SharedMaterials, props: PropMaterials): Gua
         mus.add(model);
       })
       .catch(() => undefined);
-    // ---- a globe on its stand in the corner
-    {
-      const c = document.createElement('canvas');
-      c.width = 256;
-      c.height = 128;
-      const x = c.getContext('2d')!;
-      x.fillStyle = '#7fa8c0';
-      x.fillRect(0, 0, 256, 128);
-      x.fillStyle = '#c9b98a';
-      for (let i = 0; i < 9; i++) {
-        x.beginPath();
-        x.ellipse(20 + Math.random() * 216, 20 + Math.random() * 88, 10 + Math.random() * 28, 6 + Math.random() * 20, Math.random() * 3, 0, Math.PI * 2);
-        x.fill();
-      }
-      const t = new THREE.CanvasTexture(c);
-      t.colorSpace = THREE.SRGBColorSpace;
-      const ball = new THREE.Mesh(new THREE.SphereGeometry(0.2, 32, 18), new THREE.MeshStandardMaterial({ map: t, roughness: 0.35 }));
-      ball.position.set(-7.25, 1.12, -7.2);
-      ball.rotation.z = 0.4;
-      const arc = new THREE.Mesh(new THREE.TorusGeometry(0.23, 0.008, 6, 32, Math.PI), props.chrome);
-      arc.position.copy(ball.position);
-      arc.rotation.set(0, Math.PI / 2, 0.4);
-      const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.12, 0.9, 12), mats.darkWood);
-      stand.position.set(-7.25, 0.45, -7.2);
-      mus.add(ball, arc, stand);
-    }
+    // ---- a globe on its stand in the corner, Asia towards the room
+    void loadProp('old_globe.glb')
+      .then((model) => {
+        model.position.set(-7.25, 0, -7.2);
+        model.rotation.y = -0.64;
+        mus.add(model);
+      })
+      .catch(() => undefined);
     // ---- her boxes for the ceremony display: some packed, one open
     const card = new THREE.MeshStandardMaterial({ color: 0xb08a5a, roughness: 0.95 });
     for (const [bx, by, bz, ry, w, h] of [

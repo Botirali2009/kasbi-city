@@ -5,6 +5,7 @@ import { Document, NodeIO } from '@gltf-transform/core';
 import { weld, dedup, prune } from '@gltf-transform/functions';
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
+import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const [, , TEX, OUT] = process.argv;
 let seed = 7;
@@ -594,4 +595,58 @@ const pageMat = (m, doc) => m.setBaseColorTexture(doc.createTexture('page').setI
   board(() => slab(1.13, 0.1, 0.018, 0.005), T(0, 0.765, 0.416, Math.PI + 0.06), { r: SEAT });
   board(() => slab(1.13, 0.075, 0.018, 0.005), T(0, 0.61, 0.398, Math.PI + 0.1), { r: BROWN });
   await write('old_parta', 'parta', [['parta', 'parta', p]]);
+}
+
+// ================================================================ old floor-standing globe: origin on the floor. "axis" is tilted; turn "ball" about its own Y
+{
+  const N = 512, WOOD = [4, 4, 504, 300], SCALE = [4, 312, 504, 56], BRASS = [4, 376, 200, 120], Q = Math.PI / 2, V = (a) => a.map((v) => new THREE.Vector2(...v)), CY = 1.135, R = 0.2, tilt = -0.409;
+  const stand = new Part(), ball = new Part(), axis = new Part();
+  // Asia looks at +Z
+  ball.add(new THREE.SphereGeometry(R, 34, 18).applyMatrix4(rot(0, -2.7)), [0, 0, 1, 1], 1, { keepUv: true });
+  // half ring from pole to pole on the right side, a flat band with degrees on its faces
+  {
+    const seg = 30, r0 = 0.211, r1 = 0.234, h = 0.0035, pos = [], uv = [], nor = [];
+    const P = (a, r, z) => [Math.sin(a) * r, Math.cos(a) * r, z];
+    const quad = (a, b, f, n) => { for (const [t, k] of [[a, 0], [b, 0], [b, 1], [a, 0], [b, 1], [a, 1]]) { const [r, z, v] = f[k]; pos.push(...P(t, r, z)); nor.push(...n(t)); uv.push(t / Math.PI, v); } };
+    for (let i = 0; i < seg; i++) {
+      const a = (i / seg) * Math.PI, b = ((i + 1) / seg) * Math.PI;
+      quad(a, b, [[r0, h, 0], [r1, h, 1]], () => [0, 0, 1]);
+      quad(a, b, [[r1, -h, 1], [r0, -h, 0]], () => [0, 0, -1]);
+      quad(a, b, [[r1, h, 0.93], [r1, -h, 0.99]], (t) => [Math.sin(t), Math.cos(t), 0]);
+      quad(a, b, [[r0, -h, 0.02], [r0, h, 0.08]], (t) => [-Math.sin(t), -Math.cos(t), 0]);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    axis.add(g, SCALE, N, { keepUv: true });
+  }
+  // pins, their caps and little nuts
+  for (const s of [1, -1]) {
+    const pin = new THREE.LatheGeometry(V([[0.017, 0.1975], [0.013, 0.2025], [0.004, 0.204], [0.004, 0.208], [0.0085, 0.209], [0.0085, 0.236], [0.0045, 0.244], [0.0001, 0.245]]), 10);
+    axis.add(s > 0 ? pin : pin.applyMatrix4(rot(Math.PI)), BRASS, N, { ppm: 900 });
+  }
+  // turned pedestal
+  const turn = (prof, reg, seg, o = {}) => {
+    const g = new THREE.LatheGeometry(V(prof), seg), U = g.attributes.uv, P = g.attributes.position;
+    // grain runs up the post
+    for (let i = 0; i < U.count; i++) U.setXY(i, (P.getY(i) - prof[0][1]) / (prof.at(-1)[1] - prof[0][1]), U.getX(i));
+    stand.add(g, reg, N, { keepUv: true, ...o });
+  };
+  const dim = (q) => 0.55 + 0.45 * Math.min(1, q.y / 0.4);
+  turn([[0.0001, 0.115], [0.03, 0.118], [0.046, 0.128], [0.05, 0.14], [0.05, 0.27], [0.045, 0.283], [0.032, 0.292], [0.03, 0.305], [0.04, 0.318], [0.04, 0.33], [0.028, 0.345], [0.03, 0.4], [0.041, 0.47], [0.043, 0.51], [0.036, 0.57], [0.025, 0.65], [0.021, 0.71], [0.03, 0.722], [0.034, 0.735], [0.03, 0.748], [0.021, 0.758], [0.022, 0.79], [0.034, 0.83], [0.043, 0.848], [0.043, 0.86], [0.034, 0.868], [0.0001, 0.87]], WOOD, 16, { shade: dim });
+  // brass socket that grips the ring
+  stand.add(new THREE.LatheGeometry(V([[0.026, 0.866], [0.026, 0.874], [0.015, 0.88], [0.012, 0.888], [0.012, 0.9]]), 14), BRASS, N, { ppm: 900 });
+  stand.add(slab(0.036, 0.032, 0.02, 0.003), BRASS, N, { at: [0, 0.908, 0], ppm: 900 });
+  stand.add(new THREE.CylinderGeometry(0.005, 0.005, 0.03, 8).applyMatrix4(rot(Q)), BRASS, N, { at: [0, 0.906, 0], ppm: 900 });
+  // three curved feet
+  const foot = new THREE.Shape();
+  foot.moveTo(0.035, 0.265); foot.bezierCurveTo(0.1, 0.262, 0.14, 0.2, 0.165, 0.11); foot.bezierCurveTo(0.18, 0.055, 0.2, 0.04, 0.236, 0.034); foot.lineTo(0.238, 0.008); foot.lineTo(0.226, 0); foot.lineTo(0.196, 0);
+  foot.bezierCurveTo(0.155, 0.012, 0.142, 0.05, 0.128, 0.095); foot.bezierCurveTo(0.112, 0.145, 0.08, 0.165, 0.035, 0.168);
+  for (let i = 0; i < 3; i++) stand.add(toCreasedNormals(new THREE.ExtrudeGeometry(foot, { depth: 0.022, bevelThickness: 0.005, bevelSize: 0.004, bevelOffset: -0.004, bevelSegments: 1, curveSegments: 5 }).translate(0, 0, -0.011), 0.6), WOOD, N, { ppm: 900, grain: true, post: rot(0, Q + (i * 2 * Math.PI) / 3), shade: (q) => 0.6 + 0.4 * Math.min(1, q.y / 0.2) });
+  await write('old_globe', 'globestand', [['stand', 'stand', stand], ['axis', 'stand', axis, [0, CY, 0]], ['ball', 'globe', ball, [0, 0, 0], 'axis']], {
+    globe: (m, d) => {
+      const t = (k) => d.createTexture(`globe_${k}`).setImage(readFileSync(`${TEX}/globe_${k}.png`)).setMimeType('image/png');
+      m.setBaseColorTexture(t('base')).setMetallicRoughnessTexture(t('orm')).setNormalTexture(t('normal')).setRoughnessFactor(1).setMetallicFactor(1);
+      d.getRoot().listNodes().find((n) => n.getName() === 'axis').setRotation(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), tilt).toArray());
+    },
+  });
 }
