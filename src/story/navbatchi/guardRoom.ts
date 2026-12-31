@@ -764,27 +764,14 @@ export function buildGuardRoom(mats: SharedMaterials, props: PropMaterials): Gua
       ph.rotation.y = -Math.PI / 2;
       mus.add(fr, ph);
     }
-    // ---- an old two-seat school desk with a slanted lid
-    {
-      const d = new THREE.Group();
-      const top = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.04, 0.42), mats.darkWood);
-      top.position.set(0, 0.74, 0);
-      top.rotation.x = 0.16;
-      const bench = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.04, 0.26), mats.darkWood);
-      bench.position.set(0, 0.42, 0.42);
-      const iron = new THREE.MeshStandardMaterial({ color: 0x2a2a2a, roughness: 0.6, metalness: 0.5 });
-      for (const sx of [-0.5, 0.5]) {
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.72, 0.7), iron);
-        leg.position.set(sx, 0.36, 0.2);
-        d.add(leg);
-      }
-      const ink = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.04, 12), new THREE.MeshStandardMaterial({ color: 0x1a2440, roughness: 0.2 }));
-      ink.position.set(0.38, 0.77, -0.12);
-      d.add(top, bench, ink);
-      d.position.set(-12.2, 0, -5.4);
-      d.rotation.y = 0.2;
-      mus.add(d);
-    }
+    // ---- an old two-seat school desk, bench and all
+    void loadProp('old_parta.glb')
+      .then((model) => {
+        model.position.set(-12.2, 0, -5.3);
+        model.rotation.y = 0.2;
+        mus.add(model);
+      })
+      .catch(() => undefined);
     // ---- a globe on its stand in the corner
     {
       const c = document.createElement('canvas');
@@ -941,7 +928,7 @@ export function buildGuardRoom(mats: SharedMaterials, props: PropMaterials): Gua
       obstacles: [
         R({ minX: MX0, maxX: MX0 + 0.75, minZ: -7.4, maxZ: -5.8 }), // display cases
         R({ minX: MX0, maxX: MX0 + 0.75, minZ: -5.1, maxZ: -3.5 }),
-        R({ minX: -12.85, maxX: -11.55, minZ: -5.75, maxZ: -4.85 }), // old desk
+        R({ minX: -12.9, maxX: -11.5, minZ: -5.86, maxZ: -4.74 }), // old desk
         R({ minX: -7.5, maxX: -7.0, minZ: -7.45, maxZ: -6.95 }), // globe
         R({ minX: -9.8, maxX: -8.35, minZ: -3.7, maxZ: -2.7 }), // boxes
         R({ minX: -10.65, maxX: -9.95, minZ: -3.8, maxZ: -3.2 }), // open box

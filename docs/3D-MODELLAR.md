@@ -47,7 +47,7 @@ O'lcham: kenglik x balandlik x chuqurlik, metr. Papka `public/models/` ichida.
 | 11 | Qo'ng'iroq tokchasi (muzey nishasi) | 1 | 1,10 x 1,36 x 0,46 | 1 800 | 1024 | `story/props/bell_niche.glb` |
 | 12 | Muzey vitrinasi | 1 | 1,52 x 1,95 x 0,66 | 2 500 | 1024 | `story/museum/museum_showcase.glb` |
 | 13 | Vitrina ichidagi eksponatlar | 1 | 1,30 x 0,35 x 0,45 | 4 500 | 1024 | `story/museum/museum_exhibits.glb` |
-| 14 | Eski parta (1960-yillar) | 1 | 1,20 x 0,82 x 0,90 | 2 500 | 1024 | `story/museum/old_parta.glb` |
+| 14 | Eski parta (1960-yillar) | 1 | 1,20 x 0,82 x 0,90 | 2 500 | 1024 | `story/props/old_parta.glb` |
 | 15 | Eski globus | 1 | 0,48 x 1,38 x 0,48 | 1 800 | 1024 | `story/museum/old_globe.glb` |
 | 16 | Ko'rgazma qutilari | 1 | 1,40 x 0,60 x 0,60 | 1 500 | 1024 | `story/museum/exhibit_boxes.glb` |
 | 17 | O'yinchining karavoti | 1 | 1,02 x 0,86 x 2,08 | 3 000 | 1024 | `story/home/bedroom_bed.glb` |
@@ -462,7 +462,8 @@ Technical rules, follow all of them:
 
 ### 14. Eski parta (1960-yillar)
 
-- **Fayl:** `public/models/story/museum/old_parta.glb`
+- **Fayl:** `public/models/story/props/old_parta.glb`
+- **Holat:** tayyor, kod bilan yasalgan, 110-muzeyga ulangan (2026-12-31). Skriptlar: `docs/tools/props/`.
 - **Qayerda:** 110-muzey o'rtasi. Tursunoy opa "eski parta" deb aytadi.
 - **Kod:** `guardRoom.ts` → muzey bloki (`d` guruhi).
 - **O'lcham (kenglik x balandlik x chuqurlik):** 1,20 x 0,82 x 0,90 m

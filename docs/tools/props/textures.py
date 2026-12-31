@@ -503,3 +503,95 @@ c = mix(c, hexc('8a5c38'), np.exp(-e / 0.003) * 0.45)
 a.put(reg[0], reg[1], c, r, m, hg * 0.5 - g * 4)
 a.save('niche', 0.9)
 Image.fromarray((np.clip(plain(32, 128, 'b8893a', 0.1)[0], 0, 1) * 255).astype('uint8')).save(f'{out}/plaque_base.png')  # blank: the game writes on it
+
+# ---------------------------------------------------------------- old school desk (parta): many coats of paint, worn to the wood
+def painted(h, w, col, under, wear, cells=6):
+    """Oil paint over an older coat over wood, brushed along x; wear is 0..1, a number or a map."""
+    c, r, _, hg = wood(h, w, '4e3825', '7a5b3e', '93714f', cells=cells)
+    c = mix(c, hexc('4a3826'), noise(h, w, 6, 6) * 0.4)
+    n = noise(h, w, h / 30, w / 70, 4) * 0.45 + noise(h, w, h / 5, w / 45, 2) * 0.55
+    t = n + np.asarray(wear) * 1.15 - 0.86
+    old, bare = smooth(t, 0.10, 0.14), smooth(t, 0.17, 0.23)
+    brush = noise(h, w, h / 3, 5, 1)
+    p = mix(np.ones((h, w, 3)) * hexc(col), hexc('0d0d0a'), noise(h, w, 5, 7) * 0.35)
+    p = p * (0.9 + 0.2 * brush)[..., None]
+    q = np.ones((h, w, 3)) * hexc(under) * (0.88 + 0.24 * brush)[..., None]
+    p = p * (1 - old)[..., None] + q * old[..., None]
+    c = p * (1 - bare)[..., None] + c * bare[..., None]
+    s = strokes(h, w, 60, 10, 80) * 0.5 + strokes(h, w, 120, 4, 20) * 0.4
+    c = mix(c, hexc('c9b48c'), s * 0.3 * (1 - bare))
+    c = mix(c, hexc('1c1712'), smooth(noise(h, w, 9, 14), 0.62, 0.95) * 0.35)
+    return c, np.clip(0.36 + 0.1 * brush + 0.3 * bare + 0.1 * s, 0, 1), 0.0, (1 - bare) * 0.7 + (1 - old) * 0.4 + brush * 0.5 + hg * 0.4 * bare
+
+
+a = Atlas(1024)
+# the whole writing side, 1.16 m wide: level strip 0.12, fixed board 0.22, two flaps 0.17 (m)
+h, w = 447, 1016
+yy, xx = np.mgrid[0:h, 0:w]
+X, D = (xx + 0.5) / w * 1.16 - 0.58, (yy + 0.5) / h * 0.51
+wear = np.full((h, w), 0.10)
+for q in (0.12, 0.34, 0.51):  # edges of the boards
+    wear += 0.55 * np.exp(-abs(D - q) / 0.006)
+wear += 0.4 * np.exp(-(0.58 - abs(X)) / 0.008)
+for s in (-0.29, 0.29):  # where two pupils laid their arms
+    wear += 0.42 * np.exp(-((X - s) / 0.17) ** 2 - ((D - 0.44) / 0.07) ** 2)
+c, r, m, hg = painted(h, w, '2b4a33', '4d6660', wear)
+im = Image.new('L', (w * 4, h * 4), 0)
+d = ImageDraw.Draw(im)
+K = 4 * w / 1.16
+
+
+def cut(pts, x, y, k, rot=0.0, width=5):
+    ca, sa = np.cos(rot), np.sin(rot)
+    q = [((x + 0.58 + k * (u * ca - v * sa)) * K, (y + k * (u * sa + v * ca)) * K) for u, v in pts]
+    for i in range(3):  # gone over a few times by hand
+        d.line([(u + rng.normal(0, 3), v + rng.normal(0, 3)) for u, v in q], fill=int(rng.uniform(150, 255)), width=width, joint='curve')
+
+
+t = np.linspace(0, 2 * np.pi, 26)
+heart = list(zip(np.sin(t) ** 3, -(13 * np.cos(t) - 5 * np.cos(2 * t) - 2 * np.cos(3 * t) - np.cos(4 * t)) / 16))
+cut(heart, 0.41, 0.225, 0.026, 0.12)
+cut([(-1.7, 0.7), (1.8, -0.8)], 0.41, 0.225, 0.026, 0.12, 4)
+cut([(1.3, -0.9), (1.8, -0.8), (1.55, -0.35)], 0.41, 0.225, 0.026, 0.12, 4)
+cut(heart, -0.12, 0.40, 0.013, -0.25, 4)
+for u in (-0.33, 0.33):  # noughts and crosses
+    cut([(u, -1), (u, 1)], -0.42, 0.24, 0.032, 0.08, 4)
+    cut([(-1, u), (1, u)], -0.42, 0.24, 0.032, 0.08, 4)
+for u, v in ((-0.66, -0.66), (0, 0), (0.66, 0.0)):
+    cut([(u - 0.2, v - 0.2), (u + 0.2, v + 0.2)], -0.42, 0.24, 0.032, 0.08, 4)
+    cut([(u + 0.2, v - 0.2), (u - 0.2, v + 0.2)], -0.42, 0.24, 0.032, 0.08, 4)
+for u, v in ((0.0, -0.66), (0.66, -0.66)):
+    cut([(u + 0.22 * np.cos(q), v + 0.22 * np.sin(q)) for q in np.linspace(0, 6.6, 14)], -0.42, 0.24, 0.032, 0.08, 4)
+cut([(np.cos(q), np.sin(q)) for q in np.pi / 2 + np.arange(6) * 4 * np.pi / 5], 0.12, 0.27, 0.017, 0.3, 4)
+for i in range(7):
+    cut([(0, -1), (0.1, 1)], 0.2 + i * 0.009, 0.435, 0.011, rng.normal(0, 0.1), 4)
+g = np.asarray(im.resize((w, h), Image.LANCZOS), float) / 255
+c = mix(c, hexc('a88a62'), g * 0.75)
+hg = hg - g * 3
+# pen grooves and inkwell holes in the level strip, ink stains round the holes
+for s in (-0.30, 0.30):
+    q = np.hypot(np.maximum(abs(X - s) - 0.13, 0), (D - 0.062))
+    k = 1 - smooth(q, 0.007, 0.0105)
+    c = mix(c, hexc('17150f'), k * 0.75)
+    hg -= k * 7
+for s in (-0.08, 0.08):
+    q = np.hypot(X - s, D - 0.062)
+    c = mix(c, hexc('241a4a'), (1 - smooth(q, 0.024, 0.055)) * smooth(noise(h, w, 24, 50), 0.4, 0.6) * 0.75)
+    c = mix(c, hexc('8a6a45'), (1 - smooth(q, 0.0245, 0.0275)) * 0.8)
+    k = 1 - smooth(q, 0.0225, 0.0245)
+    c = mix(c, hexc('060505'), k)
+    hg -= k * 9
+a.put(4, 4, c, r, m, hg)
+a.put(4, 459, *painted(250, 1016, '5a3420', '7d6a4a', 0.12))  # brown boards
+h, w = 180, 1016
+yy, xx = np.mgrid[0:h, 0:w]
+X, D = (xx + 0.5) / w * 1.1 - 0.55, (yy + 0.5) / h
+wear = 0.12 + 0.35 * np.exp(-np.minimum(D, 1 - D) / 0.04) + sum(0.5 * np.exp(-((X - s) / 0.17) ** 2 - ((D - 0.55) / 0.36) ** 2) for s in (-0.27, 0.27))
+a.put(4, 717, *painted(h, w, '5a3420', '7d6a4a', wear))  # seat
+a.put(4, 905, *painted(112, 400, '5a3420', '7d6a4a', 0.40, cells=2))  # worn brown edges
+a.put(412, 905, *painted(112, 300, '2b4a33', '4d6660', 0.42, cells=2))  # worn green edges
+c, r, m, hg = plain(112, 100, '4a4640', 0.25, 0.5, 0.75)
+a.put(720, 905, mix(c, hexc('2b4a33'), smooth(noise(112, 100, 8, 8), 0.45, 0.6) * 0.8), r, m, hg)  # hinges, painted over
+a.put(828, 905, *plain(112, 90, '100c16', 0.2, 0.08))  # dark glass
+a.put(926, 905, *plain(112, 94, '0c0a08', 0.2, 0.8))  # inside the desk
+a.save('parta', 0.9)

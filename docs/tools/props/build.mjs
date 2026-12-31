@@ -532,3 +532,66 @@ const pageMat = (m, doc) => m.setBaseColorTexture(doc.createTexture('page').setI
     lamp: (m) => m.setBaseColorFactor([1, 0.9, 0.7, 1]).setEmissiveFactor([1, 0.8, 0.5]).setRoughnessFactor(0.5).setMetallicFactor(0),
   });
 }
+
+// ================================================================ old two-seat school desk: origin at the middle of the floor, the pupils sit on the +Z side facing -Z
+{
+  const N = 1024, TOP = (y, h, x = 0, w = 1016) => [4 + x, 4 + y, w, h], BROWN = [4, 459, 1016, 250], SEAT = [4, 717, 1016, 180], EDGE = [4, 905, 400, 112], GEDGE = [412, 905, 300, 112], IRON = [720, 905, 100, 112], GLASS = [828, 905, 90, 112], DARK = [926, 905, 94, 112];
+  const p = new Part(), Q = Math.PI / 2, V = (a) => a.map((v) => new THREE.Vector2(...v)), flatFace = (f) => Math.max(Math.abs(f.x), Math.abs(f.y), Math.abs(f.z)) > 0.97;
+  const T = (x, y, z, rx = 0) => rot(rx).setPosition(x, y, z);
+  /** A board whose chamfers are worn to the wood; laid flat first, so the grain follows it, then placed by m. */
+  const board = (make, m, o = {}) => {
+    const r = o.r ?? BROWN, opt = { grain: true, ppm: 880, post: m, shade: o.shade };
+    p.add(make(), r, N, { ...opt, fit: o.fit, axis: o.fit ? 2 : undefined, pick: (f) => flatFace(f) && (!o.fit || f.z > 0.5) });
+    if (o.fit) p.add(make(), o.side ?? EDGE, N, { ...opt, pick: (f) => flatFace(f) && f.z <= 0.5 });
+    p.add(make(), o.side ?? EDGE, N, { ...opt, pick: (f) => !flatFace(f) });
+  };
+  const S = 0.2, back = -0.33, yb = 0.77; // slope, where it starts, its height there
+  const on = (s, up = 0) => [yb - Math.sin(S) * s + Math.cos(S) * up, back + Math.cos(S) * s + Math.sin(S) * up];
+  const sloped = (x, s, up) => { const [y, z] = on(s, up); return T(x, y, z, -Q + S); };
+  const green = { fit: true, side: GEDGE };
+  board(() => slab(1.16, 0.12, 0.024, 0.003), T(0, yb - 0.012, back - 0.06, -Q), { ...green, r: TOP(0, 105) });
+  board(() => slab(1.16, 0.218, 0.022, 0.003), sloped(0, 0.11, -0.011), { ...green, r: TOP(105, 193) });
+  for (const s of [-1, 1]) {
+    board(() => slab(0.577, 0.168, 0.022, 0.003), sloped(s * 0.29, 0.306, -0.011), { ...green, r: TOP(298, 149, s < 0 ? 0 : 511, 505) });
+    for (const x of [0.13, 0.45]) {
+      const [y, z] = on(0.221, 0.001);
+      p.add(slab(0.045, 0.05, 0.003, 0.0008), IRON, N, { post: T(s * x, y, z, -Q + S) });
+      p.add(new THREE.CylinderGeometry(0.0038, 0.0038, 0.046, 7).applyMatrix4(rot(0, 0, Q)), IRON, N, { post: T(s * x, y + 0.002, z), shade: 0.8 });
+      for (const [a, b] of [[-0.014, -0.016], [0.014, -0.016], [-0.014, 0.016], [0.014, 0.016]]) p.add(new THREE.CircleGeometry(0.0032, 6), DARK, N, { post: T(s * x, y, z, -Q + S).multiply(T(a, b, 0.0018)) });
+    }
+  }
+  // inkwell of dark glass in the right hole
+  p.add(new THREE.LatheGeometry(V([[0.0275, 0], [0.0275, 0.0035], [0.022, 0.005], [0.0125, 0.0042], [0.0105, 0.001], [0.0105, -0.006], [0.0001, -0.006]]), 18), GLASS, N, { at: [0.08, yb + 0.0004, back - 0.0585] });
+  // sides: desk part and bench part on one runner
+  const desk = [[0.13, 0.065], [0.385, 0.065], [0.36, 0.2], [0.345, 0.34], [0.37, 0.46], [0.42, 0.55], [0.435, yb - 0.026], [0.33, yb - 0.026], [-0.03, yb - 0.1], [-0.03, 0.62], [0.02, 0.56], [0.1, 0.47], [0.145, 0.34], [0.15, 0.2]];
+  const bench = [[-0.42, 0.065], [-0.17, 0.065], [-0.19, 0.17], [-0.16, 0.29], [-0.1, 0.36], [-0.09, 0.405], [-0.375, 0.405], [-0.41, 0.6], [-0.425, 0.79], [-0.448, 0.79], [-0.448, 0.6], [-0.43, 0.4], [-0.4, 0.25]];
+  /** Cuts the blunt corners once more, keeps the sharp ones. */
+  const ease = (o) => o.flatMap((b, i) => {
+    const a = o.at(i - 1), c = o[(i + 1) % o.length], u = [b[0] - a[0], b[1] - a[1]], v = [c[0] - b[0], c[1] - b[1]];
+    const cos = (u[0] * v[0] + u[1] * v[1]) / (Math.hypot(...u) * Math.hypot(...v));
+    return cos > 0.995 || cos < 0.6 ? [b] : [[b[0] - u[0] / 4, b[1] - u[1] / 4], [b[0] + v[0] / 4, b[1] + v[1] / 4]];
+  });
+  for (const s of [-1, 1]) {
+    for (const o of [desk, bench]) {
+      // drawn in (-z, y), then turned so that it stands along z
+      const shape = new THREE.Shape(V(ease(ease(o))));
+      board(() => new THREE.ExtrudeGeometry(shape, { depth: 0.022, bevelThickness: 0.004, bevelSize: 0.004, bevelOffset: -0.004, bevelSegments: 1 }).translate(0, 0, -0.011), rot(0, Q).setPosition(s * 0.545, 0, 0), { shade: (q) => 0.62 + 0.38 * Math.min(1, q.y / 0.3) });
+    }
+    board(() => slab(0.9, 0.07, 0.05, 0.008), rot(0, Q).setPosition(s * 0.545, 0.035, 0), { shade: 0.62 });
+    // bolts through the side
+    for (const [y, z] of [[0.13, -0.25], [0.13, 0.29], [0.37, 0.27], [0.5, -0.2], [0.7, 0.432]]) p.add(new THREE.LatheGeometry(V([[0.009, 0], [0.0075, 0.003], [0.0001, 0.0045]]), 8).applyMatrix4(rot(0, 0, -s * Q)), IRON, N, { at: [s * 0.56, y, z] });
+  }
+  // book shelf under the top, front board, foot rest
+  board(() => slab(1.066, 0.37, 0.014, 0.002), T(0, 0.575, -0.2, -Q), { shade: 0.5 });
+  board(() => slab(1.066, 0.2, 0.016, 0.003), T(0, 0.65, -0.4), { shade: 0.8 });
+  board(() => slab(1.066, 0.11, 0.018, 0.003), T(0, 0.42, -0.352), { shade: 0.8 });
+  p.add(plane(1.05, 0.13), DARK, N, { at: [0, 0.645, -0.389], shade: 0.8 });
+  for (const z of [-0.29, -0.19]) board(() => slab(1.066, 0.075, 0.02, 0.004), T(0, 0.15 - (z + 0.24) * 0.35, z, -Q + 0.33), { shade: 0.72 });
+  board(() => slab(1.066, 0.05, 0.03, 0.004), T(0, 0.1, 0.29), { shade: 0.6 });
+  // seat of two boards, back rest of two
+  board(() => slab(1.13, 0.155, 0.024, 0.005), T(0, 0.417, 0.165, -Q), { fit: true, r: [SEAT[0], SEAT[1] + 90, 1016, 90] });
+  board(() => slab(1.13, 0.125, 0.024, 0.005), T(0, 0.417, 0.309, -Q), { fit: true, r: [SEAT[0], SEAT[1], 1016, 90] });
+  board(() => slab(1.13, 0.1, 0.018, 0.005), T(0, 0.765, 0.416, Math.PI + 0.06), { r: SEAT });
+  board(() => slab(1.13, 0.075, 0.018, 0.005), T(0, 0.61, 0.398, Math.PI + 0.1), { r: BROWN });
+  await write('old_parta', 'parta', [['parta', 'parta', p]]);
+}
