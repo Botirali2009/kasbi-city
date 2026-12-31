@@ -764,7 +764,7 @@ TECHNICAL RULES
 - **Holat:** tayyor, kod bilan yasalgan (2026-12-31). Skriptlar: `docs/tools/uniform/`. Quyidagi prompt endi kerak emas.
 - **Qayerda:** ochiq saytdagi o'quvchi qizlar; marosimdagi sinfdosh qizlar yasalganda shu modellar ishlatiladi.
 - **Dilnozaning o'zi:** alohida tayyor, `public/models/story/dilnoza.glb` (`createDilnoza()`, forma emas).
-- **Ko'rinishi:** oq bluzka (yumaloq yoqa, yig'ma yeng), adras bantik, taxlamali katak yubka (tizzadan past), to'q kolgotka, tasmali tufli. `student_f1`da ustiga adras hoshiyali ko'k nimcha.
+- **Ko'rinishi:** oq bluzka (yumaloq yoqa, yig'ma yeng), adras bantik, taxlamali katak yubka (tizzani yopib turadi), to'q kolgotka, tasmali tufli. `student_f1`da ustiga adras hoshiyali ko'k nimcha.
 - **Natija:** kiyim 7 700-7 900 uchburchak (yengil nusxa 3 300-4 200), tekstura 1024 px (yengilida 512).
 
 ```text

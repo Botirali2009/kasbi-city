@@ -74,7 +74,7 @@ def outward(v, f, c=None):
 
 # ---------------------------------------------------------------- skirt profile, needed by everything above it
 SY = [0.30, 0.39, 0.48, 0.57, 0.66, 0.74, 0.80, 0.86, 0.90]
-SX, SF, SB = [0.208, 0.198, 0.187, 0.175, 0.162, 0.150, 0.139, 0.121, 0.113], [0.138, 0.126, 0.110, 0.095, 0.088, 0.086, 0.084, 0.081, 0.077], [0.160, 0.154, 0.147, 0.140, 0.132, 0.126, 0.119, 0.101, 0.094]
+SX, SF, SB = [0.186, 0.182, 0.178, 0.171, 0.161, 0.150, 0.139, 0.121, 0.113], [0.116, 0.116, 0.114, 0.104, 0.088, 0.086, 0.084, 0.081, 0.077], [0.160, 0.154, 0.147, 0.140, 0.132, 0.126, 0.119, 0.101, 0.094]
 
 
 def oval(a, y, e=2.2):
@@ -524,7 +524,7 @@ add(g, outward(g, quads(11, 4), bc + [0, 0, 0.003]), [[0.42 + 0.05 * i, j / 10] 
 
 # ---------------------------------------------------------------- pleated skirt
 PL, SUB = 24, [0.0, 0.09] if LO else [0.0, 0.09, 0.40, 0.72]
-ys = [0.893, 0.835, 0.74, 0.61, 0.50, 0.40, 0.302] if LO else [0.893, 0.870, 0.835, 0.78, 0.70, 0.61, 0.52, 0.44, 0.365, 0.302]
+ys = [0.893, 0.835, 0.74, 0.61, 0.51, 0.44, 0.380] if LO else [0.893, 0.870, 0.835, 0.78, 0.70, 0.61, 0.54, 0.48, 0.43, 0.380]
 if VEST:
     ys = ys[1 if LO else 2:]
 v, uv = [], []
@@ -536,7 +536,7 @@ def skirt_w(v):
     t = sm(-y, -0.80, -0.50) * 0.92
     rear = sm(-v[:, 2], -0.02, 0.09)  # behind, each half goes with its own calf, or the leg would come through
     s = 0.5 + (sm(v[:, 0], -0.15 + 0.07 * rear, 0.15 - 0.07 * rear) - 0.5) * (1 - 0.3 * sm(-y, -0.62, -0.4) * (1 - rear))
-    k = sm(-y, -0.47 - 0.10 * rear, -0.35 - 0.01 * rear) * (0.80 + 0.12 * rear)
+    k = sm(-y, -0.50 - 0.07 * rear, -0.385 + 0.025 * rear) * (1 - 0.08 * rear)
     w = np.zeros((len(v), NJ))
     w[:, NI['Bip01_Pelvis']] = 1 - t
     up = sm(y, 0.70, 0.79)[:, None]  # under the waist it moves with the cloth above it
@@ -547,7 +547,7 @@ def skirt_w(v):
 
 
 sk_v, sk_f = [], []
-top_y, hem_y = 0.905, 0.302
+top_y, hem_y = 0.905, 0.380  # the knee is at 0.409: the hem just covers it
 for p in range(PL):
     base = len(sk_v)
     for y in ys:
@@ -564,6 +564,13 @@ for p in range(PL):
 sk_v = np.array(sk_v)
 sk_f = outward(sk_v, np.array(sk_f), np.c_[np.zeros(len(sk_f)), sk_v[np.array(sk_f)][:, :, 1].mean(1), np.zeros(len(sk_f))])
 add(sk_v, sk_f, uv, skirt_w(sk_v), 'plaid', 38)
+# a dark lining across the inside, so that nobody looks up it when she sits
+for ly_ in (0.455, 0.53):
+    a_ = np.arange(24) / 24 * 2 * np.pi
+    r_ = oval(a_, ly_) - 0.024
+    v = np.vstack([np.c_[np.sin(a_) * r_, np.full(24, ly_), np.cos(a_) * r_], [[0, ly_, 0]]])
+    f = np.array([[i, (i + 1) % 24, 24] for i in range(24)])
+    add(v, outward(v, f, np.tile([0, 1.0, 0], (24, 1))), np.tile([0.5, 0.5], (25, 1)), skirt_w(v), 'band', 60, 'plaid')
 if not VEST:
     M = 40
     rows = [(0.866, -0.004), (0.8665, 0.0045), (0.870, 0.0058), (0.901, 0.0050), (0.9045, 0.0040), (0.9045, -0.004)]
