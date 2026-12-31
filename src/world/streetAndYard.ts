@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { GeometryBuilder } from '../engine/geometryBuilder';
 import type { QualityPreset } from '../types/scene';
 import { CAR_CATALOG, forwardXRotY, type CarModelId } from './carCatalog';
+import { Bicycle } from './bicycle';
 import { CarLod } from './carLod';
 
 export interface StreetYardHandle {
@@ -383,11 +384,6 @@ export function buildStreetAndYard(
     clearcoat: 0.85,
     clearcoatRoughness: 0.14,
   });
-  const bikeFrameMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    roughness: 0.3,
-    metalness: 0.65,
-  });
 
   disposables.push(
     unitBox,
@@ -409,7 +405,6 @@ export function buildStreetAndYard(
     stormTex,
     stormMat,
     carPaintMat,
-    bikeFrameMat,
   );
 
   // Per-(material, castShadow) InstancedMesh box batcher: collapses ~280 individual boxes into ~18 draw calls!
@@ -635,7 +630,7 @@ export function buildStreetAndYard(
     group.add(woodInst, ironInst);
   }
 
-  // --- 4. METALLIC BICYCLE PARKING RACK (VELOSIPED TURARGOHI) + 2 PARKED BICYCLES (INSTANCED) ---
+  // --- 4. METALLIC BICYCLE PARKING RACK (VELOSIPED TURARGOHI) + 2 PARKED BICYCLES ---
   {
     const rx = 20.2;
     const ry = 0.06;
@@ -646,9 +641,7 @@ export function buildStreetAndYard(
 
     const hoopGeo = new THREE.TorusGeometry(0.32, 0.022, 8, 18, Math.PI);
     const postGeo = new THREE.CylinderGeometry(0.022, 0.022, 0.44, 8);
-    const wheelGeo = new THREE.TorusGeometry(0.31, 0.032, 8, 20);
-    const frameTubeGeo = new THREE.CylinderGeometry(0.016, 0.016, 0.62, 6);
-    disposables.push(hoopGeo, postGeo, wheelGeo, frameTubeGeo);
+    disposables.push(hoopGeo, postGeo);
 
     const hoopInst = new THREE.InstancedMesh(hoopGeo, chromeMat, 6);
     const postInst = new THREE.InstancedMesh(postGeo, chromeMat, 12);
@@ -675,47 +668,19 @@ export function buildStreetAndYard(
     finalizeInst(postInst, true, true);
     group.add(hoopInst, postInst);
 
-    const bikes = [
-      { bx: -1.4, hex: 0xc82828 },
-      { bx: 0.7, hex: 0x1d4ed8 },
-    ];
-    const bikeWheelInst = new THREE.InstancedMesh(wheelGeo, tireMat, bikes.length * 2);
-    const bikeTubeInst = new THREE.InstancedMesh(frameTubeGeo, bikeFrameMat, bikes.length * 2);
-    let wi = 0;
-    let ti = 0;
-    bikes.forEach(({ bx, hex }) => {
-      const wx = rx + bx;
-      const wy = ry + 0.02;
-      const wz = rz + 0.25;
-      for (const dwz of [-0.48, 0.48]) {
-        dummy.position.set(wx, wy + 0.31, wz + dwz);
-        dummy.rotation.set(0, Math.PI * 0.5, 0);
-        dummy.scale.set(1, 1, 1);
-        dummy.updateMatrix();
-        bikeWheelInst.setMatrixAt(wi++, dummy.matrix);
-      }
+    // Between two hoops, front wheel in the rack.
+    for (const [bx, hex] of [
+      [-1.4, 0xa82020],
+      [0.7, 0x1f3f8f],
+    ]) {
+      const bike = new Bicycle(hex);
+      bike.root.position.set(rx + bx, ry, rz + 0.42);
+      bike.root.rotation.y = Math.PI;
+      group.add(bike.root);
+      disposables.push(bike);
+    }
 
-      batchColor.setHex(hex);
-      dummy.position.set(wx, wy + 0.62, wz);
-      dummy.rotation.set(Math.PI * 0.5, 0, 0);
-      dummy.updateMatrix();
-      bikeTubeInst.setMatrixAt(ti, dummy.matrix);
-      bikeTubeInst.setColorAt(ti++, batchColor);
-
-      dummy.position.set(wx, wy + 0.55, wz + 0.22);
-      dummy.rotation.set(0.25, 0, 0);
-      dummy.updateMatrix();
-      bikeTubeInst.setMatrixAt(ti, dummy.matrix);
-      bikeTubeInst.setColorAt(ti++, batchColor);
-
-      pushBox(wx, wy + 0.86, wz + 0.26, 0.14, 0.05, 0.24, tireMat);
-      pushBox(wx, wy + 0.88, wz - 0.38, 0.54, 0.032, 0.032, chromeMat);
-    });
-    finalizeInst(bikeWheelInst, true, true);
-    finalizeInst(bikeTubeInst, true, true);
-    group.add(bikeWheelInst, bikeTubeInst);
-
-    gb.addCol(rx - 2.15, rz - 0.5, rx + 2.15, rz + 0.65, 0, 1.0);
+    gb.addCol(rx - 2.15, rz - 0.5, rx + 2.15, rz + 1.25, 0, 1.0);
   }
 
   // --- 5. STREETLIGHTS (LED COBRA-HEAD EVERY 24M) ---

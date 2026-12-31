@@ -11,6 +11,7 @@ import { createDevZoneGroup, formatDevInfo, resolveLocationName } from './devZon
 import { FootstepSynth, type SurfaceType } from './footsteps';
 import { capAfterCrash, clearCrashCap, detectTier, lowerTier, readGpuName, rememberSlowDevice, watchForCrash } from './deviceTier';
 import { initAssetLoaders } from './assetLoaders';
+import { disposeBicycleTemplate } from '../world/bicycle';
 import { disposeCarTemplates, updateCarLods } from '../world/carLod';
 import { DEFAULT_POSTFX_TUNING, PostFx, type PostFxLevel, type PostFxTuning } from './postFx';
 import { DRINK_DURATION, InteractableManager, PC_BOOT_DURATION } from './interactables';
@@ -4413,6 +4414,7 @@ export class SchoolEngine {
     this.showroom?.dispose();
     this.showroomEnvRT?.dispose();
     disposeCarTemplates();
+    disposeBicycleTemplate();
     this.highwayCity = null;
     if (this.taskMarker) {
       this.taskMarker.geometry.dispose();

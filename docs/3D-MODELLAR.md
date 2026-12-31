@@ -969,9 +969,10 @@ Binolar hozirgi qutilar o'rniga aynan o'sha joyga tushadi, to'qnashuv chegaralar
 
 ### 33. Velosiped
 
-- **Fayl:** `public/models/street/bicycle.glb` va `bicycle_lod1.glb`
-- **Qayerda:** Maktab hovlisi (x -7,6; z 43,2), haydaladi; velosiped turargohida yana ikkitasi. O'yindagi birinchi transport.
-- **Kod:** `src/world/transportSystem.ts` → `createBicycleVisual()`; `src/world/streetAndYard.ts` (4-qism).
+- **Fayl:** `public/models/street/bicycle.glb` (yaqin va uzoq ko'rinishi bitta faylda, 0,4 MB)
+- **Holat:** tayyor (Astra), ulangan (2026-12-31). Siqish: `docs/tools/bicycle-pipeline.mjs`, keyin `prop-pipeline.mjs`.
+- **Qayerda:** Darvozadan kirganda yo'lak chetida (x -4,25; z 43,2), haydaladi; velosiped turargohida yana ikkitasi.
+- **Kod:** `src/world/bicycle.ts` (`Bicycle`), `transportSystem.ts` (`BIKE_HOME`), `streetAndYard.ts` (4-qism).
 - **O'lcham (kenglik x balandlik x chuqurlik):** 0,56 x 1,06 x 1,75 m
 - **Chegara:** 8 000 uchburchak (LOD1: 1 500), tekstura 1024 px
 
