@@ -48,6 +48,7 @@ Hammasi haqiqiy yozuv, CC0 1.0:
 - `skid.mp3`: Freesound mualliflari yozuvi, FSD50K to'plamining CC0 qismidan (`tire_skid-2`), takrorlanadigan qilib kesilgan (`docs/tools/loop-audio.py`); "game-sound-effects" npm to'plami orqali.
 - `crash1.mp3`, `crash2.mp3`: OpenGameArt mualliflari yozuvlari (`car_crash-1`, `car_crash-2`), o'sha to'plam orqali.
 - `engine_*.mp3`: lovretta, "Renault 19 underhood acceleration" (https://freesound.org/people/lovretta/sounds/141240/). Bitta yozuvdan to'rt xil aylanish bo'lagi kesilgan (`docs/tools/engine-loops.py`).
+- `bike_bell1.mp3`, `bike_bell2.mp3`: cabled_mess, "Old school bicycle bell" (https://freesound.org/people/cabled_mess/sounds/758067/), eski velosiped qo'ng'irog'ining ikki jiringlashi (`docs/tools/bike-bell.sh`).
 
 ## Shina tutuni (public/textures/fx/smoke.webp)
 

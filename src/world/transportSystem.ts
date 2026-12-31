@@ -84,6 +84,8 @@ export interface TransportHandle {
   /** The car knocked something light over. */
   slowCar: (share: number) => void;
   isRiding: () => boolean;
+  /** The rider's thumb rings the bell; false when not on the bicycle. */
+  ringBell: () => boolean;
   isAnimatingEnter: () => boolean;
   exitCurrentVehicle: () => void;
   /** `parked`: where the player's car waits in the town. */
@@ -1029,7 +1031,7 @@ export function buildTransportSystem(
         bikeSpeed = 0;
         const name = callbacks.hasOwnedBicycle() ? 'Shaxsiy velosiped' : 'Maktab velosipedi';
         callbacks.onEnterVehicle('bike', name);
-        callbacks.onStatusToast(touchScreen ? name : `${name} · E — tushish`);
+        callbacks.onStatusToast(touchScreen ? name : `${name} · Q — qo‘ng‘iroq · E — tushish`);
       },
     },
     ['global'],
@@ -1623,6 +1625,11 @@ export function buildTransportSystem(
     group,
     getActiveVehicle,
     trafficPositions,
+    ringBell: () => {
+      if (activeVehicle !== 'bike') return false;
+      bike.rider.ring();
+      return true;
+    },
     getCarSound: () => {
       if (!car || activeVehicle !== 'car') return null;
       const t = CAR_TUNING[car.model];

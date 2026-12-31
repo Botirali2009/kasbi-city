@@ -1,17 +1,18 @@
 import { useEffect, useRef, type PointerEvent } from 'react';
-import { ChevronsDown, ChevronsUp, CircleParking } from 'lucide-react';
+import { Bell, ChevronsDown, ChevronsUp, CircleParking } from 'lucide-react';
 
 interface Props {
   /** Bicycles have no handbrake button. */
   car: boolean;
   onDrive: (throttle: number, steer: number, handbrake: boolean, burnout: boolean) => void;
+  onBell: () => void;
 }
 
 /** Turn of the on-screen wheel that gives full steering, in radians. */
 const LOCK = 1.75;
 
 /** Touch controls for driving: a steering wheel on the left, pedals and handbrake on the right. */
-export function DrivePads({ car, onDrive }: Props) {
+export function DrivePads({ car, onDrive, onBell }: Props) {
   const held = useRef({ gas: false, brake: false, hand: false, steer: 0 });
   const wheel = useRef<HTMLDivElement | null>(null);
   const rim = useRef<SVGSVGElement | null>(null);
@@ -110,6 +111,20 @@ export function DrivePads({ car, onDrive }: Props) {
       <div className="fixed bottom-6 right-5 z-30 flex items-end gap-3">
         <div className="flex flex-col gap-3">
           {car && pedal('hand', 'Qo‘l tormozi', CircleParking, 'w-16 h-14 bg-amber-900/70 border-amber-300/50')}
+          {!car && (
+            <button
+              type="button"
+              aria-label="Qo‘ng‘iroq"
+              onPointerDown={(e) => {
+                e.preventDefault();
+                onBell();
+              }}
+              onContextMenu={(e) => e.preventDefault()}
+              className="w-16 h-14 bg-sky-900/70 border-sky-300/50 flex items-center justify-center rounded-2xl border-2 text-white active:brightness-150 touch-none select-none"
+            >
+              <Bell className="w-7 h-7" aria-hidden="true" />
+            </button>
+          )}
           {pedal('brake', 'Tormoz', ChevronsDown, 'w-16 h-16 bg-rose-900/70 border-rose-300/50')}
         </div>
         {pedal('gas', 'Gaz', ChevronsUp, 'w-[72px] h-28 bg-emerald-900/70 border-emerald-300/50')}

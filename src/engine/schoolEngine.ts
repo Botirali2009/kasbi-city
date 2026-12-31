@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { BikeBell } from './bikeBell';
 import { CarAudio } from './carAudio';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
@@ -493,6 +494,7 @@ export class SchoolEngine {
   private elapsed = 0;
   private hudTimer = 0;
   private readonly carAudio = new CarAudio();
+  private readonly bikeBell = new BikeBell();
   private contextLost = false;
   private isPreloading = false;
   private preloadGen = 0;
@@ -786,7 +788,10 @@ export class SchoolEngine {
       hasOwnedBicycle: () => this.economy.hasItem('bicycle'),
       onEnterVehicle: () => {
         this.riderHead = { turn: 0, seenYaw: this.targetYaw, seenPitch: RIDER_PITCH, still: 0 };
-        if (this.transport?.getActiveVehicle()?.kind === 'bike') this.targetPitch = RIDER_PITCH;
+        if (this.transport?.getActiveVehicle()?.kind === 'bike') {
+          this.targetPitch = RIDER_PITCH;
+          this.bikeBell.prepare(this.footsteps.getContext());
+        }
         this.keys.clear();
         this.velX = 0;
         this.velZ = 0;
@@ -1981,6 +1986,14 @@ export class SchoolEngine {
     this.transport?.exitCurrentVehicle();
   }
 
+  /** Rings the bicycle's bell; does nothing off the bicycle. */
+  public ringBell(): void {
+    if (this.paused || !this.transport?.ringBell()) return;
+    if (!this.settings.sound) return;
+    this.footsteps.unlock();
+    this.bikeBell.ring(this.footsteps.getContext());
+  }
+
   /** On-screen touch pedals and steering buttons (each -1..1, steer +left). */
   private touchDrive = { throttle: 0, steer: 0, handbrake: false, burnout: false };
 
@@ -3115,6 +3128,8 @@ export class SchoolEngine {
       }
     } else if (e.code === 'KeyE' && !e.repeat && !this.fly) {
       this.triggerInteraction();
+    } else if (e.code === 'KeyQ' && this.transport?.isRiding()) {
+      if (!e.repeat) this.ringBell();
     } else if (e.code === 'KeyQ' && !e.repeat && !this.fly && this.basketball?.isHolding()) {
       this.dribbleBasketball();
     } else if (e.code === 'KeyF' && !e.repeat) {

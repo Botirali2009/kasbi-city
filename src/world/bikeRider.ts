@@ -8,7 +8,11 @@ const SCALE = 1.21;
 /** In the bicycle's frame (metres, +Z forward). */
 const HIPS = new THREE.Vector3(0, 0.985, -0.19);
 /** Middle of the right-hand grip in the handlebar's frame and of the pedal in the crank's; x is mirrored for the left. */
-const GRIP = new THREE.Vector3(0.232, 0.292, -0.09);
+const GRIP = new THREE.Vector3(0.234, 0.292, -0.099);
+/** Along the left grip towards the middle of the bar. */
+const GRIP_AXIS = new THREE.Vector3(-0.8, -0.01, 0.6).normalize();
+/** Of the rubber grip, in the size the model comes in. */
+const GRIP_RADIUS = 0.016 / SCALE;
 const PEDAL = [new THREE.Vector3(0.137, 0.0725, -0.15), new THREE.Vector3(-0.137, -0.0725, 0.15)];
 const EYE = new THREE.Vector3(0, 0.02, -0.045);
 /** Forward lean of each part of the back, from the hips up (radians). */
@@ -34,6 +38,8 @@ interface Limb {
   end: THREE.Object3D;
   /** Rotation of the hand or foot in the bicycle's frame. */
   hold: THREE.Quaternion;
+  /** From the middle of the grip to the wrist, in the handlebar's frame. */
+  wrist?: THREE.Vector3;
 }
 
 /** Turns a bone by a rotation given in the world frame. */
@@ -47,6 +53,32 @@ function aim(bone: THREE.Object3D, child: THREE.Object3D, target: THREE.Vector3)
   const at = new THREE.Vector3().setFromMatrixPosition(bone.matrixWorld);
   const from = new THREE.Vector3().setFromMatrixPosition(child.matrixWorld).sub(at).normalize();
   turnWorld(bone, new THREE.Quaternion().setFromUnitVectors(from, target.clone().sub(at).normalize()));
+}
+
+/** Bends the joints of a finger one after another until each part lies on the bar. */
+function wrap(joints: THREE.Object3D[], bar: THREE.Vector3, axis: THREE.Vector3, ahead: THREE.Vector3, palm: THREE.Vector3): void {
+  const STEP = 0.04;
+  const LIMIT = [1.5, 1.8, 1.25];
+  const TOUCH = GRIP_RADIUS + 0.0075;
+  // Turning about this axis takes "ahead" to "palm".
+  const curl = new THREE.Vector3().crossVectors(ahead, palm).normalize();
+  const turn = new THREE.Quaternion().setFromAxisAngle(curl, STEP);
+  const from = new THREE.Vector3();
+  const to = new THREE.Vector3();
+  joints.forEach((joint, i) => {
+    for (let angle = 0; angle < LIMIT[i]; angle += STEP) {
+      from.setFromMatrixPosition(joint.matrixWorld);
+      // The last part has no bone at its end: as long as the one before it.
+      if (joints[i + 1]) to.setFromMatrixPosition(joints[i + 1].matrixWorld);
+      else to.copy(joint.position).applyMatrix4(joint.matrixWorld);
+      for (const p of [from, to]) p.sub(bar).addScaledVector(axis, -p.dot(axis));
+      const d = to.clone().sub(from);
+      // Only the outer part counts: the near end was placed by the joint before.
+      const t = THREE.MathUtils.clamp(-from.dot(d) / d.lengthSq(), 0.35, 1);
+      if (from.addScaledVector(d, t).length() <= TOUCH) break;
+      turnWorld(joint, turn);
+    }
+  });
 }
 
 /** The trousers' black runs over the thumb tips in the pupils' skin texture (u 0.196 to 0.804): mirror them back onto the skin. */
@@ -80,6 +112,9 @@ export class BikeRider {
   private readonly legs: Limb[] = [];
   private readonly owned: { dispose: () => void }[] = [];
   private chest: { bone: THREE.Object3D; rest: THREE.Quaternion } | null = null;
+  private thumb: { bones: THREE.Object3D[]; hold: THREE.Quaternion[]; press: THREE.Quaternion[] } | null = null;
+  /** Seconds since the bell was rung. */
+  private rung = Infinity;
   private asked = false;
   private riding = false;
   private disposed = false;
@@ -127,22 +162,47 @@ export class BikeRider {
       const across = at(n('Finger1')).sub(at(n('Finger4')));
       const along = at(n('Finger2')).sub(at(n('Hand')));
       const rest = basis(along, across);
-      // Fingers close around the grip.
-      const curl = new THREE.Vector3().crossVectors(along, new THREE.Vector3().crossVectors(across, along)).normalize().multiplyScalar(-sx);
-      for (const f of ['1', '2', '3', '4']) {
-        for (const [joint, angle] of [['', 0.75], ['1', 1.05], ['2', 0.7]] as const) {
-          turnWorld(bone(n(`Finger${f}${joint}`)), _q.setFromAxisAngle(curl, angle));
-        }
-      }
-      turnWorld(bone(n('Finger0')), _q.setFromAxisAngle(curl, -0.15));
-      turnWorld(bone(n('Finger01')), _q.setFromAxisAngle(curl, 0.2));
-      // Palm down on the grip: knuckles forward, forefinger inside.
-      const grip = basis(new THREE.Vector3(-0.12 * sx, -0.3, 1), new THREE.Vector3(-sx, 0, 0));
+      // Palm down on the grip, which slants back towards its outer end.
+      const hold = basis(new THREE.Vector3(0.42 * sx, -0.3, 1), GRIP_AXIS.clone().setX(GRIP_AXIS.x * sx)).multiply(rest.invert());
+      const toRest = hold.clone().invert();
+      const axis = GRIP_AXIS.clone().setX(GRIP_AXIS.x * sx).applyQuaternion(toRest);
+      const palm = new THREE.Vector3().crossVectors(across, along).multiplyScalar(-sx).normalize();
+      const ahead = new THREE.Vector3().crossVectors(palm, axis).normalize();
+      if (ahead.dot(along) < 0) ahead.negate();
+      palm.addScaledVector(axis, -palm.dot(axis)).normalize();
+      const middle = at(n('Finger1')).add(at(n('Finger2'))).add(at(n('Finger3'))).add(at(n('Finger4'))).multiplyScalar(0.25);
+      const bar = middle.addScaledVector(palm, GRIP_RADIUS + 0.0115).addScaledVector(ahead, -0.007);
+      for (const f of ['1', '2', '3', '4']) wrap(['', '1', '2'].map((j) => bone(n(`Finger${f}${j}`))), bar, axis, ahead, palm);
+
+      // The thumb closes from behind and below, next to the forefinger; to ring, it reaches over to the bell's lever.
+      const inner = at(n('Finger1')).sub(bar).dot(axis);
+      const thumb = ['', '1', '2'].map((j) => bone(n(`Finger0${j}`)));
+      const spot = (along: number, forth: number, under: number, gap: number) =>
+        bar
+          .clone()
+          .addScaledVector(axis, inner + along)
+          .add(ahead.clone().multiplyScalar(forth).addScaledVector(palm, under).normalize().multiplyScalar(GRIP_RADIUS + gap));
+      const rested = thumb.map((o) => o.quaternion.clone());
+      const pose = (spots: THREE.Vector3[]) => {
+        thumb.forEach((o, i) => o.quaternion.copy(rested[i]));
+        thumb[0].updateMatrixWorld(true);
+        const tip = new THREE.Object3D();
+        tip.position.copy(thumb[2].position);
+        thumb[2].add(tip);
+        tip.updateMatrixWorld(true);
+        thumb.forEach((o, i) => aim(o, thumb[i + 1] ?? tip, spots[i]));
+        tip.removeFromParent();
+        return thumb.map((o) => o.quaternion.clone());
+      };
+      if (side === 'R') this.thumb = { bones: thumb, press: pose([spot(0.012, -1, -0.5, 0.014), spot(0.034, -0.5, -1, 0.012), spot(0.055, 0.2, -1, 0.01)]), hold: [] };
+      const closed = pose([spot(0.012, -1, 0.35, 0.011), spot(0.017, -0.35, 1, 0.01), spot(0.016, 0.8, 0.8, 0.009)]);
+      if (side === 'R') this.thumb!.hold = closed;
       this.arms.push({
         upper: bone(n('UpperArm')),
         lower: bone(n('Forearm')),
         end: hand,
-        hold: grip.multiply(rest.invert()).multiply(hand.getWorldQuaternion(new THREE.Quaternion())),
+        wrist: hand.getWorldPosition(new THREE.Vector3()).sub(bar).applyQuaternion(hold).multiplyScalar(SCALE),
+        hold: hold.multiply(hand.getWorldQuaternion(new THREE.Quaternion())),
       });
       const foot = bone(n('Foot'));
       const straight = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), -0.16 * sx);
@@ -170,6 +230,18 @@ export class BikeRider {
     if (this.model) this.model.visible = on;
   }
 
+  /** The right thumb flicks the lever of the bell. */
+  public ring(): void {
+    this.rung = 0;
+  }
+
+  private moveThumb(dt: number): void {
+    if (!this.thumb || this.rung > 1) return;
+    this.rung += dt;
+    const reach = THREE.MathUtils.smoothstep(this.rung, 0, 0.07) * (1 - THREE.MathUtils.smoothstep(this.rung, 0.3, 0.55));
+    this.thumb.bones.forEach((o, i) => o.quaternion.slerpQuaternions(this.thumb!.hold[i], this.thumb!.press[i], reach));
+  }
+
   private bend(limb: Limb, target: THREE.Vector3, pole: THREE.Vector3): void {
     const a = _a.setFromMatrixPosition(limb.upper.matrixWorld);
     const up = a.distanceTo(_b.setFromMatrixPosition(limb.lower.matrixWorld));
@@ -186,8 +258,9 @@ export class BikeRider {
   }
 
   /** Puts hands and feet on the moving parts; call after the bicycle has moved. */
-  public update(steer: THREE.Object3D | undefined, crank: THREE.Object3D | undefined): void {
+  public update(dt: number, steer: THREE.Object3D | undefined, crank: THREE.Object3D | undefined): void {
     if (!this.model || !this.chest || !this.riding || !steer || !crank) return;
+    this.moveThumb(dt);
     this.root.updateWorldMatrix(true, true);
     const frame = this.root.getWorldQuaternion(new THREE.Quaternion());
     const dir = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).applyQuaternion(frame);
@@ -203,8 +276,7 @@ export class BikeRider {
     for (let i = 0; i < 2; i++) {
       const sx = i === 0 ? 1 : -1;
       const grip = _c.copy(GRIP).setX(GRIP.x * sx).applyMatrix4(steer.matrixWorld).clone();
-      // The wrist is behind and above the grip.
-      grip.add(new THREE.Vector3(0.004 * sx, 0.034, -0.07).applyQuaternion(bar));
+      grip.add(this.arms[i].wrist!.clone().applyQuaternion(bar));
       this.bend(this.arms[i], grip, dir(0.75 * sx, -0.7, -0.25));
       settle(this.arms[i], bar);
 

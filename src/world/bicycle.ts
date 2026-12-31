@@ -105,7 +105,7 @@ export class Bicycle {
     if (pedalling) this.pedal += turn / GEAR;
     for (const o of this.parts.crank) o.rotation.x = this.pedal;
     this.rider.setRiding(true);
-    this.rider.update(this.parts.steer[0], this.parts.crank[0]);
+    this.rider.update(dt, this.parts.steer[0], this.parts.crank[0]);
     if (this.stand < 1) {
       this.stand = Math.min(1, this.stand + dt * 4);
       this.pose();

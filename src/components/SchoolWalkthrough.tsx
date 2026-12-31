@@ -10,6 +10,7 @@ import {
   BatteryLow,
   BatteryMedium,
   BatteryWarning,
+  Bell,
   Bike,
   BookOpen,
   Car,
@@ -1071,7 +1072,7 @@ export default function SchoolWalkthrough() {
           className={`fixed z-30 flex items-center gap-3 whitespace-nowrap rounded-xl bg-[#0d141f]/85 border border-sky-400/40 pl-4 pr-2 py-1.5 text-white shadow-2xl ${
             hud.vehicle.kind === 'bike' && !isTouchDevice ? 'left-4' : 'left-1/2 -translate-x-1/2'
           } ${
-            isTouchDevice ? 'bottom-4 portrait:bottom-auto portrait:top-32' : 'bottom-4'
+            !isTouchDevice ? 'bottom-4' : hud.vehicle.kind === 'bike' ? 'top-1 portrait:top-32' : 'bottom-4 portrait:bottom-auto portrait:top-32'
           }`}
         >
           {hud.vehicle.kind === 'bike' ? (
@@ -1119,6 +1120,18 @@ export default function SchoolWalkthrough() {
                   : 'bg-rose-500'
             }`}
           />
+          {hud.vehicle.kind === 'bike' && !isTouchDevice && (
+            <button
+              type="button"
+              onClick={() => engineRef.current?.ringBell()}
+              aria-label="Qo‘ng‘iroq"
+              title="Qo‘ng‘iroq (Q)"
+              className="inline-flex items-center gap-1.5 h-10 rounded-lg bg-white/10 hover:bg-white/20 px-3 text-xs font-semibold text-white cursor-pointer"
+            >
+              <Bell className="w-4 h-4" aria-hidden="true" />
+              <span>Q</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => engineRef.current?.exitVehicle()}
@@ -1150,6 +1163,7 @@ export default function SchoolWalkthrough() {
         <DrivePads
           car={hud.vehicle.kind === 'car'}
           onDrive={(...input) => engineRef.current?.setTouchDrive(...input)}
+          onBell={() => engineRef.current?.ringBell()}
         />
       )}
 
