@@ -1,18 +1,19 @@
-"""Schoolgirls' uniform, step 2: python 2-girl.py <work dir> <waistcoat|blouse> [lo]
+"""Graduates' dress, step 2: python 2-girl.py <work dir> <plain|frill> [lo]
 
-White blouse with gathered sleeves and a round collar, burgundy bow, navy waistcoat with adras piping (or none),
-plain navy skirt with wide pressed pleats, knee length, dark tights, Mary Jane shoes. Cut from the unfolded T-shirt of the Rocketbox pupil
-(its uv chart is a real sewing pattern), so the weights come from the same cloth. Metres, y up, z forward, x+ her left.
+White airy blouse with full gathered sleeves (plain round neck, or a high neck and frilled shoulders), black knee-length
+skirt with wide pleats, burgundy graduate's sash with a gold epaulette and chains, a pin with a little bell, dark tights,
+Mary Jane shoes. Cut from the unfolded T-shirt of the Rocketbox pupil (its uv chart is a real sewing pattern), so the
+weights come from the same cloth. Metres, y up, z forward, x+ her left.
 """
 import json
 import sys
 import numpy as np
 from scipy.interpolate import LinearNDInterpolator, NearestNDInterpolator
-from scipy.spatial import cKDTree
+from scipy.spatial import ConvexHull, cKDTree
 
 W, KIND = sys.argv[1:3]
-LO = 'lo' in sys.argv[3:]  # the far copy: fewer pleat steps, no blouse hidden under the waistcoat
-VEST = KIND == 'waistcoat'
+LO = 'lo' in sys.argv[3:]  # the far copy: fewer pleat steps, no chains
+FRILL = KIND == 'frill'
 d = json.load(open(f'{W}/geo.json'))
 NI = {n: i for i, n in enumerate(d['names'])}
 NJ = len(NI)
@@ -272,29 +273,25 @@ def halves(v, f, sv, w, regs, crease=60):
 NECK = np.array([0, -0.056])
 radial = lambda v, rx, rz: np.hypot(v[:, 0] / rx, (v[:, 2] - NECK[1]) / np.where(v[:, 2] > NECK[1], rz, 0.043)) - 1
 # ---------------------------------------------------------------- blouse
-bv, bf, bs, bw, _ = torso(0.0045, ys=np.array([0.855, 0.885, 0.899, 0.909, 0.921, 0.940, 0.970, 1.0, 1.03, 1.06, 1.0868]) if not VEST else np.linspace(0.768, 1.0868, 11))
+bv, bf, bs, bw, _ = torso(0.0045, ys=np.array([0.855, 0.885, 0.899, 0.909, 0.921, 0.940, 0.970, 1.0, 1.03, 1.06, 1.0868]))
 bv = loosen(bv, 0.0, 0, 0.9)
-if not VEST:  # soft cloth pushed up over the waistband
+if True:  # soft cloth pushed up over the waistband
     a, y = np.arctan2(bv[:, 0], bv[:, 2] + 0.02), bv[:, 1]
     puff = 0.010 * np.exp(-((y - 0.935) / 0.035) ** 2) * (1 + 0.35 * np.sin(a * 9 + 1) + 0.25 * np.sin(a * 5))
     target = oval(np.arctan2(bv[:, 0], bv[:, 2]), 0.895) + 0.002
     r = np.hypot(bv[:, 0], bv[:, 2])
     k = 1 - sm(y, 0.901, 0.916)
     bv[:, [0, 2]] *= ((r + puff) * (1 - k) + np.minimum(target, r + puff) * k)[:, None] / r[:, None]
-blouse_all = bv.copy()
+blouse_all, bf0 = bv.copy(), bf.copy()
+q_ = blouse_all[(blouse_all[:, 2] > -0.02) & (blouse_all[:, 1] < 1.15)]
+fz_all = LinearNDInterpolator(q_[:, :2], q_[:, 2])
 al = np.c_[bv, bs, bw]
 al, bf = clip(al, bf, np.maximum(radial(bv, 0.064, 0.0605), 1.12 - bv[:, 1]))
 al, bf = clip(al, bf, al[:, 1] - 0.872)
 NL = max(loops(al[:, :3], bf), key=lambda l: al[l, 1].mean())  # neckline
 neckline, neck_w = al[NL, :3].copy(), al[NL, 5:].copy()
-if VEST:  # only what the waistcoat leaves free
-    y, x, z = al[:, 1], abs(al[:, 0]), al[:, 2]
-    v_open = np.where(z > -0.06, lerp(y, [0.99, 1.19], [-0.004, 0.082]) - x + (0.012 if LO else 0.022), 0.103 - np.hypot(x, z + 0.06))
-    v_open = np.minimum(v_open, np.where(z > -0.06, y - (1.008 if LO else 0.988), y - 1.125))
-    rim = abs(al[:, 3]) - 0.74
-    rim = np.where((al[:, 4] > VB - 0.01) & (al[:, 4] < VF + 0.01), rim, -0.1)
-    al, bf = clip(al, bf, np.maximum(v_open / 0.1, rim))
 halves(al[:, :3], bf, al[:, 3:5], al[:, 5:], ('blouse_f', 'blouse_b'))
+ARM = {}
 
 
 # ---------------------------------------------------------------- sleeves, sewn into the armhole, gathered into a cuff
@@ -311,6 +308,7 @@ for sd, sg in (('L', 1), ('R', -1)):
     grid_edge = np.flatnonzero((bs[:, 0] == sg) & (bs[:, 1] >= VB - 1e-6) & (bs[:, 1] <= VF + 1e-6))
     g = blouse_all[grid_edge][np.argsort(bs[grid_edge, 1])]
     L = np.r_[0, np.cumsum(np.linalg.norm(np.diff(g, axis=0), axis=1))]
+    ARM[sg] = (g, L, bw[grid_edge][np.argsort(bs[grid_edge, 1])])
     hole = np.stack([lerp(np.arange(N) / N * L[-1], L, g[:, i]) for i in range(3)], 1)
     a, c = (E - A) / np.linalg.norm(E - A), (H - E) / np.linalg.norm(H - E)
     la, lb = np.linalg.norm(E - A), np.linalg.norm(H - E)
@@ -327,7 +325,7 @@ for sd, sg in (('L', 1), ('R', -1)):
     turn = np.sign(ang[-1] - ang[0])
     ang = ang.mean() + turn * (np.arange(N) - (N - 1) / 2) / N * 2 * np.pi
     ts = [0.30, 0.45, 0.62, 0.80, 0.93, 1.05, 1.2, 1.38, 1.55, 1.70, 1.80, 1.86]
-    rad = lambda t: lerp(t, [0.2, 0.45, 0.8, 1.0, 1.3, 1.6, 1.77, 1.86], [0.0545, 0.0515, 0.0475, 0.046, 0.045, 0.047, 0.044, 0.0285])
+    rad = lambda t: lerp(t, [0.2, 0.45, 0.8, 1.0, 1.3, 1.6, 1.77, 1.86], [0.0560, 0.0560, 0.0540, 0.054, 0.056, 0.059, 0.053, 0.0285])
     ring = lambda t, r, wob=0.0: (lambda q: q[0] + (q[2] * np.cos(ang)[:, None] + q[3] * np.sin(ang)[:, None]) * (r * (1 + wob * (np.sin(ang * 7 + t * 4) + 0.5 * np.sin(ang * 4 - t * 9))))[:, None] if np.ndim(r) else q[0] + (q[2] * np.cos(ang)[:, None] + q[3] * np.sin(ang)[:, None]) * (r * (1 + wob * (np.sin(ang * 7 + t * 4) + 0.5 * np.sin(ang * 4 - t * 9))))[:, None])(frame(t))
     r1 = ring(0.30, rad(0.30))
     top = sm(hole[:, 1], 1.09, 1.16)[:, None]
@@ -371,33 +369,7 @@ def stud(c, n, r, h, w, reg, seg=10):
     add(p, outward(p, np.array(f), c - n * 0.01), uv, np.tile(w, (len(p), 1)), reg, 50, 'stud')
 
 
-# ---------------------------------------------------------------- waistcoat
-surf = [blouse_all]
-if VEST:
-    v, f, s, w, _ = torso(0.0105)
-    v = loosen(v, 0.9, 0.0085, 0.95)
-    hem = lerp(abs(v[:, 0]), [0, 0.045, 0.15], [0.800, 0.783, 0.797])
-    al = np.c_[v, s, w]
-    # lower rows follow the hem: two soft points in front
-    y, x, z = al[:, 1], abs(al[:, 0]), al[:, 2]
-    al, f = clip(al, f, np.where(z > -0.02, y - hem, y - 0.795))
-    y, x, z = al[:, 1], abs(al[:, 0]), al[:, 2]
-    al, f = clip(al, f, np.where(z > -0.06, x - lerp(y, [1.0, 1.02, 1.12, 1.19], [-0.01, 0.0, 0.052, 0.080]), np.maximum(np.hypot(x / 0.079, (z + 0.06) / 0.047) - 1, (1.150 - y) * 10)))
-    inside = np.minimum(al[:, 4] - VB, VF - al[:, 4])
-    al, f = clip(al, f, 1.004 - 0.13 * sm(inside, -0.004, 0.030) - abs(al[:, 3]))
-    v, s, w = al[:, :3], al[:, 3:5], al[:, 5:]
-    surf.append(v)
-    halves(v, f, s, w, ('vest_f', 'vest_b'))
-    binding(v, f, w, 'piping', 0.0075, 0.0022, 0.12, hide=lambda q: (abs(q[:, 0]) < 0.092) & (q[:, 2] < -0.035) & (q[:, 1] > 1.13))
-    front = v[(v[:, 2] > 0) & (abs(v[:, 0]) < 0.03)]
-    fz = LinearNDInterpolator(front[:, :2], front[:, 2])
-    wt = cKDTree(v)
-    for y in (0.985, 0.935, 0.885, 0.835):
-        z = float(fz(0.0, y))
-        c = np.array([0.0, y, z])
-        dy = float(fz(0.0, y + 0.01)) - float(fz(0.0, y - 0.01))
-        stud(c + [0, 0, 0.0004], [0, -dy / 0.02, 1], 0.0068, 0.0040, w[wt.query(c)[1]], 'gold')
-else:
+if True:  # little pearl buttons
     front = blouse_all[(blouse_all[:, 2] > 0) & (abs(blouse_all[:, 0]) < 0.03)]
     fz = LinearNDInterpolator(front[:, :2], front[:, 2])
     wt = cKDTree(blouse_all)
@@ -407,127 +379,48 @@ else:
         dy = float(fz(0.0, y + 0.01)) - float(fz(0.0, y - 0.01))
         stud(c + [0, 0, 0.0004], [0, -dy / 0.02, 1], 0.0052, 0.0022, bw[wt.query(c)[1]], 'pearl', 8)
 
-# ---------------------------------------------------------------- round collar, two halves, lying on whatever is under it
-top = [LinearNDInterpolator(q[q[:, 1] > 1.03][:, [0, 2]], q[q[:, 1] > 1.03][:, 1]) for q in surf]
-
-
-def height(x, z):
-    h = [float(t(x, z)) for t in top]
-    h = [q for q in h if np.isfinite(q)]
-    return max(h) if h else np.nan
-
-
+# ---------------------------------------------------------------- neckline
+near_t = nearest(tor, 10)
 na = np.arctan2(neckline[:, 0], neckline[:, 2] - NECK[1])
 o = np.argsort(na)
-near_t = nearest(tor, 10)
-for sg in (1, -1):
-    C, R = 15, 7
-    as_ = np.linspace(0.015, np.pi + 0.012, C)
-    g = np.zeros((R, C, 3))
-    for i, a in enumerate(as_):
-        n0 = np.array([lerp(sg * a, na[o], neckline[o, k], period=2 * np.pi) for k in range(3)])
-        dr = np.array([np.sin(sg * a), 0, np.cos(a)])
-        wd = 0.043 * (0.45 + 0.55 * np.sqrt(np.clip(1 - (1 - np.clip((a - 0.05) / 0.5, 0, 1)) ** 2, 0, 1))) * (1 - 0.12 * sm(a, 1.6, 3.0))
-        # up from the neckline, over a soft fold, then down along the shoulder
-        prev, run = None, 0.0
-        path = []
-        for q in np.linspace(0, 0.08, 60):
-            p = n0 + dr * q
-            h = height(p[0], p[2])
-            if np.isfinite(h):
-                p[1] = h + 0.0045 + 0.0065 * sm(a, 1.5, 2.6) + 0.010 * np.exp(-(q / 0.010) ** 2)
-            elif prev is None:
-                p[1] = n0[1] + 0.0145
-            else:  # past the edge of the shoulders: hang straight down
-                p = prev + [0, -0.0014, 0] + dr * 0.0003
-            if prev is not None:
-                run += np.linalg.norm(p - prev)
-            path.append((run, p)); prev = p
-        rr = np.array([q[0] for q in path]); pp = np.array([q[1] for q in path])
-        for j in range(R):
-            e = j / (R - 1)
-            g[j, i] = [lerp(e * wd, rr, pp[:, k]) for k in range(3)]
-        # the inside of the stand, against the neck
-    for _ in range(3):  # lay the cloth evenly
-        g[1:, 1:-1, 1] = np.maximum(g[1:, 1:-1, 1], (g[1:, :-2, 1] + g[1:, 2:, 1]) / 2)
-    inner = g[0] + np.array([[-0.004 * np.sin(sg * a), -0.014, -0.004 * np.cos(a)] for a in as_])
-    low = g[-1] - [0, 0.0032, 0]
-    G = np.concatenate([inner[None], g, low[None]])
-    uv = np.array([[i / (C - 1), e] for e in [0.0] + list(0.04 + 0.92 * np.linspace(0, 1, R)) + [1.0] for i in range(C)])
-    v = G.reshape(-1, 3)
-    f = quads(R + 2, C)
-    t = v[f]
-    if np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])[:, 1].sum() < 0:
-        f = f[:, ::-1]
-    # the short front edge
-    e0 = G[1:-1, 0]
-    e1 = e0 - [0.0012 * sg, 0.003, 0]
-    add(np.vstack([e0, e1]), quads(2, R), [[0.004, 0.04 + 0.92 * j / (R - 1)] for _ in (0, 1) for j in range(R)], near_t(np.vstack([e0, e1])), 'collar', 60)
-    add(v, f, uv, near_t(v), 'collar', 75)
-
-# ---------------------------------------------------------------- bow at the throat
-bc = np.array([0.0, 1.158, 0.0])
-zf = LinearNDInterpolator(np.vstack(surf)[np.vstack(surf)[:, 2] > -0.01][:, :2], np.vstack(surf)[np.vstack(surf)[:, 2] > -0.01][:, 2])
-
-
-def chest(x, y):
-    q = float(zf(x, y))
-    return q if np.isfinite(q) else 0.01
-
-
-bc[2] = chest(0, 1.148) + 0.015
-bw0 = near_t(bc[None])[0]
-for sg in (1, -1):
-    C, R = 9, 7
-    for face in (1, -1):
-        g = np.zeros((R, C, 3))
-        for i in range(C):
-            u = i / (C - 1)
-            hw = 0.0065 + 0.0145 * sm(u, 0, 0.62) - 0.0025 * sm(u, 0.8, 1.0)
-            for j in range(R):
-                t = j / (R - 1) * 2 - 1
-                dep = 0.0095 * np.sin(np.pi * min(u * 1.02, 1) ** 0.8) * (1 - abs(t) ** 3) + 0.0012
-                fold = 0.0022 * np.cos(t * np.pi * 2.5) * (1 - u) ** 1.2
-                x = sg * (0.004 + 0.043 * u + 0.002 * (1 - t * t) * u)
-                y = bc[1] + t * hw - 0.005 * u * u
-                z = bc[2] + face * dep + (fold if face > 0 else 0) - 0.010 * u * u
-                g[j, i] = [x, y, z]
-        v = g.reshape(-1, 3)
-        f = quads(R, C)
-        t0 = v[f]
-        if np.cross(t0[:, 1] - t0[:, 0], t0[:, 2] - t0[:, 0])[:, 2].sum() * face < 0:
-            f = f[:, ::-1]
-        add(v, f, [[0.1 + 0.8 * i / (C - 1), j / (R - 1)] for j in range(R) for i in range(C)], np.tile(bw0, (len(v), 1)), 'bow', 60)
-    # tail with a slanted end
-    C, R = 5, 9
-    g = np.zeros((R, C, 3))
-    for j in range(R):
-        e = j / (R - 1)
-        for i in range(C):
-            t = i / (C - 1) * 2 - 1
-            hw = 0.0055 + 0.0085 * sm(e, 0, 0.7)
-            x = sg * (0.004 + 0.021 * e) + t * hw
-            y = bc[1] - 0.004 - (0.072 + 0.010 * t * sg) * e
-            g[j, i] = [x, y, max(chest(x, y) + 0.0075, bc[2] - 0.004 - 0.02 * e * 0) + 0.0022 * np.cos(t * np.pi * 1.5 + e * 2) * (1 - 0.5 * e)]
-    v = g.reshape(-1, 3)
-    f = quads(R, C)
-    t0 = v[f]
-    if np.cross(t0[:, 1] - t0[:, 0], t0[:, 2] - t0[:, 0])[:, 2].sum() < 0:
-        f = f[:, ::-1]
-    add(v, f, [[0.1 + 0.8 * j / (R - 1), i / (C - 1)] for j in range(R) for i in range(C)], near_t(v), 'bow', 60)
+C = 28
 g = []
-for th in np.linspace(0, 2 * np.pi, 11):
-    for x, k in ((-0.0075, 0.86), (-0.003, 1.0), (0.003, 1.0), (0.0075, 0.86)):
-        g.append([x, bc[1] + 0.0098 * k * np.sin(th), bc[2] + 0.003 + 0.0098 * k * np.cos(th)])
-g = np.array(g)
-add(g, outward(g, quads(11, 4), bc + [0, 0, 0.003]), [[0.42 + 0.05 * i, j / 10] for j in range(11) for i in range(4)], np.tile(bw0, (len(g), 1)), 'bow', 60)
+for e, up, out_ in (((0.0, -0.004, 0.001), (0.05, 0.0, 0.0035), (0.35, 0.010, 0.0015), (0.70, 0.021, -0.002), (0.93, 0.030, 0.004), (1.0, 0.029, 0.001)) if FRILL else
+                    ((0.0, -0.007, 0.0005), (0.15, -0.006, 0.0032), (0.75, 0.0045, 0.0022), (0.9, 0.0055, 0.0), (1.0, 0.002, -0.003))):
+    for a in np.linspace(-np.pi, np.pi, C + 1):
+        n0 = np.array([lerp(a, na[o], neckline[o, k], period=2 * np.pi) for k in range(3)])
+        w_ = 0.0022 * np.sin(a * 14) * (e > 0.9) if FRILL else 0
+        g.append(n0 + np.array([np.sin(a), 0, np.cos(a)]) * (out_ + w_) + [0, up, 0])
+v = np.array(g)
+f = quads(len(v) // (C + 1), C + 1)
+add(v, outward(v, f, np.array([0, 1.0, NECK[1]]) * [1, 0, 1] + v[f][:, :, 1].mean(1)[:, None] * [0, 1, 0]),
+    [[abs((i / C * 6 + 1) % 2 - 1), j / (len(v) // (C + 1) - 1)] for j in range(len(v) // (C + 1)) for i in range(C + 1)], near_t(v), 'neck', 80, 'neck')
+
+# ---------------------------------------------------------------- frills standing over the shoulder seam
+if FRILL:
+    for sg in (1, -1):
+        p, L, pw = ARM[sg]
+        on = p[:, 1] > 1.045
+        lo_, hi_ = L[on].min(), L[on].max()
+        m = 29 if LO else 57
+        t = np.linspace(lo_, hi_, m)
+        c = np.stack([lerp(t, L, p[:, k]) for k in range(3)], 1)
+        ww = np.stack([lerp(t, L, pw[:, k]) for k in range(NJ)], 1)
+        u = (t - lo_) / (hi_ - lo_)
+        full = np.sin(np.pi * u) ** 0.55
+        rows = []
+        for e in (0.0, 0.35, 0.7, 1.0):  # stands up out of the seam, then falls over the top of the sleeve
+            wave = np.sin(np.arange(m) * np.pi / 2 + 0.6) * 0.0055 * e
+            fan = np.c_[np.zeros(m), np.zeros(m), np.clip((c[:, 2] - c[:, 2].mean()) / 0.05, -1, 1)] * 0.010 * e
+            rows.append(c + np.c_[np.full(m, sg * 0.046 * e), np.full(m, 0.017 * np.sin(np.pi * e * 0.8) - 0.012 * e * e + 0.003), np.zeros(m)] * full[:, None] + np.c_[wave * 0.35 * sg, wave, wave * 0] * full[:, None] + fan * full[:, None] - [sg * 0.004 * (e == 0), 0, 0])
+        v = np.concatenate(rows)
+        f = quads(4, m)
+        add(v, outward(v, f, v[f].mean(1) - [0, 1.0, 0]), [[abs((q * 4 + 1) % 2 - 1), e] for e in (0.02, 0.35, 0.7, 0.99) for q in u], np.tile(ww, (4, 1)), 'lace', 80, 'frill')
 
 # ---------------------------------------------------------------- pleated skirt
 # twelve wide flat panels, one in the middle of the front, with a deep narrow fold between them
 PL, SUB = 12, [0.0, 0.055, 0.11, 0.555] if LO else [0.0, 0.055, 0.11, 0.33, 0.555, 0.78]
 ys = [0.893, 0.835, 0.74, 0.61, 0.51, 0.44, 0.380] if LO else [0.893, 0.870, 0.835, 0.78, 0.70, 0.61, 0.54, 0.48, 0.43, 0.380]
-if VEST:
-    ys = ys[1 if LO else 2:]
 v, uv = [], []
 cols = PL * len(SUB) + 1
 
@@ -571,7 +464,7 @@ for ly_ in (0.455, 0.53):
     v = np.vstack([np.c_[np.sin(a_) * r_, np.full(24, ly_), np.cos(a_) * r_], [[0, ly_, 0]]])
     f = np.array([[i, (i + 1) % 24, 24] for i in range(24)])
     add(v, outward(v, f, np.tile([0, 1.0, 0], (24, 1))), np.tile([0.5, 0.5], (25, 1)), skirt_w(v), 'tights', 60, 'plaid')
-if not VEST:
+if True:  # waistband
     M = 40
     rows = [(0.866, -0.004), (0.8665, 0.0045), (0.870, 0.0058), (0.901, 0.0050), (0.9045, 0.0040), (0.9045, -0.004)]
     g = np.array([[(np.sin(a) * (oval(a, max(y, 0.866)) + e), y, np.cos(a) * (oval(a, max(y, 0.866)) + e)) for a in np.linspace(0, 2 * np.pi, M + 1)] for y, e in rows])
@@ -684,6 +577,123 @@ for sd, sg in (('L', 1), ('R', -1)):
         f = f[:, ::-1]
     add(bot, f, np.tile([0.5, 0.5], (M, 1)), foot_w(bot), 'sole', 40)
 
+# ---------------------------------------------------------------- the sash: right shoulder to left hip and round the back
+body_v, body_f = np.vstack([blouse_all, sk_v]), np.vstack([bf0, sk_f + len(blouse_all)])
+SH, HP = np.array([-0.094, 1.165, 0]), np.array([0.118, 0.875, 0])
+D = (HP - SH) / np.linalg.norm(HP - SH)
+UPW = np.array([-D[1], D[0], 0])  # across the ribbon, towards the neck
+MID = (SH + HP) / 2
+
+
+def section(off):
+    """Where a taut string would lie round the body in this slanting plane: distance from the middle for every angle."""
+    h = (body_v - MID) @ UPW - off
+    t = body_f[(h[body_f].min(1) < 0) & (h[body_f].max(1) > 0)]
+    q = []
+    for i in range(3):
+        a, c = t[:, i], t[:, (i + 1) % 3]
+        x = h[a] * h[c] < 0
+        a, c = a[x], c[x]
+        k = (h[a] / (h[a] - h[c]))[:, None]
+        q.append(body_v[a] + (body_v[c] - body_v[a]) * k)
+    q = np.vstack(q) - MID
+    xy = np.c_[-(q @ D), q[:, 2] + 0.02]
+    hull = xy[ConvexHull(xy).vertices]
+    k = np.linspace(0, 1, 40, endpoint=False)[:, None]
+    dense = np.vstack([a + (c - a) * k for a, c in zip(hull, np.roll(hull, -1, 0))])
+    an = np.arctan2(dense[:, 1], dense[:, 0])
+    o = np.argsort(an)
+    return lambda a: lerp(a, an[o], np.hypot(*dense[o].T), period=2 * np.pi)
+
+
+OFF = np.linspace(-0.04, 0.04, 9)
+SEC = [section(q) for q in OFF]
+MS = 28 if LO else 52
+
+
+def on_body(a, off, lift):
+    """a: 0 on the shoulder, pi/2 in front, pi at the hip."""
+    r = np.array([lerp(o_, OFF, [q(a_) for q in SEC]) for a_, o_ in zip(a, off)]) + lift
+    return MID + UPW * off[:, None] - D * (np.cos(a) * r)[:, None] + np.array([0, 0, 1.0]) * (np.sin(a) * r - 0.02)[:, None]
+
+
+for side in (1, -1):  # front with the words, then the back
+    a = np.linspace(0, np.pi, MS // 2 + 1) * side
+    half = 0.0335 - 0.0075 * np.exp(-(a / 0.55) ** 2)  # gathered on the shoulder
+    puffed = 0.0065 * sm(abs(a), 1.7, 2.5)  # clear of the blouse where it is pushed up over the waistband
+    rows = [on_body(a, half * q, l + puffed) for q, l in ((-1, 0.0022), (-0.94, 0.0048), (0, 0.0056), (0.94, 0.0048), (1, 0.0022))]
+    c = rows[2]
+    L = np.r_[0, np.cumsum(np.linalg.norm(np.diff(c, axis=0), axis=1))]
+    if side > 0:
+        SASH_L = L[-1]
+    v = np.concatenate(rows)
+    f = quads(5, len(a))
+    uv = [[q, x] for q in (0.0, 0.03, 0.5, 0.97, 1.0) for x in L / L[-1]]
+    add(v, outward(v, f, np.tile(MID - [0, 0, 0.02], (len(f), 1))), uv, bw[cKDTree(blouse_all).query(v)[1]], 'sash' if side > 0 else 'sash_b', 80, 'sash')
+# two loose ends from the hip, one over the other
+for q, (a0, ln, lift, tilt) in enumerate(((0.86, 0.135, 0.0150, 0.06), (1.04, 0.105, 0.0110, -0.04))):
+    g = []
+    for e in np.linspace(0, 1, 8):
+        for t in (-1, -0.35, 0.35, 1):
+            y = 0.887 - e * (ln + 0.020 * t * (1 if q == 0 else -1))
+            aa = a0 + tilt * e + t * 0.030 / 0.16 * (0.75 + 0.25 * min(e * 4, 1))
+            r = oval(aa, y) + lift + 0.012 * sm(-y, -0.86, -0.70) + 0.0025 * np.cos(t * 4 + e * 5 + q)
+            g.append([np.sin(aa) * r, y, np.cos(aa) * r])
+    v = np.array(g)
+    f = quads(8, 4)
+    add(v, outward(v, f, v[f].mean(1) * [0, 1, 0]), [[(t + 1) / 2, 0.02 + 0.5 * e] for e in np.linspace(0, 1, 8) for t in (-1, -0.35, 0.35, 1)], skirt_w(v), 'sash_b', 80, 'sash')
+# ---------------------------------------------------------------- gold epaulette on the shoulder, chains over the sleeve
+
+
+def box(c, ex, ey, ez, reg, w, name, bev=0.8):
+    """A small plate with a sloping rim, picture on its face (+ez)."""
+    p = [c + ex * x * k + ey * y * k + ez * z for z, k in ((-1, 1), (0.4, 1), (1, bev)) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    uv = [[0.5 + x * k * 0.5, 0.5 - y * k * 0.5] for k in (1, 1, bev) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    f = quads(3, 4, True).tolist() + [[8, 9, 10], [8, 10, 11]]
+    p = np.array(p)
+    add(p, outward(p, np.array(f), np.tile(c, (len(f), 1))), uv, np.tile(w, (len(p), 1)), reg, 30, name)
+
+
+a = np.array([-0.30, 0.0, 0.30])
+q = on_body(a, np.zeros(3), 0.009)
+top_ = q[1]
+ex = np.array([0, 0, 1.0])
+ey = np.array([-0.93, -0.36, 0])  # out along the shoulder
+ez = np.cross(ey, ex); ez *= np.sign(ez[1])
+ew = near_t((top_ + ey * 0.006)[None])[0]
+ec = top_ + ey * 0.004 + ez * 0.001
+box(ec, ex * 0.019, ey * 0.040, ez * 0.0022, 'gold2', ew, 'pin')
+if not LO:
+    for k, (sag, out_) in enumerate(((0.030, 0.020), (0.046, 0.028), (0.062, 0.034))):
+        t = np.linspace(-1, 1, 15)
+        c = ec + ey * 0.036 + np.outer(t, ex) * (0.030 + 0.006 * k) + ex * 0.010
+        c = c + np.outer(1 - t ** 2, ey * out_ + [0, -sag, 0]) + np.outer(1 - t ** 2, [-0.006, 0, 0])
+        tg = np.gradient(c, axis=0); tg /= np.linalg.norm(tg, axis=1, keepdims=True)
+        n1 = np.cross(tg, ey); n1 /= np.linalg.norm(n1, axis=1, keepdims=True)
+        n2 = np.cross(tg, n1)
+        v = np.concatenate([c + (n1 * np.cos(x) + n2 * np.sin(x)) * 0.0017 for x in np.arange(4) / 3 * 2 * np.pi])
+        f = quads(4, 15)
+        arm_ = arm_w(c); kk = (0.55 * (1 - t ** 2))[:, None]
+        add(v, outward(v, f, np.tile(c, (4, 1))[f[:, 0]]), [[0.1 + 0.8 * j / 14, 0.05 + 0.1 * r] for r in range(4) for j in range(15)], np.tile(ew * (1 - kk) + arm_ * kk, (4, 1)), 'gold2', 80, 'chain')
+# ---------------------------------------------------------------- pin where a pocket badge goes: year, bow and a little bell
+z_ = lambda x, y: float(fz_all(x, y))
+pc = np.array([0.070, 1.075, 0]); pc[2] = z_(pc[0], pc[1])
+nz = np.cross([0.01, 0, z_(0.075, 1.075) - z_(0.065, 1.075)], [0, 0.01, z_(0.07, 1.08) - z_(0.07, 1.07)]); nz /= np.linalg.norm(nz)
+ux = np.cross([0, 1.0, 0], nz); ux /= np.linalg.norm(ux)
+uy = np.cross(nz, ux)
+pw_ = near_t(pc[None])[0]
+box(pc + nz * 0.0035, ux * 0.0205, uy * 0.0125, nz * 0.0020, 'pin', pw_, 'pin', 0.93)
+for sg in (-1, 1):  # bow under it
+    c = pc - uy * 0.0155 + nz * 0.004
+    v = np.array([c + ux * sg * x + uy * y + nz * z for x, y, z in ((0, 0.002, 0.002), (0, -0.002, 0.002), (0.017, 0.0075, 0.0035), (0.017, -0.0065, 0.0035), (0.009, 0, 0.0065), (0.002, -0.002, 0.001), (0.009, -0.026, 0.002), (0.016, -0.022, 0.002), (0.005, 0.001, 0.001))])
+    f = np.array([[0, 4, 2], [0, 1, 4], [1, 3, 4], [2, 4, 3], [5, 6, 7], [5, 7, 8]])
+    add(v, outward(v, f, np.tile(c - nz, (len(f), 1))), [[0.5 + 0.2 * (q % 2), 0.3 + 0.04 * q] for q in range(9)], np.tile(pw_, (9, 1)), 'sash_b', 40, 'pin')
+bc = pc - uy * 0.023 + nz * 0.0095
+pr = [(0.0008, 0.004), (0.0032, 0.0025), (0.0042, -0.001), (0.0052, -0.0055), (0.0075, -0.0085), (0.0070, -0.0092), (0.0005, -0.0070)]
+v = np.array([bc + (ux * np.cos(x) + nz * np.sin(x)) * r_ + uy * y for r_, y in pr for x in np.arange(9) / 8 * 2 * np.pi])
+f = quads(len(pr), 9)
+add(v, outward(v, f, np.tile(bc - uy * 0.003, (len(f), 1))), [[0.3 + 0.3 * j / 8, 0.62 + 0.3 * i / 6] for i in range(len(pr)) for j in range(9)], np.tile(pw_, (len(v), 1)), 'gold2', 50, 'pin')
+
 # ---------------------------------------------------------------- her hands stay as they are
 for sg in (1, -1):
     m = (U[T][:, :, 1].mean(1) < 0.245) & ((U[T][:, :, 0].mean(1) > 0.82) if sg > 0 else (U[T][:, :, 0].mean(1) < 0.18)) & (P[T][:, :, 1].mean(1) > 0.5)
@@ -705,7 +715,7 @@ for v, f, uv, w, crease, name, nor in parts:
     for i, t in enumerate(f):
         for x in t:
             lst[k[x]].append(i)
-    if name == 'plaid' or LO and not VEST and name in ('torso', 'band'):  # not to be simplified
+    if name == 'plaid' or name in ('sash', 'pin', 'chain') or LO and name in ('torso', 'band'):  # not to be simplified
         out.setdefault('keep', []).append([len(out['idx']), len(out['idx']) + 3 * len(f)])
     cr, seen = np.cos(np.radians(crease)), {}
     base = len(out['pos'])

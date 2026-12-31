@@ -35,7 +35,7 @@ All of these are CC0 1.0 (public domain); credit is optional, given here with th
 
 ## Maktabdagi odamlar (public/models/npc)
 
-O'quvchilar, o'qituvchilar, qorovul va farrosh: Microsoft Rocketbox avatarlari (MIT litsenziya, `public/models/npc/ROCKETBOX-LICENSE.txt`), https://github.com/microsoft/Microsoft-Rocketbox. Modellar: Male_Child_01, Female_Child_01 (o'quvchilar; o'g'il bolalar maktab formasiga bo'yalgan, `docs/tools/pupils-uniform.py`; qizlarning formasi o'zimizniki, kod bilan yasalgan, `docs/tools/uniform/`), Business_Female_02/04, Business_Male_02/04 (o'qituvchilar), Security_Male_01, Gardener_Male_01. Harakatlar ham Rocketbox to'plamidan (yurish, turish, partada va stulda o'tirish, gapirish, tinglash, qo'l silkitish, tushuntirish). FBX dan GLB ga o'tkazilgan, teksturalar 1024 px, meshopt bilan siqilgan.
+O'quvchilar, o'qituvchilar, qorovul va farrosh: Microsoft Rocketbox avatarlari (MIT litsenziya, `public/models/npc/ROCKETBOX-LICENSE.txt`), https://github.com/microsoft/Microsoft-Rocketbox. Modellar: Male_Child_01, Female_Child_01 (o'quvchilar; o'g'il bolalar maktab formasiga bo'yalgan, `docs/tools/pupils-uniform.py`; qizlarning bitiruvchi libosi o'zimizniki, kod bilan yasalgan, `docs/tools/uniform/`, lentadagi yozuv Great Vibes shriftida, SIL OFL 1.1), Business_Female_02/04, Business_Male_02/04 (o'qituvchilar), Security_Male_01, Gardener_Male_01. Harakatlar ham Rocketbox to'plamidan (yurish, turish, partada va stulda o'tirish, gapirish, tinglash, qo'l silkitish, tushuntirish). FBX dan GLB ga o'tkazilgan, teksturalar 1024 px, meshopt bilan siqilgan.
 
 ## Voices
 

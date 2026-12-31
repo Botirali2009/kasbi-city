@@ -1,15 +1,16 @@
-"""Schoolgirls' uniform, step 3: python 3-textures.py <work dir with student_f1_cf001_body_*.png>
+"""Graduates' dress, step 3: python 3-textures.py <work dir with student_f1_cf001_body_*.png> <GreatVibes-Regular.ttf (OFL, Google Fonts)>
 
 One 1024 px picture set for every piece: uniform_base.png, uniform_orm.png, uniform_normal.png.
-Folds of the blouse and waistcoat come from the normal map of the original T-shirt, which lies on the same chart.
+Folds of the blouse come from the normal map of the original T-shirt, which lies on the same chart.
 """
 import json
 import sys
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 from scipy.ndimage import distance_transform_edt as edt, gaussian_filter as blur, zoom
 
-W = sys.argv[1]
+W, SCRIPT = sys.argv[1:3]
+BOLD = '/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf'
 REG = json.load(open(__file__.rsplit('/', 1)[0] + '/regions.json'))
 rng = np.random.default_rng(11)
 N = 1024
@@ -78,7 +79,7 @@ def stitch(d, along, step=8.0):
 
 
 # chart regions: x 0..w is s -1..1; front y is v 0.385..0.755, back y is v 0.05..0.41
-for name, col in (('blouse_f', WHITE), ('blouse_b', WHITE), ('vest_f', NAVY), ('vest_b', NAVY)):
+for name, col in (('blouse_f', WHITE), ('blouse_b', WHITE)):
     yy, xx, w, h = grid(name)
     front = name.endswith('f')
     fo, lit = folds(name, 0.369, 0.631, 0.385 if front else 0.05, 0.755 if front else 0.41, 0.85 if col is WHITE else 0.6)
@@ -87,40 +88,20 @@ for name, col in (('blouse_f', WHITE), ('blouse_b', WHITE), ('vest_f', NAVY), ('
     mid = xx - w / 2 + 0.5
     if col is WHITE:
         lit = 1 - (1 - lit) * 0.75
-        if front:  # placket, pin tucks beside it
-            pl = abs(mid) - 13
-            c = c * (1 - 0.22 * np.exp(-(np.clip(pl, 0, 99) / 2.2)) * (pl > -0.5))[..., None]
-            hg = hg + 5 * (1 - smooth(pl, -1, 1)) + stitch(abs(mid) - 10.5, yy)
-            c = c * (1 - 0.12 * stitch(abs(mid) - 10.5, yy))[..., None]
-            for q in (26, 36, 46):
+        if front:  # hidden placket, a strip of lace and pin tucks on both sides
+            pl = abs(mid) - 9
+            c = c * (1 - 0.10 * np.exp(-(np.clip(pl, 0, 99) / 2.0)) * (pl > -0.5))[..., None]
+            hg = hg + 3 * (1 - smooth(pl, -1, 1))
+            e = abs(mid) - 62
+            on = 1 - smooth(abs(e), 6.5, 7.5)
+            hole = np.exp(-(np.sin(yy * np.pi / 9) / 0.5) ** 2) * np.exp(-(e / 3.0) ** 2)
+            c = c * (1 - 0.05 * on - 0.26 * on * hole - 0.16 * np.exp(-((abs(e) - 7) / 1.1) ** 2))[..., None]
+            hg = hg + 3 * on * (1 - hole)
+            for q in (40, 48, 76, 84):
                 e = (abs(mid) - q)
-                c = c * (1 - 0.16 * np.exp(-(e / 1.3) ** 2))[..., None]
-                hg = hg + 3.5 * np.exp(-((e + 2.5) / 2.0) ** 2)
+                c = c * (1 - 0.10 * np.exp(-(e / 1.3) ** 2))[..., None]
+                hg = hg + 2.5 * np.exp(-((e + 2.0) / 2.0) ** 2)
         put(name, np.clip(c * lit[..., None], 0, 1), 0.74, hg, k=0.35, extra=fo)
-        continue
-    if front:
-        c = c * (1 - 0.45 * np.exp(-((mid - 9) / 1.2) ** 2))[..., None]  # overlap of the two fronts
-        hg = hg + 4 * (1 - smooth(mid, 8, 10))
-        s = stitch(mid - 5.5, yy)
-        for sg in (-1, 1):  # princess seams and welt pockets
-            sx = sg * mid - (70 + 16 * smooth(yy, 120, 330) - 14 * np.exp(-((yy - 300) / 80) ** 2))
-            on = smooth(yy, 105, 130)
-            c = c * (1 - 0.4 * np.exp(-(sx / 1.3) ** 2) * on)[..., None]
-            hg = hg - 4 * np.exp(-(sx / 1.8) ** 2) * on
-            s = s + stitch(sx - 4.5, yy) * on
-            px, py = (sg * mid - 110), yy - 352 + (sg * mid - 110) * 0.16
-            box = np.minimum(34 - abs(px), 8 - abs(py))
-            inb = smooth(box, -0.7, 0.7)
-            c = c * (1 - 0.55 * np.exp(-(np.clip(-box, 0, 99) / 2.5)) * (1 - inb))[..., None]
-            c = mix(c, c * 1.12, inb)
-            hg = hg + 6 * inb
-            s = s * (1 - inb) + stitch(box - 2.2, xx + yy)
-    else:
-        c = c * (1 - 0.45 * np.exp(-(mid / 1.3) ** 2))[..., None]
-        hg = hg - 4 * np.exp(-(mid / 1.8) ** 2)
-        s = stitch(abs(mid) - 5, yy)
-    c = mix(c, NAVY * 2.1, np.clip(s, 0, 1) * 0.55)
-    put(name, np.clip(c * lit[..., None], 0, 1), 0.9, hg + 2 * np.clip(s, 0, 1), k=0.35, extra=fo)
 # sleeve: gathers at the shoulder and above the cuff, soft folds at the elbow
 yy, xx, w, h = grid('sleeve')
 c, k = cloth(h, w, WHITE, 0.012)
@@ -145,52 +126,79 @@ btn = np.hypot(xx - w * 0.30, yy - h / 2)
 slit = np.exp(-((xx - w * 0.30 - 12) / 1.2) ** 2)
 c = c * (1 - 0.14 * s - 0.3 * slit - 0.35 * np.exp(-((btn - 9) / 1.4) ** 2))[..., None]
 put('cuff', c, 0.74 - 0.4 * (btn < 8), k + s * 2 + 6 * (1 - smooth(btn, 6, 9)) - 3 * slit, k=0.4)
-yy, xx, w, h = grid('collar')
-c, k = cloth(h, w, WHITE * 1.02, 0.01)
-v = yy / h * 1.0
-dd = np.minimum((0.95 - v) * h, xx * 1.6)
-lace = 1 - smooth(dd, 15, 16.5)
-al = np.where((0.95 - v) * h < xx * 1.6, xx, yy)
-hole = np.exp(-((np.sin(al * np.pi / 10)) / 0.42) ** 2) * np.exp(-((dd - 8) / 3.2) ** 2)
-s = stitch(dd - 19, al, 7)
-c = c * (1 - 0.10 * lace - 0.50 * lace * hole - 0.12 * s - 0.25 * np.exp(-((dd - 16) / 1.2) ** 2))[..., None]
-vine = np.exp(-(((dd - 29) - 4.5 * np.sin(al * 2 * np.pi / 44)) / 1.3) ** 2)
-leaf = np.zeros((h, w))
-for q in range(0, 330, 22):
-    sg = 1 if (q // 22) % 2 else -1
-    leaf = np.maximum(leaf, np.exp(-(((al - q - 5) / 5.5) ** 2 + ((dd - 29 - sg * 6.5) / 2.6) ** 2) ** 2))
-emb = np.clip(vine + leaf, 0, 1) * (dd > 18)
-c = mix(c, hexc('cdd3de'), emb * 0.55)
-put('collar', np.clip(c, 0, 1), 0.72, k + 5 * emb + 5 * lace * (1 - hole) + 2 * s, k=0.4)
+yy, xx, w, h = grid('neck')
+c, k = cloth(h, w, WHITE, 0.012)
+s = stitch(yy - h * 0.12, xx) + stitch(yy - h * 0.86, xx)
+put('neck', c * (1 - 0.10 * s)[..., None], 0.74, k + 2 * s, k=0.4)
+# frill: gathers from the seam, scalloped lace along the free edge
+yy, xx, w, h = grid('lace')
+c, k = cloth(h, w, WHITE, 0.012)
+ga = np.sin(xx * 2 * np.pi / 11 + 1.5 * np.sin(xx / 17)) * (1 - 0.7 * yy / h)
+e = h - 1 - yy
+on = 1 - smooth(e, 58, 61)
+hole = np.exp(-(np.sin(xx * np.pi / 8) / 0.5) ** 2) * (np.exp(-((e - 14) / 5) ** 2) + np.exp(-((e - 42) / 7) ** 2))
+c = c * (1 - 0.10 * np.clip(ga, 0, 1) - 0.30 * on * hole - 0.12 * np.exp(-((e - 60) / 1.5) ** 2))[..., None]
+put('lace', np.clip(c, 0, 1), 0.76, k + 4 * ga + 3 * on * (1 - hole), k=0.35)
+
+# sash: burgundy satin with gold borders; the words run from the shoulder down to the hip, tops of the letters to the neck
+GOLD, SATIN = hexc('d9ad55'), hexc('7d1326')
 
 
-# adras: warp-dyed silk, edges of the pattern run along the thread
-def ikat(h, w, cols, base, period):
-    yy, xx = np.mgrid[0:h, 0:w].astype(float)
-    jit = zoom(rng.normal(0, 1, (h // 2 + 2, w // 14 + 2)), (2, 14), order=1)[:h, :w] * 3.2
-    x = (xx + jit) / period
-    c = np.ones((h, w, 3)) * base
-    t = abs((x % 1) - 0.5) * 2
-    v = abs(yy / h - 0.5) * 2
-    q = t + v * 0.75
-    for lim, col in cols:
-        c = mix(c, col, 1 - smooth(q, lim - 0.07, lim + 0.07))
-    return c, 1 + 0.05 * np.sin(yy * 2 * np.pi / 2.6) + 0.03 * noise(h, w, 0.7)
+def text(im, k, s, font, size, x, y, sx=1.0):
+    """One line of gilded script, centred, stretched sideways by sx."""
+    f = ImageFont.truetype(font, int(size * k))
+    b = f.getbbox(s)
+    t = Image.new('L', (b[2] - b[0] + 8 * k, b[3] - b[1] + 8 * k), 0)
+    ImageDraw.Draw(t).text((4 * k - b[0], 4 * k - b[1]), s, 255, font=f)
+    t = t.resize((max(1, int(t.width * sx)), t.height), Image.LANCZOS)
+    im.paste(255, (int(x * k - t.width / 2), int(y * k - t.height / 2)), t)
 
 
-_, _, w, h = REG['piping']
-c, k = ikat(h, w, [(0.80, CREAM), (0.45, WINE)], WINE, w / 6)
-put('piping', c * k[..., None], 0.5, k * 5, k=0.3)
-yy, xx, w, h = grid('bow')
-c, k = ikat(h, w, [(0.62, WINE * 1.35), (0.40, CREAM * 0.95), (0.27, WINE * 0.8)], WINE, w / 3)
-v = np.minimum(yy, h - 1 - yy)
-c = mix(WINE * np.ones((h, w, 3)), c, smooth(v, 20, 30) * 0.92)
-c = mix(c, hexc('c9a254'), np.exp(-((v - 12) / 2.2) ** 2) * 0.9)
-sheen = 1 + 0.12 * np.sin(xx / w * 2 * np.pi * 2.5) + 0.05 * noise(h, w, 12)
-put('bow', np.clip(c * (k * sheen)[..., None], 0, 1), 0.42, k * 5 + 3 * np.exp(-((v - 12) / 2.2) ** 2), k=0.25)
+def satin(L, wd, words):
+    yy, xx = np.mgrid[0:wd, 0:L].astype(float)
+    k = 3
+    im = Image.new('L', (L * k, wd * k), 0)
+    if words:
+        text(im, k, 'Bitiruvchi', SCRIPT, 90, 372, wd / 2 + 1, 1.22)
+        text(im, k, '2026', SCRIPT, 62, 676, wd / 2, 1.22)
+        dr = ImageDraw.Draw(im)  # a small laurel by the shoulder
+        for sg in (-1, 1):
+            for q in range(7):
+                a = np.radians(200 - q * 24) * 1.0
+                cx, cy = 112 + 26 * 1.2 * np.cos(a) * 1.0, wd / 2 + sg * 24 * abs(np.sin(a))
+                dr.ellipse([(cx - 5) * k, (cy - 3) * k, (cx + 5) * k, (cy + 3) * k], fill=255)
+        text(im, k, '11', SCRIPT, 34, 112, wd / 2, 1.2)
+    g = np.asarray(im.resize((L, wd), Image.LANCZOS), float) / 255
+    d = np.minimum(yy, wd - 1 - yy)
+    g = np.maximum(g, np.exp(-((d - 7) / 1.5) ** 4))
+    g = np.maximum(g, (1 - smooth(np.hypot((xx % 13) - 6.5, d - 13), 2.0, 3.0)) * 0.9)
+    sheen = 1 + 0.10 * np.sin(xx / 71 + 0.8 * np.sin(yy / 40)) + 0.05 * np.sin(xx / 23 + yy / 30) + 0.02 * np.sin(yy * 2 * np.pi / 2.7)
+    c = mix(SATIN * sheen[..., None], GOLD * (1 + 0.06 * noise(wd, L, 3))[..., None], g)
+    return c, 0.36 - 0.02 * g, g * 0.85, 3 * g + 1.2 * np.sin(xx / 71)
 
-# skirt: two panels across, whole length; navy suiting like the waistcoat, pressed edges
-SUIT = hexc('1f273a')
+
+for name, words in (('sash', True), ('sash_b', False)):
+    _, _, w, h = REG[name]
+    c, r_, m_, hg = satin(h, w, words)
+    turn = lambda a: np.rot90(a, -1)
+    put(name, np.clip(turn(c), 0, 1), turn(r_), turn(hg), m=turn(m_), k=0.3)
+# pin: the year and the word on a gold plate; epaulette: gold braid with a burgundy middle
+yy, xx, w, h = grid('pin')
+im = Image.new('L', (w * 4, h * 4), 0)
+text(im, 4, '2026', BOLD, 44, w / 2, 30)
+text(im, 4, 'BITIRUVCHI', BOLD, 18, w / 2, 64)
+g = np.asarray(im.resize((w, h), Image.LANCZOS), float) / 255
+d = np.minimum(np.minimum(xx, w - 1 - xx), np.minimum(yy, h - 1 - yy))
+g = np.maximum(g, np.exp(-((d - 5) / 1.3) ** 4))
+put('pin', mix(np.ones((h, w, 3)) * GOLD, hexc('4a2a10'), g * 0.92), 0.32, -4 * g, m=0.85 * (1 - 0.6 * g), k=0.4)
+yy, xx, w, h = grid('gold2')
+br = np.sin((xx + 2 * abs(yy - h / 2)) * 2 * np.pi / 7)
+c = GOLD * (1 + 0.16 * br)[..., None]
+red = (1 - smooth(abs(xx - w / 2), 9, 11)) * 0
+put('gold2', np.clip(c, 0, 1), 0.36, 3 * br, m=0.85, k=0.4)
+
+# skirt: two panels across, whole length; black suiting, pressed edges
+SUIT = hexc('1a1a1d')
 yy, xx, w, h = grid('plaid')
 p, PW = (xx % (w / 2)) / (w / 2), w / 2
 tw = np.sin((xx + yy) * 2 * np.pi / 3.2)
@@ -208,7 +216,7 @@ s = stitch(yy - 4, xx) + stitch(yy - h + 5, xx)
 put('band', mix(c, SUIT * 1.35, s * 0.5), 0.88, k * 4 + 2 * s, k=0.35)
 yy, xx, w, h = grid('tights')
 rib = np.sin(xx * 2 * np.pi / 3.0)
-c = np.ones((h, w, 3)) * hexc('20263a') * (1 + 0.10 * rib)[..., None]
+c = np.ones((h, w, 3)) * hexc('1d1c1f') * (1 + 0.10 * rib)[..., None]
 put('tights', c, 0.9, rib * 1.2, k=0.3)
 yy, xx, w, h = grid('shoe')
 n = noise(h, w, 1.1)

@@ -1,5 +1,5 @@
-// Schoolgirls' uniform, step 4: node 4-assemble.mjs <dir with the pupils' .glb> <work dir> <out dir>
-// Puts the sewn clothes in place of the painted ones: student_f1 in a waistcoat, student_f2 in a blouse; .lo.glb is the far and phone copy.
+// Graduates' dress, step 4: node 4-assemble.mjs <dir with the pupils' .glb> <work dir> <out dir>
+// Puts the sewn clothes in place of the painted ones: student_f1 with a plain round neck, student_f2 with frilled shoulders; .lo.glb is the far and phone copy.
 import { statSync, readFileSync } from 'node:fs';
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS, KHRTextureBasisu } from '@gltf-transform/extensions';
@@ -11,7 +11,7 @@ import { toKtx2 } from '../ktx2.mjs';
 await MeshoptDecoder.ready; await MeshoptEncoder.ready; await MeshoptSimplifier.ready;
 const [, , src, dir, dst] = process.argv;
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.decoder': MeshoptDecoder, 'meshopt.encoder': MeshoptEncoder });
-await Promise.all([['student_f1', 'waistcoat'], ['student_f2', 'blouse']].flatMap(([name, kind]) => [false, true].map(async (lo) => {
+await Promise.all([['student_f1', 'plain'], ['student_f2', 'frill']].flatMap(([name, kind]) => [false, true].map(async (lo) => {
   const file = `${name}${lo ? '.lo' : ''}.glb`, doc = await io.read(`${src}/${file}`), root = doc.getRoot(), buf = root.listBuffers()[0];
   doc.createExtension(KHRTextureBasisu).setRequired(true);
   await doc.transform(dequantize());
