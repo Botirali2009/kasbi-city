@@ -24,6 +24,7 @@ Yangilangan: 2026-12-29. Bu hujjat Claude Duet'dagi "gta-in-uzbekistan" kanalida
 ## 3. Hikoya: "Oxirgi qo'ng'iroq"
 
 - **To'liq ssenariy rejasi: [docs/SSENARIY.md](SSENARIY.md).** Boblar tartibi, qahramonlar, kulgili lahzalar va qurish tartibi shu fayldan olinadi (1-2-bob tafsilotlarida Claude Doc'lar ustun). Finalda Dilnoza o'yinchining tanloviga qarab harakat qiladi.
+- **Oxirgi qarorlar va tugamagan ishlar: [docs/DAVOM-ETISH.md](DAVOM-ETISH.md)** (avval shuni o'qi). 1-bobning yangi, 1 soatlik rejasi va uni ochiq sayt maktabiga ko'chirish: [docs/1-BOB-HALQALAR.md](1-BOB-HALQALAR.md). Fayllar zid kelsa, DAVOM-ETISH ustun.
 - 25-may qayta-qayta takrorlanadi, faqat o'yinchi eslab qoladi. Maqsad — 26-mayga yetish.
 - Sabab: **"Dilnozaning tilagi"** — oilasi ko'chib ketyapti, arxivdagi eski qo'l qo'ng'irog'iga tilak qilgan. Final — qo'ng'iroqni chalish.
 - Tuzilish: 1-bob "Kechki navbatchi" → halqani tergov qilish → har yo'qolgan sinfdoshning hikoyasi boshqa janrda → "Katta reja" heist finali → tarmoqlanuvchi yakun. Kulgili lahzalar ham kerak.
@@ -52,7 +53,7 @@ Yangilangan: 2026-12-29. Bu hujjat Claude Duet'dagi "gta-in-uzbekistan" kanalida
 ## 6. Keyingi ishlar (tartib bilan)
 
 1. Mashinalar nomi va logotipini o'zgartirish.
-2. 1-bobni yana uzunroq qilish (ovozga bog'liq bo'lmagan qismlari; birinchi bosqich 375b893 da qilingan).
+2. **Birinchi o'rinda:** 1-bobni 1 soatlik qilish va ochiq sayt maktabiga ko'chirish (`docs/1-BOB-HALQALAR.md`, 11-bo'lim), hikoya o'yinining bosh sahifasi.
 3. 2-bob: marosim va bob oxiri.
 4. Yengillashtirish (1-bosqich, 2026-12-29) va haydash fizikasi (2-bosqich, 2026-12-30) qilindi. Umumiy reja, o'lchovlar va qolgani: **docs/TASHKENT-DRIVE-DAN-YAXSHIROQ.md**.
 5. Foydalanuvchi o'zi yasaydigan 3D modellarni qo'shish (GPT-6.3 Astra + Blender bilan yasayapti). To'liq reja va promptlar: **docs/3D-MODELLAR.md**. Dilnozaning o'zi tayyor (`dilnoza.glb`, `createDilnoza()`, skriptlar `docs/tools/dilnoza/full`), hozir soya va hovlidagi qiz o'rnida; finaldagi roli: o'yinchining tanloviga qarab harakat qiladi (`docs/SSENARIY.md`, 7-bob). Ulangan: daftar, sumka, telefon, shkaflar (ko'k ro'mol bilan), muzey vitrinasi va eksponatlari, sinf jurnali; oddiy buyumlar `docs/tools/props` dagi kod bilan yasaladi. Qo'ng'iroq fayli tayyor, hali sahnada yo'q. Qizil "Bitiruvchi" lentasi (`sash_desk.glb`) ham joyida. Navbatda: Rocketbox odamlari uchun o'zbekcha kiyim (forma, do'ppi, qorovul formasi, ro'mol) (Damas kerak emas: u "Uchqun" nomi bilan bor; velosiped tayyor: `src/world/bicycle.ts`, haydovchisi `bikeRider.ts` (qo'l-oyog'i rul va pedalga ergashadi), kamera uning boshida: `turnRiderHead()`, qo'ng'iroq Q tugmasida: `src/engine/bikeBell.ts`), mahalla uylari, do'kon/bekat/choyxona.
