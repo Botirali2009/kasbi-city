@@ -23,6 +23,8 @@ export const COUNT_LINES: Record<number, Line[] | 'sms'> = {
 
 /** On the way to the library for the first time. */
 export const WEST_SHUT: Line = { who: 'me', via: 'thought', text: "Zina yopiq... Kutubxona tomondan aylanib o'taman." };
+/** The first time something falls in another room. */
+export const ELSEWHERE: Line = { who: 'me', via: 'thought', text: "Boshqa xonada nimadir taqirladi... Men faqat shu yo'lakka qarashim kerak." };
 /** The first breath behind you: it is not a change of the corridor. */
 export const BREATH: Line = { who: 'me', via: 'thought', text: "Orqamda kimdir... Yo'q. Hech kim yo'q. Raqamga aloqasi yo'q bu." };
 export const HALL_SHUT: Line = { who: 'me', via: 'thought', text: "Yana yopiq... Bu safar zal orqali o'taman." };

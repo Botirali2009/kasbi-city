@@ -9,7 +9,7 @@ import { Clocks } from './clocks';
 import { Things } from './things';
 import { wetFloorSign } from './dressing';
 import { checkpointFor, clearStory, loadStory, saveStory, TARGET, type StorySave } from './save';
-import { COUNT_LINES, HALL_BELLS, HALL_IN, HALL_SHUT, BREATH, LIBRARY_IN, LIBRARY_LIST, WEST_SHUT, MARK_LINE, MISTAKE_LINES, START } from './script';
+import { COUNT_LINES, HALL_BELLS, HALL_IN, HALL_SHUT, BREATH, ELSEWHERE, LIBRARY_IN, LIBRARY_LIST, WEST_SHUT, MARK_LINE, MISTAKE_LINES, START } from './script';
 import { EAST, SHAFT_DX, STOREY, WEST } from './shaft';
 import { EYE, type Blocker } from './walker';
 import { F1, F2, NightSchool } from './world';
@@ -51,6 +51,7 @@ const GUARD = new THREE.Vector3(-4.75, F1, 5.75);
 const SOUNDS = new Set(['echo_steps', 'bell_rings', 'l_page_turn', 'z_mic_breath', 'z_applause']);
 /** Kept with the lines already told: the breath behind you has been explained. */
 const BREATH_TOLD = 100;
+const ELSEWHERE_TOLD = 101;
 
 export class MaktabGame {
   readonly scene = new THREE.Scene();
@@ -546,12 +547,16 @@ export class MaktabGame {
   private updateDread(dt: number) {
     // the noises of the house keep out of the way of speech and of a change that is itself a sound
     const quiet = !!this.line || SOUNDS.has(this.change?.id ?? '');
-    if (!this.dread.update(dt, this.count, quiet)) return;
-    this.blink = 1.3;
-    this.audio.switchOff();
-    if (this.told.includes(BREATH_TOLD)) return;
-    this.told.push(BREATH_TOLD);
-    this.after(4.5, () => !this.line && this.say([BREATH]));
+    const event = this.dread.update(dt, this.count, quiet);
+    if (!event) return;
+    if (event === 'breath') {
+      this.blink = 1.3;
+      this.audio.switchOff();
+    }
+    const [mark, line] = event === 'breath' ? [BREATH_TOLD, BREATH] : [ELSEWHERE_TOLD, ELSEWHERE];
+    if (this.told.includes(mark)) return;
+    this.told.push(mark);
+    this.after(4.5, () => !this.line && this.say([line]));
   }
 
   seconds(): number {
