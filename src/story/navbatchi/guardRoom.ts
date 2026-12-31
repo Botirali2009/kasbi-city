@@ -781,43 +781,33 @@ export function buildGuardRoom(mats: SharedMaterials, props: PropMaterials): Gua
       })
       .catch(() => undefined);
     // ---- her boxes for the ceremony display: some packed, one open
-    const card = new THREE.MeshStandardMaterial({ color: 0xb08a5a, roughness: 0.95 });
-    for (const [bx, by, bz, ry, w, h] of [
-      [-9.4, 0.2, -3.0, 0.1, 0.55, 0.4],
-      [-9.45, 0.58, -3.0, -0.08, 0.5, 0.36],
-      [-8.7, 0.18, -3.4, 0.4, 0.6, 0.36],
-    ] as const) {
-      const bxm = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.42), card);
-      bxm.position.set(bx, by, bz);
-      bxm.rotation.y = ry;
-      mus.add(bxm);
-    }
-    {
-      const open = new THREE.Group();
-      const sides = [
-        [0, 0.17, -0.2, 0.56, 0.34, 0.01],
-        [0, 0.17, 0.2, 0.56, 0.34, 0.01],
-        [-0.28, 0.17, 0, 0.01, 0.34, 0.4],
-        [0.28, 0.17, 0, 0.01, 0.34, 0.4],
-        [0, 0.005, 0, 0.56, 0.01, 0.4],
-      ];
-      for (const [x, y, z, w, h, d] of sides) {
-        const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), card);
-        m.position.set(x, y, z);
-        open.add(m);
-      }
-      const flap = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.01, 0.2), card);
-      flap.position.set(0, 0.36, -0.29);
-      flap.rotation.x = -0.9;
-      open.add(flap);
-      const photo = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.22), new THREE.MeshStandardMaterial({ map: makeOldPhoto(7), roughness: 0.6 }));
-      photo.position.set(0.02, 0.3, 0.05);
-      photo.rotation.x = -0.6;
-      open.add(photo);
-      open.position.set(-10.3, 0, -3.5);
-      open.rotation.y = -0.3;
-      mus.add(open);
-    }
+    void loadProp('exhibit_boxes.glb')
+      .then((model) => {
+        const closed = model.getObjectByName('box_closed')!;
+        for (const [bx, by, bz, ry, size] of [
+          [-9.4, 0, -3.0, 0.1, 1],
+          [-9.45, 0.4, -3.0, Math.PI - 0.12, 0.92],
+          [-8.7, 0, -3.4, 0.4, 0.96],
+        ] as const) {
+          const b = closed.clone();
+          b.position.set(bx, by, bz);
+          b.rotation.y = ry;
+          b.scale.setScalar(size);
+          mus.add(b);
+        }
+        const open = model.getObjectByName('box_open')!;
+        open.traverse((q) => {
+          const m = q as THREE.Mesh;
+          if ((m.material as THREE.Material | undefined)?.name !== 'photo') return;
+          const map = makeOldPhoto(7);
+          map.flipY = false;
+          m.material = new THREE.MeshStandardMaterial({ map, roughness: 0.45 });
+        });
+        open.position.set(-10.3, 0, -3.5);
+        open.rotation.y = -0.3;
+        mus.add(open);
+      })
+      .catch(() => undefined);
     // ---- light: a long panel and a warm fill
     const musPanel = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.04, 0.3), panelMat);
     musPanel.position.set(-10.3, CH - 0.02, -4.8);

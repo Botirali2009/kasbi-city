@@ -707,3 +707,111 @@ a.put(4, 312, mix(c, hexc('2a1d0a'), k * 0.8), r, m, hg - k * 1.5)
 c, r, m, hg = plain(120, 200, 'b8893a', 0.14, 0.32, 0.95)
 a.put(4, 376, mix(c, hexc('4c3a1c'), smooth(noise(120, 200, 6, 8), 0.55, 0.9) * 0.6), r, m, hg)
 a.save('globestand', 0.8)
+
+# ---------------------------------------------------------------- packing boxes: corrugated board, brown tape, newsprint, a rolled suzani
+def board(h, w, col='a98254', flutes='x', edge=True, dark=1.0):
+    n = noise(h, w, 5, 6)
+    c = mix(np.ones((h, w, 3)) * hexc(col) * dark, hexc('8a6438') * dark, n * 0.45)
+    c *= (0.95 + 0.1 * noise(h, w, h / 2.5, w / 6, 2))[..., None]
+    yy, xx = np.mgrid[0:h, 0:w]
+    k = 0.5 + 0.5 * np.sin((xx if flutes == 'x' else yy) * 2 * np.pi / 6.2)
+    c *= (0.985 + 0.03 * k)[..., None]
+    e = np.minimum(np.minimum(xx, w - 1 - xx), np.minimum(yy, h - 1 - yy)).astype(float)
+    if edge:  # rubbed corners
+        c = mix(c, hexc('cdb088') * dark, np.exp(-e / 2.5) * smooth(noise(h, w, h / 12, w / 12, 3), 0.35, 0.6) * 0.8)
+        c = mix(c, hexc('5c4022') * dark, np.exp(-e / 16) * n * 0.45)
+    c = mix(c, hexc('5e4526') * dark, smooth(noise(h, w, 4, 5), 0.62, 0.78) * 0.17)  # old stains
+    dent = noise(h, w, 3, 4, 2) * 5
+    fold = strokes(h, w, 7, 30, 120, width=3)
+    c = mix(c, hexc('d0b48c') * dark, blur(fold, 0.6) * 0.35)
+    s = strokes(h, w, 40, 6, 40)
+    c = mix(c, hexc('cbb089') * dark, s * 0.25)
+    return c, 0.86 + 0.08 * n, 0.0, dent + k * 0.35 - blur(fold, 1) * 1.2 - s * 0.3
+
+
+a = Atlas(1024)
+h, w = 364, 500
+c, r, m, hg = board(h, w)
+im = Image.new('L', (w * 3, h * 3), 0)  # "this side up" arrows and a glass, stamped in black ink
+d = ImageDraw.Draw(im)
+for ox in (1130, 1250):
+    d.polygon([(ox, 690), (ox - 44, 760), (ox - 16, 760), (ox - 16, 850), (ox + 16, 850), (ox + 16, 760), (ox + 44, 760)], fill=255)
+d.rectangle([1080, 872, 1300, 884], fill=255)
+d.polygon([(950, 690), (1050, 690), (1034, 780), (966, 780)], fill=255)
+d.rectangle([995, 780, 1005, 860], fill=255)
+d.rectangle([960, 860, 1040, 872], fill=255)
+d.line([(1010, 690), (992, 722), (1008, 742), (996, 770)], fill=0, width=7)
+g = np.asarray(im.resize((w, h), Image.LANCZOS), float) / 255 * (0.35 + 0.65 * smooth(noise(h, w, 50, 70), 0.3, 0.55))
+a.put(4, 4, mix(c, hexc('2a231c'), g * 0.82), r, m, hg)
+a.put(512, 4, *board(364, 500))
+a.put(4, 376, *board(364, 384))
+a.put(396, 376, *board(192, 500))
+h, w = 24, 500  # the cut edge: a wavy sheet between two flat ones
+yy, xx = np.mgrid[0:h, 0:w]
+wave = abs(yy - 11.5 - 7.5 * np.sin(xx * 2 * np.pi / 14)) < 2.2
+k = np.maximum(wave, (yy < 3.5) | (yy > 19.5)).astype(float)
+c = np.ones((h, w, 3)) * hexc('2e2113')
+c = mix(c, hexc('b9925f'), blur(k, 0.5))
+a.put(396, 576, c, np.full((h, w), 0.9), 0.0, k * 2)
+h, w = 48, 500
+c = np.ones((h, w, 3)) * hexc('8a5a2a') * (0.9 + 0.2 * noise(h, w, 2, 12))[..., None]
+yy, xx = np.mgrid[0:h, 0:w]
+wr = strokes(h, w, 26, 8, 50, ang=1.3)
+c = mix(c, hexc('c08a4c'), wr * 0.4 + np.exp(-np.minimum(yy, h - 1 - yy) / 1.5) * 0.3)
+a.put(396, 608, c, 0.22 + 0.2 * noise(h, w, 4, 20) + wr * 0.2, 0.0, wr * 1.2 + noise(h, w, 2, 14) * 1.5)
+a.put(4, 748, *board(268, 400, dark=0.8, edge=False))  # inside
+h, w = 352, 300  # newsprint: columns of grey lines, nothing to read
+im = Image.new('L', (w * 2, h * 2), 0)
+d = ImageDraw.Draw(im)
+y = 10
+while y < h * 2 - 40:
+    if rng.random() < 0.22:
+        d.rectangle([14 + 196 * rng.integers(0, 2), y, 14 + 196 * 2 + 170, y + 12], fill=230)
+        y += 26
+        continue
+    for col in range(3):
+        x0 = 14 + col * 196
+        if (y // 130 + col * 2) % 5 == 0:
+            d.rectangle([x0, y, x0 + 176, y + 9], fill=int(rng.uniform(90, 190)))
+            continue
+        x = x0
+        while x < x0 + 170:
+            q = rng.uniform(8, 30)
+            d.rectangle([x, y, min(x + q, x0 + 176), y + 3.4], fill=175)
+            x += q + 5
+    y += 9
+ink = np.asarray(im.resize((w, h), Image.LANCZOS), float) / 255
+crease = np.zeros((h, w))
+yy, xx = np.mgrid[0:h, 0:w]
+for _ in range(34):  # hard folds: sums of slanted planes
+    t, q = rng.uniform(0, np.pi), rng.uniform(-150, 150)
+    crease += abs((xx - w / 2) * np.cos(t) + (yy - h / 2) * np.sin(t) - q) * rng.uniform(-0.16, 0.16)
+crease -= blur(crease, 25)
+c = np.ones((h, w, 3)) * hexc('b7b09c') * (0.9 + 0.2 * noise(h, w, 5, 5))[..., None]
+c = mix(c, hexc('3a3a38'), ink * 0.72)
+lap = np.clip(crease - blur(crease, 2.5), -1, 1)
+c = np.clip(c * (1 + 0.5 * lap[..., None]), 0, 1)
+a.put(412, 664, c, np.full((h, w), 0.92), 0.0, crease * 0.9)
+h, w = 200, 300  # suzani: red rosettes and leaves on cream
+im = Image.new('RGB', (w * 3, h * 3), (214, 200, 168))
+d = ImageDraw.Draw(im)
+for i in range(4):
+    for j in range(3):
+        x, y = (i + 0.5 * (j % 2)) * 225 + 60, j * 200 + 100
+        for q, col in ((88, (38, 52, 44)), (80, (138, 28, 34)), (52, (214, 200, 168)), (44, (176, 72, 40)), (22, (38, 40, 70))):
+            pts = [(x + q * (1 + 0.1 * np.cos(10 * t)) * np.cos(t), y + q * (1 + 0.1 * np.cos(10 * t)) * np.sin(t)) for t in np.linspace(0, 2 * np.pi, 80)]
+            d.polygon(pts, fill=col)
+        d.ellipse([x + 104, y - 14, x + 122, y + 14], fill=(60, 84, 52))
+        d.ellipse([x + 104, y + 70, x + 124, y + 100], fill=(138, 28, 34))
+c = np.asarray(im.resize((w, h), Image.LANCZOS), float) / 255
+xx = np.arange(w)
+rib = 0.5 + 0.5 * np.sin(xx * 2 * np.pi / 2.7)[None, :] * np.ones((h, 1))
+c = c * (0.8 + 0.12 * rib + 0.16 * noise(h, w, 4, 6))[..., None]
+a.put(720, 664, c, np.full((h, w), 0.9), 0.0, rib * 0.5 + noise(h, w, 4, 5) * 2)
+h = w = 100  # end of the roll
+yy, xx = np.mgrid[0:h, 0:w]
+q, t = np.hypot(xx - 49.5, yy - 49.5), np.arctan2(yy - 49.5, xx - 49.5)
+sp = 0.5 + 0.5 * np.cos((q / 7.5 - t / (2 * np.pi)) * 2 * np.pi)
+a.put(720, 872, mix(np.ones((h, w, 3)) * hexc('c9bb98'), hexc('2c1a14'), smooth(sp, 0.55, 1) * 0.85), np.full((h, w), 0.92), 0.0, -smooth(sp, 0.5, 1) * 3)
+a.put(828, 872, *wood(100, 192, cells=3))
+a.save('boxes', 0.9)
