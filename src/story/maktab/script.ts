@@ -30,6 +30,18 @@ export const BREATH: Line = { who: 'me', via: 'thought', text: "Orqamda kimdir..
 export const HALL_SHUT: Line = { who: 'me', via: 'thought', text: "Yana yopiq... Bu safar zal orqali o'taman." };
 export const HALL_IN: Line[] = [{ who: 'guard', via: 'intercom', text: "Zalga kirdingmi? Sharlarni yorib yuborma, direktor ertalab birma-bir sanaydi." }];
 export const HALL_BELLS: Line[] = [{ who: 'me', via: 'thought', text: "Bu qo'ng'iroqlarni Dilnoza bilan osgandik... nega buni endi esladim?" }];
+export const CANTEEN_WAY: Line = { who: 'me', via: 'thought', text: "G'arbiy zina yopiq. Kutubxona yo'lagining oxirida orqa zina bor, oshxona orqali o'taman." };
+/** Sardor again, on the rear stairs. */
+export const CALL_AGAIN: Line[] = [
+  { who: 'friend', via: 'phone', text: "Hali ham maktabdamisan? Bitta sumkani olib chiqish shuncha vaqt oladimi?" },
+  { who: 'friend', via: 'phone', text: "Dilnozaning oyisi qo'ng'iroq qildi, u uyga bormabdi. Ko'rsang, darrov ayt." },
+  { who: 'me', via: 'phone', text: "Bilmadim, Sardor. Bu yerda vaqt boshqacha o'tyapti." },
+  { who: 'friend', via: 'phone', text: "Falsafa qilma, tez chiq!" },
+];
+export const CANTEEN_IN: Line[] = [
+  { who: 'guard', via: 'intercom', text: "Osh hidi kelyaptimi? Oshpaz opa ertaga uchun hammasini tayyorlab ketgan. Qozonga tegma." },
+  { who: 'guard', via: 'intercom', text: "Hammasi joyida bo'lsa, oshxonadan chiqib, zinadan ko'taril. G'alati narsa ko'rsang, tushgan zinangdan ortga qayt." },
+];
 export const LIBRARY_IN: Line[] = [{ who: 'guard', via: 'intercom', text: "Kutubxonaga kirdingmi? Kitoblarga tegma, kutubxonachi opa ertalab sanaydi." }];
 export const LIBRARY_LIST: Line[] = [{ who: 'me', via: 'thought', text: "\"Dilnoza K. — O'tkan kunlar\". Kitobni qaytarmabdi... ertaga ham kelmaydimi?" }];
 

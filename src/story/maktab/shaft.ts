@@ -75,6 +75,8 @@ export function mainPart(cx: number, cz: number): 'MR' | 'MA' | 'MW' | 'ME' | 'M
 
 /** The 2nd floor of the left block: LH the bridge and the way along the rooms, LL the library, LZ the hall, LX rooms that stay shut. */
 export function leftPart(x0: number, x1: number, z0: number, z1: number): 'LH' | 'LL' | 'LZ' | 'LX' {
+  // the rear stairs
+  if (z1 < -30.6 && x0 > -46.8) return 'LH';
   if (z1 - z0 > 20 || x1 - x0 > 20) return 'LH';
   if ((x0 + x1) / 2 < -49.01) return z0 < -11.95 && z1 > -21.55 ? 'LL' : z0 >= -11.96 ? 'LZ' : 'LX';
   if ((x0 + x1) / 2 > -40.5) return 'LH';

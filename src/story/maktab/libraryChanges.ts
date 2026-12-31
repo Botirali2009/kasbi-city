@@ -20,7 +20,7 @@ export const LIBRARY: Change[] = [
   }),
   flip('l_lamps_out', 2, (g, normal) => {
     g.library.setTableLamps(normal);
-    for (const i of [6, 7]) g.school.night.setRoom(i, normal ? undefined : 0);
+    for (const i of [7, 8]) g.school.night.setRoom(i, normal ? undefined : 0);
   }),
   thing('l_book_floor', 2, (g) => g.library.openBook),
   real('l_chairs_out', 2, ['chair1', 'chair2', 'chair3', 'chair4', 'chair5'], (o, _g, i) => {

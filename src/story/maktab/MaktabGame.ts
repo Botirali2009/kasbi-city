@@ -4,12 +4,13 @@ import { createGuard, createPlayerBody, createShadowGirl, type Person, type Play
 import { CALL, lineDur, UNKNOWN_SMS, type Line, type PhoneState } from '../navbatchi/story';
 import { isVoiced, voiceId } from '../navbatchi/voice';
 import { ALL, pickChange, routeFor, type Change, type Room, type Route } from './anomalies';
+import { hum } from './canteenChanges';
 import { Dread } from './dread';
 import { Clocks } from './clocks';
 import { Things } from './things';
 import { wetFloorSign } from './dressing';
 import { checkpointFor, clearStory, loadStory, saveStory, TARGET, type StorySave } from './save';
-import { COUNT_LINES, HALL_BELLS, HALL_IN, HALL_SHUT, BREATH, ELSEWHERE, LIBRARY_IN, LIBRARY_LIST, WEST_SHUT, MARK_LINE, MISTAKE_LINES, START } from './script';
+import { COUNT_LINES, HALL_BELLS, HALL_IN, HALL_SHUT, BREATH, CALL_AGAIN, CANTEEN_IN, CANTEEN_WAY, ELSEWHERE, LIBRARY_IN, LIBRARY_LIST, WEST_SHUT, MARK_LINE, MISTAKE_LINES, START } from './script';
 import { EAST, SHAFT_DX, STOREY, WEST } from './shaft';
 import { EYE, type Blocker } from './walker';
 import { F1, F2, NightSchool } from './world';
@@ -48,10 +49,11 @@ const TORCH = 1.5;
 const GUARD = new THREE.Vector3(-4.75, F1, 5.75);
 
 /** Changes you find by ear. */
-const SOUNDS = new Set(['echo_steps', 'bell_rings', 'l_page_turn', 'z_mic_breath', 'z_applause']);
+const SOUNDS = new Set(['echo_steps', 'bell_rings', 'l_page_turn', 'z_mic_breath', 'z_applause', 'o_tap_running', 'o_fridge_silent']);
 /** Kept with the lines already told: the breath behind you has been explained. */
 const BREATH_TOLD = 100;
 const ELSEWHERE_TOLD = 101;
+const CALLED_AGAIN = 102;
 
 export class MaktabGame {
   readonly scene = new THREE.Scene();
@@ -63,6 +65,8 @@ export class MaktabGame {
   readonly looseSign = wetFloorSign();
   readonly things = new Things();
   readonly clocks: Clocks;
+  /** The drinks fridge of the canteen hums. */
+  fridgeOn = true;
   /** Copies that live as long as one change. */
   readonly extra = new THREE.Group();
   private blocks: Blocker[] = [];
@@ -103,6 +107,9 @@ export class MaktabGame {
   change: Change | null = null;
   private seen: string[] = [];
   private told: number[] = [];
+  private call = CALL;
+  /** Came to the west stairs from the ground floor. */
+  private below = false;
   private mistakes = 0;
   private playedBefore = 0;
   private startedAt = 0;
@@ -375,17 +382,25 @@ export class MaktabGame {
   // ---------------------------------------------------------------- the loop
   private stairLoop() {
     const p = this.pos;
+    if (p.x < -33) return;
     const s = p.x < -26.9 ? WEST : p.x > 26.9 ? EAST : null;
     if (!s || p.z > -1.7) {
       if (Math.abs(p.y - F2) < 0.1) {
         this.armed = true;
         this.farX = Math.min(this.farX, p.x);
       }
+      // out of the canteen: from here the stairs lead up
+      this.below = s === WEST && Math.abs(p.y - F1) < 0.3;
       return;
     }
     const north = -Math.cos(this.yaw) < -0.3;
     const onLanding = p.z < -5.95;
     const dx = s === WEST ? SHAFT_DX : 0;
+    if (this.armed && this.below) {
+      const landed = Math.abs(p.y - (F2 - 1.75)) < 0.12;
+      if ((onLanding && north && landed) || p.y > F2 - 1.2) this.wrap(dx, 0, true, !north || !landed);
+      return;
+    }
     if (this.armed) {
       const down = Math.abs(p.y - (F2 - 1.75)) < 0.12;
       const up = Math.abs(p.y - (F2 + 1.75)) < 0.12;
@@ -415,12 +430,13 @@ export class MaktabGame {
 
   private wrap(dx: number, dy: number, forward: boolean, cover: boolean) {
     this.shift(dx, dy, cover);
+    this.below = false;
     // stepped on the stairs and back without looking at the corridor: no judgement
     const looked = this.farX < 20;
     if (looked) this.judge(forward);
     this.enterCorridorFromAbove();
     // you come up the flight where the belt hangs: it returns once you are away from it
-    if (!forward) this.school.barriers.eastDown.set(false);
+    if (!forward || !dy) this.school.barriers.eastDown.set(false);
   }
 
   private judge(forward: boolean) {
@@ -481,6 +497,10 @@ export class MaktabGame {
     return this.school.library;
   }
 
+  get canteen() {
+    return this.school.canteen;
+  }
+
   get hall() {
     return this.school.hall;
   }
@@ -496,14 +516,44 @@ export class MaktabGame {
     b.westUp.set(room);
     this.school.libraryOpen = r === 'L';
     this.school.hallOpen = r === 'Z';
+    this.school.setCanteen(r === 'O');
     this.hinted = false;
+    this.below = false;
     this.listDue = false;
     this.hall.setDoors(r === 'Z');
     const door = this.school.shell.interactables.doorAt(-49, F2, -16.9);
     if (door) door.open = r === 'L';
   }
 
+  /** Down the rear stairs and through the canteen. */
+  private updateCanteen() {
+    const p = this.pos;
+    const first = !this.rooms.includes('O');
+    if (first && !this.hinted && this.inLoopArea() && p.x < -24 && p.x > -33 && !this.line) {
+      this.hinted = true;
+      this.say([CANTEEN_WAY]);
+    }
+    const down = p.x < -40 && p.y < F2 - 0.6;
+    if (down && first && !this.told.includes(CALLED_AGAIN) && !this.line && this.ringT < 0) {
+      this.told.push(CALLED_AGAIN);
+      this.ring(CALL_AGAIN);
+    }
+    if (!this.through && down && p.y < F1 + 0.2) {
+      this.through = true;
+      this.listDue = first;
+      this.rooms = first ? [...this.rooms, 'O'] : this.rooms;
+      // whoever has seen something goes back up the way they came
+      this.school.barriers.westUp.set(false);
+    }
+    if (this.listDue && !this.line && this.ringT < 0 && this.callStart < 0 && down) {
+      this.listDue = false;
+      this.say(CANTEEN_IN);
+    }
+  }
+
   private updateRoute() {
+    hum(this);
+    if (this.route === 'O') return this.updateCanteen();
     if (this.route === 'K' || !this.inLoopArea()) return;
     const hall = this.route === 'Z';
     const first = !this.rooms.includes(this.route);
@@ -767,10 +817,7 @@ export class MaktabGame {
     // Sardor rings when you have reached the corridor for the first time
     if (!this.told.includes(0) && this.inLoopArea() && Math.abs(this.pos.x - 4) > 5 && !this.line) {
       this.told.push(0);
-      this.ringT = 0;
-      this.audio.phoneRing(true);
-      this.audio.phoneVibrate();
-      this.setPhone({ mode: 'ringing', who: 'friend', time: this.clock() });
+      this.ring(CALL);
     }
     if (this.ringT >= 0) {
       this.ringT += dt;
@@ -779,12 +826,20 @@ export class MaktabGame {
     if (this.callStart >= 0) this.cb.onPhone({ mode: 'call', who: 'friend', seconds: Math.floor(this.time - this.callStart), time: this.clock() });
   }
 
+  private ring(call: Line[]) {
+    this.call = call;
+    this.ringT = 0;
+    this.audio.phoneRing(true);
+    this.audio.phoneVibrate();
+    this.setPhone({ mode: 'ringing', who: 'friend', time: this.clock() });
+  }
+
   private answer() {
     this.ringT = -1;
     this.audio.phoneRing(false);
     this.callStart = this.time;
     this.setPhone({ mode: 'call', who: 'friend', seconds: 0, time: this.clock() });
-    this.say(CALL, () => {
+    this.say(this.call, () => {
       const seconds = Math.round(this.time - this.callStart);
       this.callStart = -1;
       this.setPhone({ mode: 'ended', who: 'friend', seconds, time: this.clock() });

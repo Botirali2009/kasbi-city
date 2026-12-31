@@ -14,13 +14,15 @@ export const NIGHT_LAMPS: number[] = Array.from({ length: LAMPS }, (_, i) => (i 
  * Lamps of the left block, 2nd floor: the bridge, the way to the library, then the library itself.
  * Position, colour, strength.
  */
-const WAY = 4;
-const LIB = 9;
+const WAY = 5;
+const LIB = 10;
+const HALL_END = 15;
 const ROOM_LAMPS: [number, number, number, number, number][] = [
   [-38.1, 7.35, 0, 0xffe9c4, 1],
   [-43.2, 8.1, 0, 0xffe9c4, 1.1],
   [-47.8, 8.1, -5.5, 0xffe9c4, 1.1],
   [-47.8, 8.1, -16.5, 0xffe9c4, 1.1],
+  [-47.8, 8.1, -28.5, 0xffe9c4, 0],
   [-52.5, 8.1, -16.8, 0xffdfb0, 1.25],
   [-61.8, 8.1, -16.8, 0xffdfb0, 0.55],
   [-53.7, 5.42, -19.5, 0xffc27a, 0.13],
@@ -31,14 +33,28 @@ const ROOM_LAMPS: [number, number, number, number, number][] = [
   [-57.4, 8.1, 6.1, 0xffe0b0, 1.05],
   [-58.9, 7.3, 6.35, 0xffe2b0, 0],
   [-57.4, 7.0, 7.0, 0x6f93ff, 0],
+  [-43.0, 8.1, -32.8, 0xffe2b8, 0.9],
+  [-45.1, 3.85, -21.5, 0xffe9c4, 0.62],
+  [-45.1, 3.85, -2.0, 0xffe9c4, 0.75],
+  [-56.7, 3.85, -8.5, 0xffe9c4, 0.34],
+  [-50.9, 3.85, -28.0, 0xffe2b8, 0.8],
+  [-38.1, 3.85, 0, 0xffe9c4, 0.85],
+  [-55.5, 3.7, -32.4, 0xdfeaff, 0],
+  [-40.9, 1.9, -25.0, 0xbfe0ff, 0.16],
 ];
 /** The spotlight over the stage. */
-export const SPOT = 12;
+export const SPOT = 13;
 /** The light of the big screen on the stage and the first rows. */
-export const SCREEN = 13;
+export const SCREEN = 14;
 /** The ceiling lamps of the hall. */
-export const HALL_LAMPS = [9, 10, 11];
-export const BANKER = 8;
+export const HALL_LAMPS = [10, 11, 12];
+export const BANKER = 9;
+/** At the end of the way to the rear stairs: on only when the way leads there. */
+export const REAR = 4;
+/** The light in the kitchen behind the counter. */
+export const KITCHEN = 21;
+/** The glow of the drinks fridge. */
+export const FRIDGE = 22;
 
 const PARS = /* glsl */ `
 varying vec3 vNightW;
@@ -139,15 +155,18 @@ const LIGHT = /* glsl */ `
       bounce += col * 0.35 / (1.0 + d2 * 0.12);
     }
   }
-  if (q.x < -33.0 && q.y > 4.0 && q.y < 8.7) {
+  if (q.x < -33.0 && q.y < 8.7) {
     int from = 0;
     int to = ${WAY};
-    if (nLib(q) > 0.5) {
+    if (q.y < 4.1 || (q.x > -46.65 && q.z < -30.75)) {
+      from = ${HALL_END};
+      to = ${ROOM_LAMPS.length};
+    } else if (nLib(q) > 0.5) {
       from = ${WAY};
       to = ${LIB};
     } else if (q.x < -49.0 && q.z > -11.95) {
       from = ${LIB};
-      to = ${ROOM_LAMPS.length};
+      to = ${HALL_END};
     }
     for (int i = from; i < to; i++) {
       vec3 c = uRoomC[i] * uPower;

@@ -11,8 +11,9 @@ import { makeBarrier, makeNumberBoard, type Barrier, type NumberBoard } from './
 import { bakeStatic, DoorBatch } from './batch';
 import { Loose } from './loose';
 import { Hall } from './hall';
+import { Canteen } from './canteen';
 import { Library } from './library';
-import { NightLight } from './night';
+import { NightLight, REAR } from './night';
 import { REGIONS } from './regions';
 import { alignStairTextures, EAST, equalizeStairs, leftPart, mainPart, splitMainBuilding, STOREY, WEST } from './shaft';
 import { type Blocker, EYE, RADIUS, Walker } from './walker';
@@ -33,7 +34,7 @@ export class NightSchool {
   readonly shell: SchoolShell;
   readonly walker: Walker;
   readonly board: NumberBoard;
-  readonly barriers: Record<'bridge' | 'westDown' | 'westUp' | 'spine' | 'eastDown' | 'centralUp' | 'centralDown', Barrier>;
+  readonly barriers: Record<'bridge' | 'westDown' | 'westUp' | 'spine' | 'eastDown' | 'centralUp' | 'centralDown' | 'lobbyWest', Barrier>;
   private matLib: MaterialLibrary;
   private optimizer = new SceneOptimizer();
   private env: THREE.WebGLRenderTarget;
@@ -46,6 +47,9 @@ export class NightSchool {
   libraryOpen = false;
   readonly hall: Hall;
   hallOpen = false;
+  readonly canteen: Canteen;
+  canteenOpen = false;
+  private canteenChairs: THREE.Object3D;
   private outside: THREE.Object3D[] = [];
   private roomGroups: THREE.Object3D[] = [];
   /** Furniture of the story's corridor. */
@@ -116,6 +120,7 @@ export class NightSchool {
       westDown: makeBarrier(b, 'x', WEST.xm + 0.1, WEST.x1, -2.75, F2, 1),
       westUp: makeBarrier(b, 'x', WEST.x0, WEST.xm - 0.1, -2.75, F2, 1),
       spine: makeBarrier(b, 'x', -48.9, -46.7, -19.3, F2, 1),
+      lobbyWest: makeBarrier(b, 'z', -1.4, 1.4, -26.2, F1, -1),
       centralUp: makeBarrier(b, 'x', 1.7, 3.95, -2.75, F2, 1),
       centralDown: makeBarrier(b, 'x', 4.15, 6.4, -2.75, F2, 1),
     };
@@ -124,10 +129,13 @@ export class NightSchool {
 
     this.library = new Library(this.shell.zoneTargets.library!, b);
     this.hall = new Hall(this.shell.zoneTargets.assemblyHall!, b, this.mats.doorWood);
+    this.canteenChairs = this.shell.classroomFurn.group.getObjectByName('furn-leftwing-f1')!;
+    this.canteen = new Canteen(this.canteenChairs, gb.studentChairs, b, this.mats.doorWood);
+    this.canteen.onLoad = (o) => this.night.patch(o);
     // nobody has left the screen and the stage lights on
     this.shell.assemblyHall?.setScreenOn(false);
     this.shell.assemblyHall?.setStageLightsOn(false);
-    scene.add(this.library.group, this.hall.group);
+    scene.add(this.library.group, this.hall.group, this.canteen.group);
     this.night.reset();
     this.nightMaterials();
     for (const m of this.shell.staticMeshes) {
@@ -200,6 +208,14 @@ export class NightSchool {
     await this.matLib.preloadAll(this.renderer, (a, b) => onProgress(b ? a / b : 1));
   }
 
+  /** Whether tonight's way leads down the rear stairs. */
+  setCanteen(open: boolean): void {
+    this.canteenOpen = open;
+    this.barriers.spine.set(!open);
+    this.barriers.lobbyWest.set(open);
+    this.night.setRoom(REAR, open ? 1 : 0);
+  }
+
   /** Doors, coolers and moving parts. */
   update(dt: number, camera: THREE.PerspectiveCamera, p: THREE.Vector3, yaw: number) {
     this.matLib.tickTextureUploads(this.renderer);
@@ -216,7 +232,9 @@ export class NightSchool {
     for (const o of this.outside) o.visible = !inside || (Math.abs(p.x) < 13 && p.y < F2 - 1);
     for (const d of this.doors.meshes) d.mesh.visible = true;
     if (!inside) {
+      this.canteen.group.visible = false;
       if (p.x < 0 && p.y > F2 - 1) this.cullLeft(p);
+      else if (p.x < 0 && p.z > -36 && p.z < 9.5) this.cullCanteen(p);
       return;
     }
     const f = Math.max(1, Math.min(3, Math.floor((p.y - F1 + 0.3) / STOREY) + 1));
@@ -243,10 +261,42 @@ export class NightSchool {
     if (f === 2) for (const g of this.corridor) g.visible = true;
     // from the corridor the rooms behind closed doors are not drawn at all
     if (roomsShut) for (const g of this.roomGroups) g.visible = false;
+    // through the open door of the way to the canteen
+    this.canteen.group.visible = f === 1 && p.x < -20;
+    if (this.canteen.group.visible) this.onlyCanteenChairs();
     this.library.group.visible = false;
     this.hall.group.visible = p.x < -20;
     s.zoneTargets.library!.visible = s.zoneTargets.assemblyHall!.visible = s.zoneTargets.basketball!.visible = false;
     s.zoneTargets.streetYard!.visible = Math.abs(p.x) < 9 && p.y < F2 - 1;
+  }
+
+  private onlyCanteenChairs() {
+    for (const g of this.roomGroups) g.visible = false;
+    const all = this.shell.classroomFurn.group;
+    all.visible = true;
+    for (const c of all.children) c.visible = c === this.canteenChairs;
+  }
+
+  /** The canteen, the way back to the main building and the rear stairs. */
+  private cullCanteen(p: THREE.Vector3) {
+    const s = this.shell;
+    const row = Math.abs(p.z) < 2.6 || p.x > -40.5;
+    const stairs = p.x > -48 && p.z < -28;
+    for (const c of this.parts) {
+      let hide = true;
+      if (c.part === 'L') hide = c.floor !== 1 && !(stairs && c.floor === 3);
+      else if (c.part === 'LH' || c.part === 'G') hide = false;
+      else if (c.part === 'MW' || c.part === 'MC' || c.part === 'MA' || c.part === 'ME') hide = c.floor !== 1 || !row;
+      if (hide) c.mesh.visible = false;
+      else if (c.mesh.userData.baked) c.mesh.visible = true;
+    }
+    for (const d of this.doors.meshes) d.mesh.visible = d.floor === 1 && row && d.wing === 0;
+    for (const o of this.outside) o.visible = false;
+    for (const g of this.corridor) g.visible = false;
+    this.library.group.visible = this.hall.group.visible = false;
+    this.canteen.group.visible = true;
+    this.onlyCanteenChairs();
+    s.zoneTargets.library!.visible = s.zoneTargets.assemblyHall!.visible = s.zoneTargets.basketball!.visible = s.zoneTargets.streetYard!.visible = false;
   }
 
   /** In the left block: its own way and the library, and the long corridor only while you look down it. */
@@ -256,6 +306,8 @@ export class NightSchool {
     const inRoom = p.x < -49;
     const inHall = inRoom && p.z > -11.95;
     const hall = inHall || (this.hallOpen && p.z > -4 && p.z < 4);
+    // down the rear stairs one looks into the canteen
+    const rear = this.canteenOpen && p.x > -46.9 && p.z < -30.6;
     const near = (inRoom && !inHall) || (this.libraryOpen && p.x < -45.5 && p.z < -7);
     for (const c of this.parts) {
       let hide = c.floor !== 2;
@@ -263,6 +315,7 @@ export class NightSchool {
       else if (c.part === 'LL') hide = !near && !inHall;
       else if (c.part === 'LZ') hide = !hall;
       else if (c.part === 'G') hide = false;
+      else if (c.part === 'L' && c.floor === 1) hide = !rear;
       // the end wall of the main building, seen through the windows of the bridge
       else if (c.part === 'MW' && row && p.x > -41) hide = false;
       else if (c.part === 'MA' || c.part === 'MC' || c.part === 'MW' || c.part === 'ME') hide ||= !row;
@@ -275,6 +328,8 @@ export class NightSchool {
     for (const g of this.corridor) g.visible = row;
     this.hall.group.visible = hall || row;
     if (!inRoom) for (const g of this.roomGroups) g.visible = false;
+    this.canteen.group.visible = rear;
+    if (rear) this.onlyCanteenChairs();
     s.zoneTargets.library!.visible = near;
     s.zoneTargets.assemblyHall!.visible = hall;
     this.library.group.visible = near;
