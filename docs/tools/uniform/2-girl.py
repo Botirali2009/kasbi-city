@@ -1,7 +1,7 @@
 """Schoolgirls' uniform, step 2: python 2-girl.py <work dir> <waistcoat|blouse> [lo]
 
 White blouse with gathered sleeves and a round collar, burgundy bow, navy waistcoat with adras piping (or none),
-pleated plaid skirt below the knee, dark tights, Mary Jane shoes. Cut from the unfolded T-shirt of the Rocketbox pupil
+plain navy skirt with wide pressed pleats, knee length, dark tights, Mary Jane shoes. Cut from the unfolded T-shirt of the Rocketbox pupil
 (its uv chart is a real sewing pattern), so the weights come from the same cloth. Metres, y up, z forward, x+ her left.
 """
 import json
@@ -74,7 +74,7 @@ def outward(v, f, c=None):
 
 # ---------------------------------------------------------------- skirt profile, needed by everything above it
 SY = [0.30, 0.39, 0.48, 0.57, 0.66, 0.74, 0.80, 0.86, 0.90]
-SX, SF, SB = [0.186, 0.182, 0.178, 0.171, 0.161, 0.150, 0.139, 0.121, 0.113], [0.116, 0.116, 0.114, 0.104, 0.088, 0.086, 0.084, 0.081, 0.077], [0.160, 0.154, 0.147, 0.140, 0.132, 0.126, 0.119, 0.101, 0.094]
+SX, SF, SB = [0.212, 0.203, 0.192, 0.178, 0.161, 0.150, 0.139, 0.121, 0.113], [0.124, 0.122, 0.116, 0.104, 0.088, 0.086, 0.084, 0.081, 0.077], [0.160, 0.154, 0.147, 0.140, 0.132, 0.126, 0.119, 0.101, 0.094]
 
 
 def oval(a, y, e=2.2):
@@ -523,7 +523,8 @@ g = np.array(g)
 add(g, outward(g, quads(11, 4), bc + [0, 0, 0.003]), [[0.42 + 0.05 * i, j / 10] for j in range(11) for i in range(4)], np.tile(bw0, (len(g), 1)), 'bow', 60)
 
 # ---------------------------------------------------------------- pleated skirt
-PL, SUB = 24, [0.0, 0.09] if LO else [0.0, 0.09, 0.40, 0.72]
+# twelve wide flat panels, one in the middle of the front, with a deep narrow fold between them
+PL, SUB = 12, [0.0, 0.055, 0.11, 0.555] if LO else [0.0, 0.055, 0.11, 0.33, 0.555, 0.78]
 ys = [0.893, 0.835, 0.74, 0.61, 0.51, 0.44, 0.380] if LO else [0.893, 0.870, 0.835, 0.78, 0.70, 0.61, 0.54, 0.48, 0.43, 0.380]
 if VEST:
     ys = ys[1 if LO else 2:]
@@ -551,15 +552,14 @@ top_y, hem_y = 0.905, 0.380  # the knee is at 0.409: the hem just covers it
 for p in range(PL):
     base = len(sk_v)
     for y in ys:
-        amp = lerp(y, [0.30, 0.78, 0.86, 0.905], [0.0125, 0.0065, 0.003, 0.0012])
+        amp = lerp(y, [0.30, 0.78, 0.86, 0.905], [0.0190, 0.0055, 0.0012, 0.0006])  # stitched down as far as the hips
         for q in SUB + [1.0]:
-            # each pleat lies over the next one: a short fold in, then a wide face coming out again
-            h = {0.0: 1.0, 0.09: -1.0, 0.40: -0.45, 0.72: 0.35, 1.0: 1.0}[q]
-            a = (p + q + (0.10 if q == 0.09 else 0) * -0.6) / PL * 2 * np.pi + np.pi / PL
+            h = -1.3 if q == 0.055 else 0.25 + 0.35 * np.sin(np.pi * (q - 0.11) / 0.89) if 0.11 <= q else 0.25
+            a = (p + q - 0.555) / PL * 2 * np.pi
             sway = 0.004 * np.sin(a * 3 + 1) * sm(-y, -0.75, -0.3)
             r = oval(a, y) + amp * h + sway + 0.022 * max(0, -np.cos(a)) * sm(-y, -0.6, -0.36)
             sk_v.append([np.sin(a) * r, y + 0.003 * np.sin(a * 2 + 0.7) * sm(-y, -0.6, -0.3), np.cos(a) * r])
-            uv.append([(p % 4 + q) / 4, (top_y - y) / (top_y - hem_y)])
+            uv.append([(p % 2 + q) / 2, (top_y - y) / (top_y - hem_y)])
     sk_f += (quads(len(ys), len(SUB) + 1) + base).tolist()
 sk_v = np.array(sk_v)
 sk_f = outward(sk_v, np.array(sk_f), np.c_[np.zeros(len(sk_f)), sk_v[np.array(sk_f)][:, :, 1].mean(1), np.zeros(len(sk_f))])
@@ -570,7 +570,7 @@ for ly_ in (0.455, 0.53):
     r_ = oval(a_, ly_) - 0.024
     v = np.vstack([np.c_[np.sin(a_) * r_, np.full(24, ly_), np.cos(a_) * r_], [[0, ly_, 0]]])
     f = np.array([[i, (i + 1) % 24, 24] for i in range(24)])
-    add(v, outward(v, f, np.tile([0, 1.0, 0], (24, 1))), np.tile([0.5, 0.5], (25, 1)), skirt_w(v), 'band', 60, 'plaid')
+    add(v, outward(v, f, np.tile([0, 1.0, 0], (24, 1))), np.tile([0.5, 0.5], (25, 1)), skirt_w(v), 'tights', 60, 'plaid')
 if not VEST:
     M = 40
     rows = [(0.866, -0.004), (0.8665, 0.0045), (0.870, 0.0058), (0.901, 0.0050), (0.9045, 0.0040), (0.9045, -0.004)]

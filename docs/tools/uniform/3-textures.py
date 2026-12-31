@@ -189,39 +189,23 @@ c = mix(c, hexc('c9a254'), np.exp(-((v - 12) / 2.2) ** 2) * 0.9)
 sheen = 1 + 0.12 * np.sin(xx / w * 2 * np.pi * 2.5) + 0.05 * noise(h, w, 12)
 put('bow', np.clip(c * (k * sheen)[..., None], 0, 1), 0.42, k * 5 + 3 * np.exp(-((v - 12) / 2.2) ** 2), k=0.25)
 
-# plaid: four pleats across, whole length of the skirt; the dark inner fold is painted where the pleat turns in
+# skirt: two panels across, whole length; navy suiting like the waistcoat, pressed edges
+SUIT = hexc('1f273a')
 yy, xx, w, h = grid('plaid')
-PW = w / 4
-BLUE, LINE = hexc('2f4468'), hexc('d9d5c8')
-
-
-def sett(t, col, soft=1.2):
-    """Stripes at these places of one repeat (0..1)."""
-    x = (t % 1) * PW
-    c = np.ones((*t.shape, 3)) * NAVY * 0.92
-    a = np.zeros(t.shape)
-    for lo, hi, cc, o in ((0.30, 0.62, BLUE, 0.85), (0.44, 0.48, WINE * 1.5, 1.0), (0.80, 0.825, LINE, 0.95), (0.86, 0.885, LINE, 0.55)):
-        q = smooth(x, lo * PW - soft, lo * PW + soft) * (1 - smooth(x, hi * PW - soft, hi * PW + soft)) * o
-        c = mix(c, cc, q)
-        a = np.maximum(a, q)
-    return c
-
-
-cv, ch = sett(xx / PW, None), sett(yy / PW + 0.1, None)
-tw = 0.5 + 0.5 * np.sin((xx + yy) * 2 * np.pi / 3.2)
-c = cv * (0.35 + 0.3 * tw)[..., None] + ch * (0.65 - 0.3 * tw)[..., None]
-p = (xx % PW) / PW
-dark = 1 - 0.62 * np.exp(-((p - 0.09) / 0.055) ** 2) - 0.30 * smooth(p, 0.09, 0.12) * (1 - smooth(p, 0.12, 0.42)) + 0.10 * smooth(p, 0.7, 0.97)
-dark = 1 - (1 - dark) * (0.55 + 0.45 * smooth(yy, 40, 260))
+p, PW = (xx % (w / 2)) / (w / 2), w / 2
+tw = np.sin((xx + yy) * 2 * np.pi / 3.2)
+mel = 1 + 0.035 * tw + 0.030 * noise(h, w, 0.7) + 0.018 * noise(h, w, 24)  # melange yarn
+fold = np.exp(-((p - 0.055) / 0.030) ** 2)
+press = np.exp(-((p - 0.118) * PW / 1.5) ** 2) + np.exp(-((p - 0.992) * PW / 1.5) ** 2)
+open_ = 0.35 + 0.65 * smooth(yy, 60, 220)
+c = SUIT * (mel * (1 - 0.62 * fold * open_) * (1 + 0.30 * press * open_))[..., None]
 hemd = h - 1 - yy
-s = stitch(hemd - 20, xx)
-c = c * (dark * (1 + 0.05 * noise(h, w, 25)) * (1 - 0.35 * np.exp(-(hemd / 2.0))) * (1 - 0.15 * np.exp(-((hemd - 20) / 1.4) ** 2)))[..., None]
-c = mix(c, NAVY * 2, s * 0.35)
-put('plaid', np.clip(c, 0, 1), 0.88, tw * 1.6 + noise(h, w, 0.7) * 0.5 + 6 * np.exp(-((p - 0.985) * PW / 1.6) ** 2), k=0.4)
+c = c * (1 - 0.35 * np.exp(-(hemd / 2.0)))[..., None]
+put('plaid', np.clip(c, 0, 1), 0.86, tw * 0.8 + noise(h, w, 0.7) * 0.4 + 3 * press * open_ - 4 * fold * open_, k=0.35)
 yy, xx, w, h = grid('band')
-c, k = cloth(h, w, NAVY, 0.09)
+c, k = cloth(h, w, SUIT * 0.96, 0.05)
 s = stitch(yy - 4, xx) + stitch(yy - h + 5, xx)
-put('band', mix(c, NAVY * 2.1, s * 0.5), 0.88, k * 4 + 2 * s, k=0.35)
+put('band', mix(c, SUIT * 1.35, s * 0.5), 0.88, k * 4 + 2 * s, k=0.35)
 yy, xx, w, h = grid('tights')
 rib = np.sin(xx * 2 * np.pi / 3.0)
 c = np.ones((h, w, 3)) * hexc('20263a') * (1 + 0.10 * rib)[..., None]
