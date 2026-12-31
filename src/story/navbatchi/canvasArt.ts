@@ -1344,26 +1344,42 @@ export function journalThumb(): string {
   return c.toDataURL('image/jpeg', 0.85);
 }
 
-/** Dark-green cover of the class journal with its label. */
-export function makeJournalCover(): THREE.CanvasTexture {
-  const [c, ctx] = canvas(256, 340);
-  ctx.fillStyle = '#1f4a3a';
-  ctx.fillRect(0, 0, 256, 340);
-  ctx.strokeStyle = '#d8c07a';
+/** Paper label on the cover of the class journal. */
+export function makeJournalLabel(): THREE.CanvasTexture {
+  const [c, ctx] = canvas(416, 240);
+  ctx.fillStyle = '#e9dcb4';
+  ctx.fillRect(0, 0, 416, 240);
+  for (let i = 0; i < 700; i++) {
+    ctx.fillStyle = `rgba(110,80,40,${Math.random() * 0.09})`;
+    ctx.fillRect(Math.random() * 416, Math.random() * 240, 2, 2);
+  }
+  ctx.strokeStyle = '#8c7440';
   ctx.lineWidth = 3;
-  ctx.strokeRect(14, 14, 228, 312);
-  ctx.fillStyle = '#efe2b4';
-  ctx.fillRect(48, 110, 160, 92);
+  ctx.strokeRect(10, 10, 396, 220);
   ctx.fillStyle = '#1f2e44';
-  ctx.font = '600 22px Georgia, serif';
   ctx.textAlign = 'center';
-  ctx.fillText('SINF', 128, 146);
-  ctx.fillText('JURNALI', 128, 172);
-  ctx.font = '600 20px Georgia, serif';
-  ctx.fillText('11-B', 128, 196);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  return t;
+  ctx.font = '600 50px Georgia, serif';
+  ctx.fillText('SINF JURNALI', 208, 98);
+  ctx.font = '600 72px Georgia, serif';
+  ctx.fillText('11-B', 208, 186);
+  return toTex(c);
+}
+
+/** Small printed card in front of a museum exhibit. */
+export function makeExhibitCard(title: string, year: string): THREE.CanvasTexture {
+  const [c, ctx] = canvas(384, 160);
+  ctx.fillStyle = '#f1ead6';
+  ctx.fillRect(0, 0, 384, 160);
+  ctx.strokeStyle = 'rgba(90,70,40,0.5)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(8, 8, 368, 144);
+  ctx.fillStyle = '#2b2620';
+  ctx.textAlign = 'center';
+  ctx.font = '600 36px Georgia, serif';
+  ctx.fillText(title, 192, 76, 344);
+  ctx.font = 'italic 30px Georgia, serif';
+  ctx.fillText(year, 192, 122);
+  return toTex(c);
 }
 
 // ================================================================ chapter 2: traces on the other paths
@@ -1664,34 +1680,6 @@ export function makePlaque(lines: string[], w = 512, h = 128): THREE.CanvasTextu
     ctx.font = `${i === 0 ? 700 : 600} ${Math.round(h * (n > 1 ? 0.28 : 0.38))}px Georgia, serif`;
     ctx.fillText(t, w / 2, h / 2 + (i - (n - 1) / 2) * h * 0.34);
   });
-  return toTex(c);
-}
-
-/** Medals and badges pinned on red velvet, for a display case. */
-export function makeMedalBoard(): THREE.CanvasTexture {
-  const [c, ctx] = canvas(512, 256);
-  const v = ctx.createRadialGradient(256, 128, 20, 256, 128, 300);
-  v.addColorStop(0, '#8a1c22');
-  v.addColorStop(1, '#4a0c10');
-  ctx.fillStyle = v;
-  ctx.fillRect(0, 0, 512, 256);
-  for (let i = 0; i < 8; i++) {
-    const x = 50 + (i % 4) * 135, y = 70 + Math.floor(i / 4) * 115;
-    ctx.fillStyle = ['#2a4fa0', '#c0392b', '#2e7d4f', '#d8b04a'][i % 4];
-    ctx.fillRect(x - 12, y - 46, 24, 30);
-    const m = ctx.createRadialGradient(x - 6, y - 6, 2, x, y, 22);
-    m.addColorStop(0, i % 3 === 0 ? '#f5f5f5' : '#fff2b0');
-    m.addColorStop(1, i % 3 === 0 ? '#8d8d8d' : '#a77d22');
-    ctx.fillStyle = m;
-    ctx.beginPath();
-    ctx.arc(x, y, 22, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(60,40,0,0.5)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(x, y, 15, 0, Math.PI * 2);
-    ctx.stroke();
-  }
   return toTex(c);
 }
 

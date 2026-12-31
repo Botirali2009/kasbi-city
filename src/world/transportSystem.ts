@@ -20,6 +20,7 @@ import {
   applyRimFinish,
   buildCarSpoilerGroup,
 } from './carMaterials';
+import { Bicycle } from './bicycle';
 import { CarLod, type CarLook } from './carLod';
 import { CarPhysics, type OtherCar } from './carPhysics';
 import { CAR_TUNING } from './carTuning';
@@ -305,97 +306,6 @@ function createSimpleHuman(
   return { root, leftLeg, rightLeg, leftArm, rightArm };
 }
 
-function createBicycleVisual(
-  frameColor: number,
-  geos: THREE.BufferGeometry[],
-  mats: THREE.Material[],
-): { root: THREE.Group; frontWheel: THREE.Mesh; rearWheel: THREE.Mesh; steerFork: THREE.Group } {
-  const root = new THREE.Group();
-  const frameMat = new THREE.MeshStandardMaterial({ color: frameColor, roughness: 0.34, metalness: 0.65 });
-  const darkMat = new THREE.MeshStandardMaterial({ color: 0x1e242c, roughness: 0.65, metalness: 0.25 });
-  const tireMat = new THREE.MeshStandardMaterial({ color: 0x14171c, roughness: 0.9, metalness: 0.02 });
-  const rimMat = new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.28, metalness: 0.85 });
-  const lightMat = new THREE.MeshStandardMaterial({
-    color: 0xf8fafc,
-    emissive: 0xfff4d6,
-    emissiveIntensity: 0.25,
-    roughness: 0.25,
-  });
-  mats.push(frameMat, darkMat, tireMat, rimMat, lightMat);
-
-  const tireGeo = new THREE.TorusGeometry(0.32, 0.032, 8, 20);
-  const rimGeo = new THREE.TorusGeometry(0.28, 0.012, 6, 18);
-  const hubGeo = new THREE.CylinderGeometry(0.025, 0.025, 0.09, 8);
-  hubGeo.rotateZ(Math.PI * 0.5);
-  const tubeGeo = new THREE.CylinderGeometry(0.018, 0.018, 1, 8);
-  const saddleGeo = new THREE.BoxGeometry(0.14, 0.045, 0.26);
-  const barGeo = new THREE.CylinderGeometry(0.015, 0.015, 0.52, 8);
-  barGeo.rotateZ(Math.PI * 0.5);
-  const lampGeo = new THREE.BoxGeometry(0.06, 0.045, 0.05);
-  geos.push(tireGeo, rimGeo, hubGeo, tubeGeo, saddleGeo, barGeo, lampGeo);
-
-  const makeWheel = () => {
-    const w = new THREE.Mesh(tireGeo, tireMat);
-    w.rotation.y = Math.PI * 0.5;
-    const rim = new THREE.Mesh(rimGeo, rimMat);
-    const hub = new THREE.Mesh(hubGeo, rimMat);
-    hub.rotation.y = Math.PI * 0.5;
-    w.add(rim, hub);
-    return w;
-  };
-
-  const rearWheel = makeWheel();
-  rearWheel.position.set(0, 0.35, -0.52);
-  root.add(rearWheel);
-
-  const steerFork = new THREE.Group();
-  steerFork.position.set(0, 0.72, 0.44);
-  const frontWheel = makeWheel();
-  frontWheel.position.set(0, -0.37, 0.08);
-  steerFork.add(frontWheel);
-
-  const forkTube = new THREE.Mesh(tubeGeo, frameMat);
-  forkTube.scale.set(1, 0.48, 1);
-  forkTube.position.set(0, -0.14, 0.04);
-  forkTube.rotation.x = -0.2;
-  const stem = new THREE.Mesh(tubeGeo, darkMat);
-  stem.scale.set(1, 0.28, 1);
-  stem.position.set(0, 0.14, -0.02);
-  const handlebar = new THREE.Mesh(barGeo, darkMat);
-  handlebar.position.set(0, 0.27, -0.04);
-  const lamp = new THREE.Mesh(lampGeo, lightMat);
-  lamp.position.set(0, 0.24, 0.04);
-  steerFork.add(forkTube, stem, handlebar, lamp);
-  root.add(steerFork);
-
-  const addTube = (ax: number, ay: number, az: number, bx: number, by: number, bz: number) => {
-    const dx = bx - ax;
-    const dy = by - ay;
-    const dz = bz - az;
-    const len = Math.hypot(dx, dy, dz);
-    const m = new THREE.Mesh(tubeGeo, frameMat);
-    m.scale.set(1, len, 1);
-    m.position.set((ax + bx) * 0.5, (ay + by) * 0.5, (az + bz) * 0.5);
-    const up = new THREE.Vector3(0, 1, 0);
-    const dir = new THREE.Vector3(dx, dy, dz).normalize();
-    m.quaternion.setFromUnitVectors(up, dir);
-    root.add(m);
-  };
-
-  addTube(0, 0.35, -0.52, 0, 0.74, -0.16);
-  addTube(0, 0.35, -0.52, 0, 0.34, -0.04);
-  addTube(0, 0.34, -0.04, 0, 0.76, -0.16);
-  addTube(0, 0.34, -0.04, 0, 0.72, 0.44);
-  addTube(0, 0.76, -0.16, 0, 0.78, 0.42);
-  addTube(0, 0.76, -0.16, 0, 0.90, -0.18);
-
-  const saddle = new THREE.Mesh(saddleGeo, darkMat);
-  saddle.position.set(0, 0.91, -0.19);
-  root.add(saddle);
-
-  return { root, frontWheel, rearWheel, steerFork };
-}
-
 function buildSculptedSedanFallback(
   colorHex: number,
   length: number,
@@ -613,6 +523,9 @@ function pushCircleOutOfCar(
   ];
 }
 
+/** At the edge of the paved alley inside the gate, facing the school. */
+const BIKE_HOME = { x: -4.25, z: 43.2, yaw: Math.PI };
+
 export function buildTransportSystem(
   colliders: CollisionBox[],
   registry: InteractionRegistry,
@@ -637,13 +550,13 @@ export function buildTransportSystem(
   let playerSpoilerStyle: CarCustomConfig['spoilerStyle'] = 'none';
 
   // 1) Rideable Courtyard Bicycle
-  const bike = createBicycleVisual(0x0ea5e9, geos, mats);
-  bike.root.position.set(-7.6, 0.06, 43.2);
-  bike.root.rotation.y = Math.PI * 0.22;
+  const bike = new Bicycle(0x0b6fa8);
+  bike.root.position.set(BIKE_HOME.x, 0.06, BIKE_HOME.z);
+  bike.root.rotation.y = BIKE_HOME.yaw;
   group.add(bike.root);
 
   let bikeSpeed = 0;
-  let bikeYaw = Math.PI * 0.22;
+  let bikeYaw = BIKE_HOME.yaw;
   let bikeSteerVis = 0;
 
   // 2) Drivable Sculpted Sedan ("Sardor")
@@ -1173,9 +1086,11 @@ export function buildTransportSystem(
     mapMode = mode;
 
     if (mode !== 'highway') {
-      bike.root.position.set(-7.6, 0.06, 43.2);
-      bikeYaw = Math.PI * 0.22;
+      bike.root.position.set(BIKE_HOME.x, 0.06, BIKE_HOME.z);
+      bikeYaw = BIKE_HOME.yaw;
       bike.root.rotation.set(0, bikeYaw, 0);
+      bikeSteerVis = 0;
+      bike.park();
     }
     if (mode === 'kasbi' && town) {
       bike.root.visible = true;
@@ -1291,6 +1206,8 @@ export function buildTransportSystem(
       const sideX = bike.root.position.x + Math.cos(bikeYaw) * 0.95;
       const sideZ = bike.root.position.z - Math.sin(bikeYaw) * 0.95;
       bikeSpeed = 0;
+      bikeSteerVis = 0;
+      bike.park();
       callbacks.onExitVehicle('bike', sideX, 0.06, sideZ, bikeYaw);
     } else {
       const info = getCarTransform(drivenCarIndex);
@@ -1622,9 +1539,7 @@ export function buildTransportSystem(
 
       bike.root.rotation.y = bikeYaw;
       bike.root.rotation.z = clamp(-input.steer * Math.min(1, Math.abs(bikeSpeed) / 6) * 0.16, -0.18, 0.18);
-      bike.steerFork.rotation.y = bikeSteerVis;
-      bike.frontWheel.rotation.x += (bikeSpeed / 0.32) * clampedDt;
-      bike.rearWheel.rotation.x += (bikeSpeed / 0.32) * clampedDt;
+      bike.ride(clampedDt, bikeSpeed, bikeSteerVis, input.throttle > 0);
 
       camPos.set(bike.root.position.x - Math.sin(bikeYaw) * 3.2, bike.root.position.y + 1.85, bike.root.position.z - Math.cos(bikeYaw) * 3.2);
       camLook.set(bike.root.position.x + Math.sin(bikeYaw) * 2.5, bike.root.position.y + 1.15, bike.root.position.z + Math.cos(bikeYaw) * 2.5);
@@ -1682,6 +1597,7 @@ export function buildTransportSystem(
     if (hijack?.standIn) group.remove(hijack.standIn.root);
     hijack = null;
     allCarVisuals.forEach((cv) => cv.lod?.dispose());
+    bike.dispose();
     skids.dispose();
     smoke.dispose();
     bits.dispose();

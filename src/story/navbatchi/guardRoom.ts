@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { loadProp } from './models';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import type { SharedMaterials } from './corridorModule';
 import { buildPlant, buildRadiator, buildExitSign, buildFireCabinet, type PropMaterials } from './props';
@@ -9,7 +10,7 @@ import {
   makeExitSignFace,
   makeIkat,
   makeKeyBoard,
-  makeMedalBoard,
+  makeExhibitCard,
   makeNightWindow,
   makeOldPhoto,
   makePlaque,
@@ -703,29 +704,61 @@ export function buildGuardRoom(mats: SharedMaterials, props: PropMaterials): Gua
     mus.add(spotL, spotL.target);
     lights.push(spotL as unknown as THREE.PointLight);
     // ---- two glass display cases on the west wall: medals and old books
-    const glassC = new THREE.MeshStandardMaterial({ color: 0xcfe2ea, roughness: 0.04, metalness: 0.1, transparent: true, opacity: 0.16, depthWrite: false });
-    const medals = new THREE.MeshStandardMaterial({ map: makeMedalBoard(), roughness: 0.8 });
-    const bookMats = [0x6b2b20, 0x2a4a6b, 0x4e5a2a, 0x7a5a2a].map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8 }));
-    for (const cz of [-6.6, -4.3]) {
-      const cx = MX0 + 0.42;
-      const base = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.9, 1.5), mats.darkWood);
-      base.position.set(cx, 0.45, cz);
-      const glassBox = new THREE.Mesh(new THREE.BoxGeometry(0.6, 1.0, 1.48), glassC);
-      glassBox.position.set(cx, 1.4, cz);
-      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.05, 1.52), mats.darkWood);
-      cap.position.set(cx, 1.925, cz);
-      const board = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.65), medals);
-      board.position.set(MX0 + 0.14, 1.45, cz);
-      board.rotation.y = Math.PI / 2;
-      mus.add(base, glassBox, cap, board);
-      // old books lying open on the bottom of the case
-      for (let i = 0; i < 3; i++) {
-        const b = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.04, 0.3), bookMats[(i + (cz > -5 ? 2 : 0)) % 4]);
-        b.position.set(cx + 0.05, 0.925, cz - 0.45 + i * 0.45);
-        b.rotation.y = (i - 1) * 0.25;
-        mus.add(b);
-      }
-    }
+    const inCase = [-6.6, -4.3].map((cz) => {
+      const at = new THREE.Group();
+      at.position.set(MX0 + 0.42, 0, cz);
+      at.rotation.y = Math.PI / 2;
+      mus.add(at);
+      return at;
+    });
+    const caseL = new THREE.PointLight(0xffe9c4, 1.5, 3, 2);
+    caseL.position.set(MX0 + 1.25, 1.95, -5.45);
+    mus.add(caseL);
+    lights.push(caseL);
+    void loadProp('museum_showcase.glb')
+      .then((model) => inCase.forEach((at) => at.add(model.clone())))
+      .catch(() => undefined);
+    void loadProp('museum_exhibits.glb')
+      .then((model) => {
+        const FELT = 0.92, SHELF = 1.404;
+        // a little of their own colour, as if the cases had a lamp inside
+        model.traverse((q) => {
+          const mat = (q as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+          if (!mat?.map) return;
+          mat.emissiveMap = mat.map;
+          mat.emissive.setScalar(0.22);
+        });
+        const put = (i: number, name: string, x: number, y: number, z: number, yaw: number, card?: [string, string], cardZ = 0.1) => {
+          const o = model.getObjectByName(name)!.clone();
+          o.position.set(x, y, z);
+          o.rotation.y = yaw;
+          inCase[i].add(o);
+          if (card) {
+            const m = new THREE.Mesh(new THREE.PlaneGeometry(0.144, 0.06), new THREE.MeshStandardMaterial({ map: makeExhibitCard(...card), roughness: 0.8 }));
+            m.position.set(x, y + 0.017, z + cardZ);
+            m.rotation.x = -0.95;
+            inCase[i].add(m);
+          }
+          return o;
+        };
+        const photo = (o: THREE.Object3D, seed: number) =>
+          o.traverse((q) => {
+            const m = q as THREE.Mesh;
+            if ((m.material as THREE.Material | undefined)?.name !== 'photo') return;
+            const map = makeOldPhoto(seed);
+            map.flipY = false;
+            m.material = new THREE.MeshStandardMaterial({ map, roughness: 0.45 });
+          });
+        put(0, 'medals', -0.28, SHELF, -0.13, 0, ['Fan olimpiadalari', '1968-1990']);
+        put(0, 'school_badge', 0.33, SHELF, -0.12, -0.15, ['Maktab nishoni', '1975']);
+        put(0, 'abacus', -0.34, FELT, 0.0, 0.12, ["Sinf cho'ti", '1961'], 0.17);
+        put(0, 'inkwell', 0.32, FELT, 0.02, -0.2, ['Siyohdon va ruchka', '1963'], 0.15);
+        photo(put(1, 'photo_frame', -0.36, SHELF, -0.1, 0.12, ['Birinchi bitiruvchilar', '1961'], 0.115), 5);
+        photo(put(1, 'photo_frame', 0.3, SHELF, -0.1, -0.14, ["O'qituvchilar", '1972'], 0.115), 6);
+        put(1, 'book_open', -0.3, FELT, 0.0, 0.1, ['Alifbe', '1962'], 0.2);
+        put(1, 'book_stack', 0.36, FELT, 0.0, 0.05, ['Eski darsliklar', '1961-1980'], 0.2);
+      })
+      .catch(() => undefined);
     // ---- black-and-white photos of graduates along the east wall
     for (let i = 0; i < 4; i++) {
       const fz = -7.0 + i * 1.3;
