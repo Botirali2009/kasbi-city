@@ -99,11 +99,11 @@ const LIGHT = /* glsl */ `
     float d2 = dot(to, to);
     vec3 L = to / sqrt(d2);
     IncidentLight nl;
-    nl.color = vec3(1.0, 0.86, 0.64) * uAtrium * uPower * 4.6 / (d2 + 0.9);
+    nl.color = vec3(1.0, 0.86, 0.64) * uAtrium * uPower * 2.7 / (d2 + 0.9);
     nl.direction = (viewMatrix * vec4(L, 0.0)).xyz;
     nl.visible = true;
     RE_Direct(nl, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
-    bounce += vec3(1.0, 0.86, 0.66) * uAtrium * uPower * (0.02 + 0.22 / (1.0 + d2 * 0.25));
+    bounce += vec3(1.0, 0.86, 0.66) * uAtrium * uPower * (0.012 + 0.12 / (1.0 + d2 * 0.25));
   }
   if (q.z > 7.45) {
     IncidentLight nl;

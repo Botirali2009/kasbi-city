@@ -33,7 +33,6 @@ export interface MaktabCallbacks {
   onGuide: (on: boolean) => void;
   /** A save point was reached. */
   onSaved: () => void;
-  onFade: (opacity: number) => void;
 }
 
 export const IS_TOUCH = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
@@ -71,6 +70,7 @@ export class MaktabGame {
   private keys = new Set<string>();
   private joy = { id: -1, sx: 0, sy: 0, x: 0, y: 0 };
   private look = { id: -1, x: 0, y: 0 };
+  private lookSpeed = 1;
   private locked = true;
   private torch = new THREE.SpotLight(0xf2f5ff, 0, 18, 0.6, 0.9, 1);
   private torchOn = true;
@@ -227,8 +227,10 @@ export class MaktabGame {
     if (this.phase === 'playing') this.setPhase('paused');
   }
 
-  setMuted(m: boolean): void {
-    this.audio.setMuted(m);
+  applySettings(s: { volume: number; look: number }): void {
+    this.audio.setVolume(s.volume / 100);
+    // 0 is a third of the normal speed, 100 is three times
+    this.lookSpeed = 3 ** ((s.look - 50) / 50);
   }
 
   toggleTorch(): void {
@@ -735,7 +737,7 @@ export class MaktabGame {
       c.width = 256;
       c.height = 128;
       const x = c.getContext('2d')!;
-      x.strokeStyle = 'rgba(244,243,236,0.92)';
+      x.strokeStyle = 'rgba(38,72,168,0.95)';
       x.lineWidth = 9;
       x.lineCap = 'round';
       const seg: Record<string, number[][]> = { V: [[0, 0, 22, 78], [22, 78, 46, 2]], I: [[0, 2, 3, 78]], X: [[0, 0, 44, 80], [45, 1, 2, 78]] };
@@ -743,7 +745,7 @@ export class MaktabGame {
       for (const ch of t) {
         for (const [x0, y0, x1, y1] of seg[ch])
           for (let k = 0; k < 3; k++) {
-            x.globalAlpha = 0.5;
+            x.globalAlpha = 0.7;
             x.beginPath();
             x.moveTo(px + x0 + Math.random() * 3, 24 + y0 + Math.random() * 3);
             x.quadraticCurveTo(px + (x0 + x1) / 2 + Math.random() * 6 - 3, 24 + (y0 + y1) / 2, px + x1 + Math.random() * 3, 24 + y1);
@@ -754,7 +756,7 @@ export class MaktabGame {
       // chalk skips over the plaster grain
       x.globalCompositeOperation = 'destination-out';
       x.globalAlpha = 1;
-      for (let k = 0; k < 2600; k++) x.fillRect(Math.random() * 256, Math.random() * 128, 1.6, 1.6);
+      for (let k = 0; k < 1500; k++) x.fillRect(Math.random() * 256, Math.random() * 128, 1.6, 1.6);
       const tex = new THREE.CanvasTexture(c);
       tex.colorSpace = THREE.SRGBColorSpace;
       const m = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.17), new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2 }));
@@ -833,6 +835,7 @@ export class MaktabGame {
   }
 
   private turn(dx: number, dy: number, k: number) {
+    k *= this.lookSpeed;
     this.yaw -= dx * k;
     this.pitch = THREE.MathUtils.clamp(this.pitch - dy * k, -1.3, 1.3);
   }

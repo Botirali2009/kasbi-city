@@ -5,7 +5,7 @@ import { renderPortrait } from './navbatchi/people';
 import type { Line, PhoneState } from './navbatchi/story';
 import PhoneOverlay from './PhoneOverlay';
 import Subtitle from './Subtitle';
-import MaktabScreen from './maktab/MaktabScreen';
+import MaktabStory from './maktab/MaktabStory';
 
 type Screen = 'hub' | 'game';
 
@@ -426,7 +426,7 @@ export default function StoryMode() {
     window.location.reload();
   };
 
-  if (window.location.hash.startsWith('#/ichki-maktab')) return <MaktabScreen />;
+  if (window.location.hash.startsWith('#/ichki-maktab')) return <MaktabStory onLeave={leave} />;
   if (screen === 'game') return <NavbatchiScreen onExit={() => setScreen('hub')} />;
 
   return (
