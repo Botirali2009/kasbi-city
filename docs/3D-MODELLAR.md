@@ -633,8 +633,9 @@ Odamlarning o'zi Microsoft Rocketbox avatarlari bo'lib qoladi, faqat kiyim qo'sh
 ### 20. Qorovul furajkasi
 
 - **Fayl:** `public/models/story/clothes/guard_cap.glb`
+- **Holat:** tayyor, kod bilan yasalgan va Ergash akaning boshiga moslab ulangan (2026-12-31). Skriptlar: `docs/tools/props/`.
 - **Qayerda:** Ergash akaning boshida (1- va 2-bob).
-- **Kod:** `people.ts` → `createGuard()` (`cap`, `Bip01_Head`ga `attachAt` bilan ulanadi). Hozir silindrlardan.
+- **Kod:** `people.ts` → `createGuard()` (`cap`, `Bip01_Head`ga `attachAt` bilan ulanadi).
 - **O'lcham (kenglik x balandlik x chuqurlik):** 0,26 x 0,13 x 0,29 m
 - **Chegara:** 1 200 uchburchak, tekstura 512 px
 

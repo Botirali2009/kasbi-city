@@ -1041,3 +1041,93 @@ for b in (a.c, a.r, a.m):  # patterns run round without a seam
     b[:562, :4], b[:562, 1020:] = b[:562, 1016:1020], b[:562, 4:8]
     b[:4], b[364:372] = b[4], b[363]
 a.save('tea', 0.8)
+
+# ---------------------------------------------------------------- the guard's cap: worn navy wool, ribbed black band, lacquered peak
+def wool(h, w, col='212a3c'):
+    yy, xx = np.mgrid[0:h, 0:w]
+    twill = 0.5 + 0.5 * np.sin((xx + yy) * 2 * np.pi / 5.0 + noise(h, w, 9, 9) * 3)
+    f = blur(rng.random((h, w)), 0.6)
+    f = (f - f.mean()) / f.std() * 0.13 + 0.5
+    c = np.ones((h, w, 3)) * hexc(col) * (0.66 + 0.2 * twill + 0.3 * f + 0.24 * noise(h, w, 4, 4))[..., None]
+    lint = smooth(blur((rng.random((h, w)) > 0.9985).astype(float), 0.7), 0.1, 0.3)
+    return mix(c, hexc('77808f'), lint * 0.35), np.full((h, w), 0.93), 0.0, twill * 0.5 + f
+
+
+def seam(c, hg, d, along):
+    """d: signed distance in px from a seam; a groove and a row of stitches on each side of it."""
+    hg = hg - 5 * np.exp(-(d / 2.2) ** 2) + 1.6 * np.exp(-((abs(d) - 7) / 5) ** 2)
+    st = (1 - smooth(abs(abs(d) - 9), 0.6, 1.8)) * smooth(np.sin(along * 2 * np.pi / 11), -0.5, 0.1)
+    c = mix(c, c * 0.45, np.exp(-(d / 2.4) ** 2))
+    return mix(c, hexc('3a4862'), st * 0.7), hg - 1.2 * st
+
+
+a = Atlas(1024)
+h, w = 210, 1016
+yy, xx = np.mgrid[0:h, 0:w].astype(float)
+c, r, m, hg = wool(h, w)
+for u in (0.0, 0.25, 0.5, 0.75, 1.0):
+    c, hg = seam(c, hg, xx - u * w, yy)
+c = mix(c, hexc('5c6578'), smooth(noise(h, w, 3, 14), 0.45, 0.8) * np.exp(-yy / 9) * 0.5)  # rubbed along the top edge
+c = c * (1 - 0.35 * np.exp(-(h - yy) / 14))[..., None]
+a.put(4, 4, c, r, m, hg)
+n = 420
+yy, xx = np.mgrid[0:n, 0:n].astype(float)
+c, r, m, hg = wool(n, n)
+q = np.hypot(xx - n / 2, yy - n / 2) / (n / 2)
+c = mix(c, hexc('5c6578'), smooth(noise(n, n, 7, 7), 0.4, 0.8) * smooth(q, 0.86, 1.0) * 0.4)
+c = mix(c, hexc('6f7480'), smooth(noise(n, n, 4, 4), 0.5, 0.9) * 0.1)
+c, hg = seam(c, hg, (q - 0.95) * n / 2, np.arctan2(yy - n / 2, xx - n / 2) * n / 2)
+a.put(4, 222, c, r, m, hg)
+h, w = 96, 1016
+yy, xx = np.mgrid[0:h, 0:w].astype(float)
+rib = 0.5 + 0.5 * np.cos(yy * 2 * np.pi / 6)
+wv = 0.5 + 0.5 * np.cos(xx * 2 * np.pi / 4 + np.floor(yy / 6) * np.pi)
+c = np.ones((h, w, 3)) * hexc('15161a') * (0.55 + 0.5 * rib + 0.2 * wv + 0.25 * noise(h, w, 2, 10))[..., None]
+a.put(4, 650, c, 0.55 + 0.2 * (1 - rib), 0.0, rib * 1.8 + wv * 0.5)
+h, w = 180, 580
+yy, xx = np.mgrid[0:h, 0:w].astype(float)  # peak, from above: top row is the outer edge
+c, r, m, hg = plain(h, w, '0d0e11', 0.2, 0.12)
+scr = strokes(h, w, 60, 10, 90)
+edge = smooth(-yy, -22, -14)
+c = mix(c, hexc('3c3e44'), np.clip(scr * 0.25 + edge * smooth(noise(h, w, 3, 20), 0.55, 0.8) * 0.5, 0, 1))
+a.put(436, 222, c, np.clip(r + scr * 0.25 + 0.12 * smooth(noise(h, w, 5, 12), 0.5, 0.9), 0, 1), 0.0, hg * 0.3 + 4 * np.exp(-((yy - 10) / 5) ** 2) - 3 * np.exp(-((yy - 19) / 2.5) ** 2))
+h, w = 44, 1016
+yy, xx = np.mgrid[0:h, 0:w].astype(float)  # braided gold cord: three strands
+best, col = np.zeros((h, w)), np.zeros((h, w))
+for k in range(3):
+    ph = xx * 2 * np.pi / 48 + k * 2 * np.pi / 3
+    d = abs(((yy / h) - 0.5) - 0.27 * np.sin(ph)) / 0.2
+    z = np.sqrt(np.clip(1 - d * d, 0, 1)) * (0.75 + 0.25 * np.cos(2 * ph))
+    tw = 0.5 + 0.5 * np.sin((xx * np.sign(np.cos(ph)) + yy * 1.6) * 2 * np.pi / 6)
+    col = np.where(z > best, z * (0.75 + 0.25 * tw), col)
+    best = np.maximum(best, z)
+c = np.ones((h, w, 3)) * hexc('d6a849') * (0.12 + 0.95 * col)[..., None]
+a.put(4, 754, c, 0.42 - 0.1 * col, 0.75 * smooth(best, 0.1, 0.4), (best + 0.25 * col) * 7)
+n = 216
+k = 4
+im = Image.new('L', (n * k, n * k), 0)
+d = ImageDraw.Draw(im)
+s_ = lambda *p: [(n * k * (0.5 + x), n * k * (0.5 + y)) for x, y in p]
+t = np.linspace(0, 1, 16)
+side = [(0.17 * (1 - q ** 2.4) if q else 0.17, -0.04 + 0.25 * q) for q in t]
+sh = [(-0.17, -0.18), (-0.08, -0.165), (0, -0.2), (0.08, -0.165), (0.17, -0.18)] + side + [(-x, y) for x, y in side[::-1]]
+d.polygon(s_(*sh), fill=255)
+d.polygon(s_(*[(x * 0.8, (y - 0.0) * 0.8 + 0.0) for x, y in sh]), fill=150)
+for a_ in (0, np.pi / 4):  # eight-pointed star
+    d.polygon(s_(*[(0.088 * np.cos(a_ + i * np.pi / 2), -0.03 + 0.088 * np.sin(a_ + i * np.pi / 2)) for i in range(4)]), fill=240)
+d.ellipse(s_((-0.028, -0.058), (0.028, -0.002)), fill=150)
+sh = blur(np.asarray(im.resize((n, n), Image.LANCZOS), float) / 255, 0.8)
+yy, xx = np.mgrid[0:n, 0:n].astype(float)
+x, y = xx - n / 2 + 0.5, yy - n / 2 + 0.5
+q, t = np.hypot(x, y) / (n / 2), np.arctan2(y, x)
+ray = (0.5 + 0.5 * np.cos(t * 36)) * smooth(q, 0.3, 0.45) * (1 - smooth(q, 0.7, 0.76)) * (1 - smooth(sh, 0, 0.1))
+rope = np.exp(-((q - 0.86) / 0.06) ** 2) * (0.7 + 0.3 * np.cos(t * 44 + q * 30))
+hg = sh * 9 + ray * 2.5 + rope * 9
+c, r, m, _ = plain(n, n, 'd3a546', 0.06, 0.24, 0.95)
+low = np.clip(1 - (sh + ray * 0.5 + rope), 0, 1)
+a.put(436, 410, mix(c, hexc('5a3d12'), low * 0.55), r + 0.25 * low, m, hg)
+a.put(660, 410, *plain(100, 160, 'd3a546', 0.08, 0.26, 0.95))
+a.put(660, 518, *plain(100, 160, '14161b', 0.15, 0.75))  # underside of the peak
+c, r, m, hg = plain(160, 180, '5a3c26', 0.2, 0.6)  # sweatband
+a.put(832, 410, c, r, m, hg * 2)
+a.save('cap', 0.9)

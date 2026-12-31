@@ -894,3 +894,66 @@ const pageMat = (m, doc) => m.setBaseColorTexture(doc.createTexture('page').setI
   tray.add(rim, TRAY, N, { fit: true, axis: 1 });
   await write('tea_set', 'tea', [['tray', 'tea', tray], ['teapot', 'tea', pot, [-0.005, 0.0025, -0.048]], ['lid', 'tea', lid, [0, 0.1155, 0], 'teapot'], ['piyola_1', 'tea', cup(false), [-0.055, 0.0025, 0.072]], ['tea', 'tea', tea, [0, 0.036, 0], 'piyola_1'], ['piyola_2', 'tea', cup(true), [0.058, 0.0025, 0.068]]]);
 }
+
+// ================================================================ the guard's cap, fitted to guard.glb: origin at the middle of the opening, at the brow
+{
+  const N = 1024, SIDE = [4, 4, 1016, 210], TOP = [4, 222, 420, 420], RIB = [4, 650, 1016, 96], PEAK = [436, 222, 580, 180], CORD = [4, 754, 1016, 44], BADGE = [436, 410, 216, 216], GOLD = [660, 410, 160, 100], UNDER = [660, 518, 160, 100], SWEAT = [832, 410, 180, 160];
+  const S = 44, cap = new Part();
+  /** Point of a slightly square oval; a = 0 at the back, PI at the front. */
+  const oval = (a, rx, rz, y) => {
+    const s = Math.sin(a), c = -Math.cos(a), k = (Math.abs(s) ** 2.25 + Math.abs(c) ** 2.25) ** (-1 / 2.25);
+    return [-s * k * rx, y, c * k * rz];
+  };
+  /** Skin over rows of points; uv.x along a row, uv.y by row (v[j]); `flip` turns it inside out. */
+  const loft = (rows, v, closed, flip) => {
+    const n = rows[0].length, pos = rows.flat(2), uv = rows.flatMap((r, j) => r.map((_, i) => [i / (n - 1), v[j]])).flat(), idx = [];
+    for (let j = 0; j < rows.length - 1; j++) for (let i = 0; i < n - 1; i++) { const a = j * n + i, b = a + n; idx.push(...(flip ? [a, b, a + 1, b, b + 1, a + 1] : [a, a + 1, b, b, a + 1, b + 1])); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+    const M = g.attributes.normal;
+    if (closed) for (let j = 0; j < rows.length; j++) { const a = j * n, b = a + n - 1, u = new THREE.Vector3().fromBufferAttribute(M, a).add(new THREE.Vector3().fromBufferAttribute(M, b)).normalize(); M.setXYZ(a, u.x, u.y, u.z); M.setXYZ(b, u.x, u.y, u.z); }
+    return g;
+  };
+  const ring = (f) => Array.from({ length: S + 1 }, (_, i) => f((i / S) * Math.PI * 2));
+  const front = (a) => (1 - Math.cos(a)) / 2, soft = (a) => 0.0022 * Math.sin(3 * a + 0.7) + 0.0016 * Math.sin(5 * a + 2);
+  const RX = 0.0905, RZ = 0.1105, BH = 0.04;
+  // the crown: t = 0 at the band, 1 at the rim; higher in front, sagging a little at the back and sides
+  const crown = (t) => ring((a) => { const h = 0.07 + 0.036 * front(a) ** 1.3 + soft(a), b = Math.sin(t * Math.PI) * 0.0035; return oval(a, RX + 0.039 * t ** 0.85 + b + soft(a) * t, RZ + 0.033 * t ** 0.85 + b, BH + (h - BH) * t); });
+  cap.add(loft([0, 0.3, 0.62, 0.9, 1].map(crown), [0, 0.3, 0.62, 0.9, 1], true), SIDE, N, { keepUv: true, shade: (p) => 0.6 + 0.4 * Math.min(1, Math.max(0, (p.y - BH) / 0.03)) });
+  // welt round the rim, then the top, with its middle resting just above the head
+  const rim = crown(1), at = (k, dy) => rim.map((p) => [p[0] * k, p[1] + dy, p[2] * k]);
+  cap.add(loft([at(1, 0), at(1.018, 0.0012), at(1.018, 0.0038), at(0.995, 0.005)], [0.75, 0.83, 0.91, 1], true), SIDE, N, { keepUv: true, shade: 1.15 });
+  const deck = [0.995, 0.96, 0.8, 0.5, 0.2].map((k) => rim.map((p, i) => { const e = (1 - k) ** 1.2, y = p[1] + 0.005 + 0.004 * Math.sin(Math.min(1, (0.995 - k) * 5) * Math.PI / 2), m = 0.0965; return [p[0] * k, y + (m - y) * Math.min(1, e * 1.25) * Math.min(1, (0.995 - k) * 20) + soft((i / S) * Math.PI * 2 + 1) * Math.min(1, (0.995 - k) * 5) * k, p[2] * k]; }));
+  deck.push(rim.map(() => [0, 0.0965, 0]));
+  const lid = loft(deck, [0, 1, 2, 3, 4, 5], true), LP = lid.attributes.position, LU = lid.attributes.uv;
+  for (let i = 0; i < LP.count; i++) LU.setXY(i, 0.5 + LP.getX(i) / 0.262, 0.5 - LP.getZ(i) / 0.29);
+  cap.add(lid, TOP, N, { keepUv: true });
+  // band, sweatband and the dark inside
+  cap.add(loft([ring((a) => oval(a, RX + 0.0012, RZ + 0.0012, -0.001)), ring((a) => oval(a, RX + 0.0018, RZ + 0.0018, BH / 2)), ring((a) => oval(a, RX + 0.0012, RZ + 0.0012, BH + 0.001))], [0, 0.5, 1], true), RIB, N, { keepUv: true, shade: (p) => 0.8 + 0.2 * Math.min(1, p.y / 0.02) });
+  cap.add(loft([ring((a) => oval(a, RX + 0.0012, RZ + 0.0012, -0.001)), ring((a) => oval(a, RX - 0.0018, RZ - 0.0018, -0.0012)), ring((a) => oval(a, RX - 0.003, RZ - 0.003, 0.03)), ring((a) => oval(a, 0.05, 0.06, 0.09))], [0, 0.1, 0.8, 1], true, true), SWEAT, N, { keepUv: true, shade: (p) => 0.7 - 0.55 * Math.min(1, Math.max(0, p.y) / 0.04) });
+  // peak: hugs the band, reaches out and down, its corners tucked back
+  const PN = 18, W = 1.12, reach = (u) => 0.053 * Math.max(0, 1 - Math.abs(u) ** 2.6) ** 0.62;
+  const visor = (v, dy, k = 1) => Array.from({ length: PN + 1 }, (_, i) => {
+    const u = (i / PN) * 2 - 1, a = Math.PI + u * W, p = oval(a, RX + 0.0015, RZ + 0.0015, 0.0035), L = reach(u) * v * k, d = new THREE.Vector2(p[0] * 0.55, p[2] * 1.0).normalize();
+    return [p[0] + d.x * L * 0.9, p[1] + dy - L * (0.3 + 0.2 * v + 0.16 * u * u), p[2] + d.y * L * 0.9];
+  });
+  const vs = [0, 0.35, 0.7, 0.93, 1];
+  cap.add(loft([...vs.map((v) => visor(v, 0)), visor(1, -0.0014, 1.012), visor(1, -0.003)], [0, 0.33, 0.68, 0.9, 0.95, 0.98, 1], false), PEAK, N, { keepUv: true, shade: (p) => 0.7 + 0.3 * Math.min(1, Math.max(0, Math.hypot(p.x, p.z) - 0.105) / 0.02) });
+  cap.add(loft([0, 0.5, 1].map((v) => visor(v, -0.003)), [0, 0.5, 1], false, true), UNDER, N, { keepUv: true, shade: 0.5 });
+  // braided cord above the peak and its two buttons
+  const CN = 24, CR = 5, cord = Array.from({ length: CR + 1 }, (_, j) => Array.from({ length: CN + 1 }, (_, i) => {
+    const u = (i / CN) * 2 - 1, a = Math.PI + u * W * 0.97, b = (j / CR - 0.5) * Math.PI * 1.15, o = Math.cos(b) * 0.0036, p = oval(a, RX + 0.0012 + o, RZ + 0.0012 + o, 0.0105 + Math.sin(b) * 0.0046 + 0.0025 * u * u);
+    return p;
+  }));
+  cap.add(loft(cord, [0, 0.2, 0.4, 0.6, 0.8, 1], false, false), CORD, N, { keepUv: true });
+  for (const s of [-1, 1]) {
+    const a = Math.PI + s * W * 0.985, p = oval(a, RX + 0.0012, RZ + 0.0012, 0.013), n = new THREE.Vector3(p[0] / RX ** 2, 0, p[2] / RZ ** 2).normalize();
+    const m = new THREE.Matrix4().makeRotationFromQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), n));
+    cap.add(new THREE.LatheGeometry([[0.0076, 0], [0.0076, 0.0028], [0.0062, 0.0042], [0.0052, 0.0038], [0.0044, 0.0048], [0.0026, 0.0055], [0.0002, 0.0058]].map((q) => new THREE.Vector2(...q)), 14).applyMatrix4(m), GOLD, N, { at: p });
+  }
+  // badge on the front seam, leaning with the crown
+  const lean = 0.42, B = 0.021, place = new THREE.Matrix4().makeTranslation(0, 0.0585, RZ + 0.0165).multiply(rot(lean));
+  cap.add(new THREE.LatheGeometry([[B, -0.004], [B, 0.001], [B * 0.95, 0.0022]].map((q) => new THREE.Vector2(...q)), 28).applyMatrix4(rot(Math.PI / 2)), GOLD, N, { post: place, shade: 0.8 });
+  const face = new THREE.SphereGeometry(0.08, 28, 3, 0, Math.PI * 2, 0, Math.asin((B * 0.95) / 0.08)).applyMatrix4(rot(Math.PI / 2)).translate(0, 0, 0.0022 - 0.08 * Math.cos(Math.asin((B * 0.95) / 0.08)));
+  cap.add(face, BADGE, N, { fit: true, axis: 2, post: place });
+  await write('guard_cap', 'cap', [['guard_cap', 'cap', cap]]);
+}
