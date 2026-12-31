@@ -815,3 +815,88 @@ sp = 0.5 + 0.5 * np.cos((q / 7.5 - t / (2 * np.pi)) * 2 * np.pi)
 a.put(720, 872, mix(np.ones((h, w, 3)) * hexc('c9bb98'), hexc('2c1a14'), smooth(sp, 0.55, 1) * 0.85), np.full((h, w), 0.92), 0.0, -smooth(sp, 0.5, 1) * 3)
 a.put(828, 872, *wood(100, 192, cells=3))
 a.save('boxes', 0.9)
+
+# ---------------------------------------------------------------- bed: quilted ko'rpa (1.27 x 1.57 m, blue satin and plain cotton back), sheet, pillow, wood
+a = Atlas(1024)
+
+
+def quilt(h, w):
+    """Diamond stitching every 0.157 m: height of the padding and the stitched line itself."""
+    yy, xx = np.mgrid[0:h, 0:w]
+    X, Y = (xx + 0.5) / w * 1.27, (yy + 0.5) / h * 1.57
+    p, q = (X + Y) / 0.157, (X - Y) / 0.157
+    dp, dq = abs(p - np.round(p)), abs(q - np.round(q))
+    e = np.minimum(dp, dq)
+    puff = (np.sin(np.pi * (p % 1)) * np.sin(np.pi * (q % 1))) ** 0.45
+    along = np.where(dp < dq, q, p) * 14
+    stitch = (e < 0.018) * (along % 1 < 0.6)
+    pucker = np.exp(-e / 0.09) * (noise(h, w, 90, 74, 2) - 0.5)
+    return X, Y, puff, stitch.astype(float), pucker, e
+
+
+h, w = 640, 500
+X, Y, puff, stitch, pucker, e = quilt(h, w)
+im = Image.new('RGB', (w * 3, h * 3), (40, 70, 116))
+d = ImageDraw.Draw(im)
+k = 3 * w / 1.27
+
+
+def petal(x, y, r, l, wd, ang, col):
+    t = np.linspace(0, 2 * np.pi, 22)
+    u, v = r + l * (0.5 + 0.5 * np.cos(t)), wd * np.sin(t) * (1 + 0.35 * np.cos(t))
+    d.polygon([((x + a * np.cos(ang) - b * np.sin(ang)) * k, (y + a * np.sin(ang) + b * np.cos(ang)) * k) for a, b in zip(u, v)], fill=col)
+
+
+# one flower in every other diamond, a sprig between them
+for i in range(-2, 22):
+    for j in range(-12, 12):
+        x, y = (i + 1 + j) * 0.157 / 2, (i - j) * 0.157 / 2
+        if not (-0.1 < x < 1.37 and -0.1 < y < 1.67):
+            continue
+        if (i + j) % 2 == 0:
+            for q in range(8):
+                petal(x, y, 0.004, 0.034, 0.0095, q * np.pi / 4 + 0.2, (120, 146, 178))
+            for q in range(8):
+                petal(x, y, 0.003, 0.021, 0.006, q * np.pi / 4 + 0.2, (204, 206, 204))
+            d.ellipse([(x - 0.007) * k, (y - 0.007) * k, (x + 0.007) * k, (y + 0.007) * k], fill=(196, 158, 84))
+        else:
+            for s in (-1, 1):
+                for q in range(3):
+                    petal(x, y + (q - 1) * 0.017, 0.003, 0.02, 0.0055, (0.6 if s > 0 else np.pi - 0.6) * (1 if q else 1), (84, 114, 152))
+            d.line([(x * k, (y - 0.028) * k), (x * k, (y + 0.034) * k)], fill=(84, 114, 152), width=5)
+            petal(x, y - 0.026, 0.0, 0.016, 0.005, -np.pi / 2, (196, 158, 84))
+c = np.asarray(im.resize((w, h), Image.LANCZOS), float) / 255
+c = c * (0.78 + 0.26 * puff + 0.1 * noise(h, w, 6, 5))[..., None]
+yy, xx = np.mgrid[0:h, 0:w]
+rim = np.minimum(np.minimum(xx, w - 1 - xx), np.minimum(yy, h - 1 - yy)) * 1.27 / w
+c = mix(c, hexc('1e3557'), (rim < 0.03) * 0.9)  # border
+c = mix(c, hexc('c8b27a'), stitch * 0.5)
+a.put(4, 4, c, 0.36 + 0.12 * noise(h, w, 8, 6) + 0.1 * (1 - puff), 0.0, puff * 7 + pucker * 5 - stitch * 1.0)
+h, w = 640, 508
+X, Y, puff, stitch, pucker, e = quilt(h, w)
+c = np.ones((h, w, 3)) * hexc('e2d8c2') * (0.8 + 0.2 * puff + 0.08 * noise(h, w, 5, 5))[..., None]
+yy, xx = np.mgrid[0:h, 0:w]
+weave = noise(h, w, h / 2.2, w / 2.2, 1)
+c = mix(c * (0.96 + 0.08 * weave)[..., None], hexc('4a6a9a'), stitch * 0.7)
+a.put(512, 4, c, np.full((h, w), 0.94), 0.0, puff * 6 + pucker * 6 + weave * 0.4)
+
+
+def linen(h, w, wr):
+    n = noise(h, w, 4, 5)
+    c = np.ones((h, w, 3)) * hexc('f0ede4') * (0.93 + 0.07 * n)[..., None]
+    f = np.zeros((h, w))
+    yy, xx = np.mgrid[0:h, 0:w]
+    for _ in range(wr):  # soft creases
+        t, x0, y0, l = rng.uniform(0, np.pi), rng.uniform(0, w), rng.uniform(0, h), rng.uniform(30, 110)
+        u, v = (xx - x0) * np.cos(t) + (yy - y0) * np.sin(t), (yy - y0) * np.cos(t) - (xx - x0) * np.sin(t)
+        f += np.exp(-((v + 0.004 * u * u / 3) / rng.uniform(2.5, 6)) ** 2 - (u / l) ** 2) * rng.uniform(0.5, 1.4)
+    c = c * (1 - 0.05 * np.clip(blur(f, 4) - f, 0, 1) - 0.03 * f)[..., None]
+    return c, np.full((h, w), 0.93), 0.0, f * 2.6 + noise(h, w, h / 2, w / 2, 1) * 0.25
+
+
+a.put(4, 650, *linen(370, 500, 46))
+c, r, m, hg = linen(220, 300, 26)
+a.put(512, 650, c, r, m, hg)
+a.put(820, 650, *wood(220, 200, '3a2212', '6f4527', '95653d', cells=5))
+a.put(512, 880, *wood(140, 508, '3a2212', '6f4527', '95653d', cells=4))
+a.save('bed', 0.8)

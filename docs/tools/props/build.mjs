@@ -723,3 +723,117 @@ const pageMat = (m, doc) => m.setBaseColorTexture(doc.createTexture('page').setI
   o.add(new THREE.CircleGeometry(0.044, 14).rotateX(-Q).scale(1.12, 1, 0.94).translate(0, 0.178, 0), ROLL, N, { fit: true, axis: 1, post: R });
   await write('exhibit_boxes', 'boxes', [['box_closed', 'boxes', c, [-0.4, 0, 0]], ['box_open', 'boxes', o, [0.4, 0, 0]], ['photo', 'photo', photo, [0, 0, 0], 'box_open']], { photo: (m, d) => m.setBaseColorTexture(d.createTexture('photo').setImage(readFileSync(`${TEX}/plaque_base.png`)).setMimeType('image/png')).setRoughnessFactor(0.5).setMetallicFactor(0) });
 }
+
+// ================================================================ the player's bed, just left: head at -Z, wall on the -X side, the quilt thrown back from the open side
+{
+  const N = 1024, SATIN = [4, 4, 500, 640], COTTON = [512, 4, 508, 640], SHEET = [4, 650, 500, 370], PIL = [512, 650, 300, 220], W1 = [820, 650, 200, 220], W2 = [512, 880, 508, 140], Q = Math.PI / 2, V = (a) => a.map((v) => new THREE.Vector2(...v));
+  const frame = new Part(), beds = new Part(), quilt = new Part();
+  const w = (g, at, o = {}) => frame.add(g, o.r ?? W2, N, { grain: true, ppm: 480, at, ...o });
+  const low = (q) => 0.5 + 0.5 * Math.min(1, q.y / 0.3);
+  // posts, head and foot boards with a gently arched top rail
+  const arch = (W, y0, y1, rise) => { const s = new THREE.Shape(); s.moveTo(-W / 2, y0); s.lineTo(W / 2, y0); s.lineTo(W / 2, y1); s.bezierCurveTo(W / 4, y1 + rise * 0.2, W / 6, y1 + rise, 0, y1 + rise); s.bezierCurveTo(-W / 6, y1 + rise, -W / 4, y1 + rise * 0.2, -W / 2, y1); return s; };
+  const rail = (s, z, D) => w(toCreasedNormals(new THREE.ExtrudeGeometry(s, { depth: D - 0.012, bevelThickness: 0.006, bevelSize: 0.006, bevelOffset: -0.006, bevelSegments: 2, curveSegments: 7 }).translate(0, 0, -D / 2 + 0.006), 0.5), [0, 0, z]);
+  for (const s of [-1, 1]) {
+    w(slab(0.06, 0.76, 0.055, 0.008), [s * 0.475, 0.38, -1.01], { r: W1, shade: low });
+    w(slab(0.066, 0.02, 0.06, 0.008), [s * 0.475, 0.77, -1.01]);
+    w(slab(0.06, 0.46, 0.05, 0.008), [s * 0.475, 0.23, 1.01], { r: W1, shade: low });
+    w(slab(0.066, 0.018, 0.056, 0.008), [s * 0.475, 0.468, 1.01]);
+    w(slab(1.97, 0.15, 0.026, 0.006).applyMatrix4(rot(0, Q)), [s * 0.488, 0.245, 0], { shade: 0.85 });
+  }
+  rail(arch(0.89, 0.7, 0.785, 0.07), -1.01, 0.034);
+  w(slab(0.89, 0.07, 0.028, 0.005), [0, 0.4, -1.01]);
+  for (let i = 0; i < 3; i++) w(slab(0.292, 0.29, 0.016, 0.005), [(i - 1) * 0.296, 0.575, -1.01], { r: i % 2 ? W1 : W2, turn: true, shade: 0.88 });
+  w(box(0.89, 0.3, 0.004), [0, 0.575, -1.016], { shade: 0.35 });
+  rail(arch(0.89, 0.4, 0.45, 0.025), 1.01, 0.03);
+  w(slab(0.89, 0.24, 0.016, 0.004), [0, 0.28, 1.01], { shade: 0.85 });
+  // mattress under a sheet
+  const MW = 0.94, MD = 1.95, TOP = 0.5;
+  const mat = new THREE.BoxGeometry(MW, 0.24, MD, 12, 3, 20), P = mat.attributes.position, v = new THREE.Vector3(), c = new THREE.Vector3();
+  for (let i = 0; i < P.count; i++) {
+    v.fromBufferAttribute(P, i);
+    const r = 0.05, f = v.y > 0.11 ? Math.max(0, 1 - (v.x / 0.42) ** 4) * Math.max(0, 1 - (v.z / 0.9) ** 6) : 0;
+    c.set(THREE.MathUtils.clamp(v.x, -MW / 2 + r, MW / 2 - r), Math.min(v.y, 0.12 - r), THREE.MathUtils.clamp(v.z, -MD / 2 + r, MD / 2 - r));
+    const n = v.clone().sub(c); if (n.length() > r) n.setLength(r);
+    v.copy(c).add(n);
+    v.y += f * (0.004 * Math.sin(v.x * 17 + v.z * 9) + 0.004 * Math.sin(v.z * 15 - v.x * 7) - 0.014 * Math.exp(-((v.x - 0.08) ** 2) * 14 - ((v.z + 0.15) ** 2) * 5));
+    P.setXYZ(i, v.x, v.y + TOP - 0.12, v.z);
+  }
+  mat.computeVertexNormals();
+  const smoothBox = toCreasedNormals(mat, 1.2);
+  beds.add(smoothBox.clone(), SHEET, N, { fit: true, axis: 1, turn: true, pick: (f) => f.y > 0.5, shade: (q) => { const a = Math.max(0, Math.abs(q.x - 0.02) - 0.3), b = Math.max(0, Math.abs(q.z + 0.735) - 0.18); return 1 - 0.34 * Math.exp(-((Math.hypot(a, b) / 0.09) ** 2)); } });
+  beds.add(smoothBox, SHEET, N, { ppm: 250, pick: (f) => f.y <= 0.5 && f.y > -0.9, shade: 0.85 });
+  // pillow, dented by a head; the lower half is only a hint
+  const cushion = (up) => {
+    const nu = 18, nv = 13, pos = [], uv = [], idx = [];
+    for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) {
+      const ease = (t) => Math.sin((t - 0.5) * Math.PI) * 0.75 + (t - 0.5) * 0.5, a = ease(i / nu), b = ease(j / nv);
+      const puff = Math.max(0, (1 - a ** 4) * (1 - b ** 4)) ** 0.5, dent = Math.exp(-(((a - 0.08) / 0.42) ** 2) - ((b + 0.05) / 0.55) ** 2);
+      const crease = Math.sin(Math.atan2(b + 0.05, a - 0.08) * 9) * 0.006 * Math.exp(-((Math.hypot(a - 0.08, b) - 0.62) ** 2) * 14);
+      const y = up ? 0.035 + puff * 0.115 - dent * 0.07 + crease * puff : 0.035 - puff * 0.035;
+      pos.push(a * 0.33 * (1 - 0.07 * b * b), y, b * 0.215 * (1 - 0.08 * a * a)); uv.push(i / nu, 1 - j / nv);
+    }
+    for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const a = j * (nu + 1) + i, b = a + nu + 1; idx.push(...(up ? [a, b, a + 1, a + 1, b, b + 1] : [a, a + 1, b, a + 1, b + 1, b])); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals(); return g;
+  };
+  const PM = rot(-0.05, 0.09).setPosition(0.02, 0.497, -0.735);
+  beds.add(cushion(true), PIL, N, { keepUv: true, post: PM, shade: (q) => 0.8 + 0.2 * Math.min(1, q.y / 0.07) });
+  beds.add(cushion(false), PIL, N, { keepUv: true, post: PM, shade: 0.7 });
+  // ---- the quilt: flat rectangle, folded over a slanting line, then laid over the mattress and down its open side
+  const x0 = -0.465, x1 = 0.805, z0 = -0.6, z1 = 0.97, th = 0.026, r = 0.02;
+  const dir = new THREE.Vector2(1.27, 0.82).normalize(), nn = new THREE.Vector2(dir.y, -dir.x), piv = new THREE.Vector2(x0, z0);
+  const D = (x, z) => (x - x0) * nn.x + (z - z0) * nn.y, dMax = D(x1, z0), dFoot = D(x1, z1), dMin = D(x0, z1);
+  const rows = []; const span = (a, b, n) => { for (let i = 0; i < n; i++) rows.push(a + ((b - a) * i) / n); };
+  span(dMin, dFoot, 13); span(dFoot, 0, 14); rows.push(0); const seam = rows.length - 1; span(1e-6, Math.PI * r, 6); span(Math.PI * r, dMax, 14); rows.push(dMax);
+  const cols = 38;
+  const lay = (X, Z, h) => {
+    const xe = 0.415, R = 0.065, d = X - xe;
+    if (d <= 0) return new THREE.Vector3(X, TOP + h, Z);
+    const a = Math.min(d / R, Q), down = Math.max(0, d - R * Q), wave = Math.sin(Z * 12 + 0.6) * 0.016 + Math.sin(Z * 23) * 0.006;
+    return new THREE.Vector3(xe + Math.sin(a) * (R + h) + 0.024 * Math.min(1, d / 0.1) + wave * Math.min(1, down * 5), TOP - R + Math.cos(a) * (R + h) - down, Z);
+  };
+  const heap = (x, z) => 0.016 * Math.sin(x * 5.5 + z * 3.2 + 0.4) * Math.sin(z * 4.4 - x * 2.1) + 0.008 * Math.sin(x * 13 - z * 8) + 0.008 * Math.sin(z * 14 + x * 5);
+  const pos = [], uv = [], where = [];
+  for (const d of rows) {
+    // the part of the line at distance d that lies on the rectangle
+    let lo = -9, hi = 9;
+    for (const [p, q, a, b] of [[piv.x + nn.x * d, dir.x, x0, x1], [piv.y + nn.y * d, dir.y, z0, z1]]) { const s = (a - p) / q, t = (b - p) / q; lo = Math.max(lo, Math.min(s, t)); hi = Math.min(hi, Math.max(s, t)); }
+    if (hi < lo) lo = hi = (lo + hi) / 2;
+    for (let i = 0; i <= cols; i++) {
+      const s = lo + ((hi - lo) * i) / cols, X = piv.x + nn.x * d + dir.x * s, Z = piv.y + nn.y * d + dir.y * s;
+      let e = d, h = 0;
+      if (d > 0) { const a = Math.min(d / r, Math.PI); e = Math.sin(a) * (r + 0.012) - Math.max(0, d - Math.PI * r); h = (1 - Math.cos(a)) / 2; }
+      const fx = X + nn.x * (e - d), fz = Z + nn.y * (e - d), lift = 0.012 * Math.exp(-((e / 0.12) ** 2)), k = Math.min(1, (fx - x0) / 0.12);
+      const base = th + 0.014 + (heap(fx, fz) + lift) * k, over = 0.031 + 0.026 * Math.exp(-Math.max(0, d - Math.PI * r) / 0.09) + 0.004 * Math.sin(s * 11 + d * 7) * Math.min(1, Math.max(0, d - Math.PI * r) * 9);
+      // the satin lies inside the fold: what shows from d = 0 on is the cotton, coming up from the sheet
+      const pt = lay(fx, fz, d > 0 ? 0.004 + (base + over - 0.004) * h : base);
+      pos.push(pt.x, pt.y, pt.z); uv.push((X - x0) / (x1 - x0), 1 - (Z - z0) / (z1 - z0)); where.push(d);
+    }
+  }
+  const idx = [], turned = 0;
+  for (let j = 0; j < rows.length - 1; j++) if (j !== seam) for (let i = 0; i < cols; i++) { const a = j * (cols + 1) + i, b = a + cols + 1; idx.push([a, a + 1, b, a + 1, b + 1, b]); }
+  const all = new THREE.BufferGeometry(); all.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); all.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); all.setIndex(idx.flat()); all.computeVertexNormals();
+  // which way is the satin? up, on the part that was not folded
+  const up = all.attributes.normal.getY(5 * (cols + 1) + 4) > 0 ? 1 : -1;
+  const side = (back) => {
+    const g = all.clone(), s = back ? -up : up, keep = idx.filter((q) => ((where[q[0]] + where[q[5]]) / 2 > turned) === back).map((q) => (s > 0 ? q : [q[0], q[2], q[1], q[3], q[5], q[4]]));
+    if (s < 0) for (let i = 0; i < g.attributes.normal.count; i++) g.attributes.normal.setXYZ(i, -g.attributes.normal.getX(i), -g.attributes.normal.getY(i), -g.attributes.normal.getZ(i));
+    g.setIndex(keep.flat()); return g;
+  };
+  quilt.add(side(false), SATIN, N, { keepUv: true, shade: (q) => 0.62 + 0.38 * Math.min(1, Math.max(0, (q.y - 0.14) / 0.25)) });
+  quilt.add(side(true), COTTON, N, { keepUv: true, shade: (q) => 0.7 + 0.3 * Math.min(1, Math.max(0, (q.y - 0.14) / 0.25)) });
+  // padded edge
+  for (const end of [0, cols]) {
+    const ep = [], en = [], eu = [], A = all.attributes, at = (j, i, k = 'position') => new THREE.Vector3().fromBufferAttribute(A[k], j * (cols + 1) + i);
+    const ring = rows.map((d, j) => {
+      const p = at(j, end), n = at(j, end, 'normal').multiplyScalar(d > turned ? -up : up), o = p.clone().sub(at(j, end ? end - 1 : 1)); if (o.length() < 1e-5) o.set(dir.x, 0, dir.y).multiplyScalar(end ? 1 : -1); o.addScaledVector(n, -o.dot(n)).normalize();
+      return [[p, n.clone().multiplyScalar(0.6).add(o)], [p.clone().addScaledVector(o, 0.011).addScaledVector(n, -0.013), o.clone()], [p.clone().addScaledVector(n, -0.028), o.clone().addScaledVector(n, -1)]];
+    });
+    for (let j = 1; j < rows.length - 1; j++) if (j !== seam) for (let k = 0; k < 2; k++) {
+      const q = [ring[j][k], ring[j][k + 1], ring[j + 1][k], ring[j + 1][k], ring[j][k + 1], ring[j + 1][k + 1]], f = q[1][0].clone().sub(q[0][0]).cross(q[2][0].clone().sub(q[0][0]));
+      for (const t of [q.slice(0, 3), q.slice(3)]) for (const [p, n] of f.dot(q[1][1]) > 0 ? t : [t[0], t[2], t[1]]) { ep.push(p.x, p.y, p.z); const m = n.clone().normalize(); en.push(m.x, m.y, m.z); eu.push(0.1 + (0.8 * (j + (q.findIndex((z) => z[0] === p) === 2 || p === ring[j + 1][k + 1][0] ? 1 : 0))) / rows.length, 1 - 0.004 - 0.007 * (p === ring[j][k + 1][0] || p === ring[j + 1][k + 1][0] ? k + 1 : k)); }
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(ep, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(en, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(eu, 2));
+    quilt.add(g, SATIN, N, { keepUv: true, shade: 0.9 });
+  }
+  await write('bedroom_bed', 'bed', [['frame', 'bed', frame], ['bedding', 'bed', beds], ['quilt', 'bed', quilt]]);
+}
