@@ -183,3 +183,134 @@ c = np.ones((h, w, 3)) * hexc('2c4f8f')
 c[abs(yy - 20) < 5] = hexc('e4dcc6')
 a.put(200, 180, c * (0.65 + 0.4 * k)[..., None], np.full((h, w), 0.9), 0.0, k)
 a.save('phone', 1.0)
+
+
+# ---------------------------------------------------------------- paper, book cloth, reliefs
+def paper(h, w, col='efe6cf', age=0.5):
+    yy, xx = np.mgrid[0:h, 0:w]
+    e = np.minimum(np.minimum(xx, w - 1 - xx), np.minimum(yy, h - 1 - yy)).astype(float)
+    c = np.ones((h, w, 3)) * hexc(col) * (0.97 + 0.05 * noise(h, w, h / 4, w / 4, 2))[..., None]
+    return mix(c, hexc('a8854e'), age * (0.55 * np.exp(-e / (w * 0.05)) + 0.45 * smooth(noise(h, w, 6, 5), 0.6, 1))), 0.9, 0.0, 0.0
+
+
+def layers(h, w, along_x=True):
+    """The edge of a paper block: sheets run along x."""
+    n = blur(rng.random((h if along_x else w, 1)), (0.8, 0)) * np.ones((1, w if along_x else h))
+    n = (n - n.min()) / (n.max() - n.min()) + 0.15 * noise(*n.shape, 20, 6)
+    n = n if along_x else n.T
+    return np.ones((h, w, 3)) * hexc('dccfae') * (0.62 + 0.42 * n)[..., None], 0.92, 0.0, n * 0.8
+
+
+def cloth(h, w, col, gold=None, wear=1.0, gap=16):
+    """Book cloth with a stamped gold frame, rubbed through to grey board at the edges."""
+    yy, xx = np.mgrid[0:h, 0:w]
+    e = np.minimum(np.minimum(xx, w - 1 - xx), np.minimum(yy, h - 1 - yy)).astype(float)
+    k = 0.5 + 0.25 * np.sin(xx * np.pi / 1.5) + 0.25 * np.sin(yy * np.pi / 1.5)
+    c = np.ones((h, w, 3)) * hexc(col) * (0.80 + 0.12 * k + 0.32 * noise(h, w, 5, 4))[..., None]
+    r, m, hg = np.full((h, w), 0.82), np.zeros((h, w)), k * 0.5
+    if gold:
+        g = ((abs(e - gap) < 1.6) | (abs(e - gap - 6) < 0.8)) * smooth(noise(h, w, h / 10, w / 10), 0.22, 0.4)
+        c, r, m, hg = mix(c, hexc('c9a24a'), g), r - 0.45 * g, g * 0.85, hg - g
+    co = np.hypot(np.maximum(0, 40 - np.minimum(xx, w - 1 - xx)), np.maximum(0, 40 - np.minimum(yy, h - 1 - yy))) / 56
+    rub = smooth(noise(h, w, h / 9, w / 9, 3) + 0.30 * np.exp(-e / 2) + 0.42 * co**2, 0.92, 1.12) * wear
+    s = strokes(h, w, 40, 5, 40)
+    c = mix(mix(c, hexc('8f8a78'), rub * 0.65), hexc('c9c4b0'), s * 0.12)
+    return c, r, m, hg - rub
+
+
+def relief(n, kind):
+    """Round medal face: rim, dots and a simple figure as a height map."""
+    im = Image.new('L', (n * 4, n * 4), 0)
+    d = ImageDraw.Draw(im)
+    C, R = n * 2, n * 2
+    P = lambda a, r: (C + np.cos(a) * r * R, C + np.sin(a) * r * R)
+    ring = lambda r, wd, v: d.ellipse([C - r * R, C - r * R, C + r * R, C + r * R], outline=v, width=int(wd * R))
+    ring(0.97, 0.09, 255)
+    ring(0.82, 0.02, 150)
+    if kind == 'star':
+        for i in range(10):
+            a = i * np.pi / 5 - np.pi / 2
+            d.polygon([P(a, 0.62 if i % 2 == 0 else 0.26), P(a + np.pi / 5, 0.26 if i % 2 == 0 else 0.62), (C, C)], fill=250 if i % 2 else 170)
+    if kind == 'sun':
+        for i in range(16):
+            a = i * np.pi / 8
+            d.polygon([P(a - 0.10, 0.34), P(a, 0.70), P(a + 0.10, 0.34)], fill=200)
+        d.ellipse([C - 0.3 * R, C - 0.3 * R, C + 0.3 * R, C + 0.3 * R], fill=250)
+    if kind in ('book', 'laurel'):
+        for s in (-1, 1):
+            for i in range(9):
+                a = np.pi / 2 + s * (0.25 + i * 0.27)
+                x, y = P(a, 0.62)
+                t = a + s * 0.9
+                u, v = np.cos(t) * 0.13 * R, np.sin(t) * 0.13 * R
+                d.polygon([(x - u, y - v), (x - v * 0.35, y + u * 0.35), (x + u, y + v), (x + v * 0.35, y - u * 0.35)], fill=200)
+        for s in (-1, 1):
+            q = lambda x, y: (C + s * x * R, C + y * R)
+            d.polygon([q(0.02, -0.12), q(0.2, -0.2), q(0.4, -0.14), q(0.4, 0.2), q(0.2, 0.14), q(0.02, 0.24)], fill=235)
+            for j in range(3):
+                d.line([q(0.08, 0.0 + j * 0.06), q(0.2, -0.07 + j * 0.06), q(0.35, -0.04 + j * 0.06)], fill=150, width=int(0.02 * R))
+    return blur(np.asarray(im.resize((n, n), Image.LANCZOS), float) / 255, 0.7)
+
+
+# ---------------------------------------------------------------- class journal
+a = Atlas(1024)
+a.put(4, 4, *cloth(660, 492, '1f4a3a', gold=True, wear=0.9, gap=22))
+a.put(504, 4, *cloth(660, 80, '1b4032', wear=0.9))
+a.put(592, 4, *layers(60, 428))
+a.put(592, 70, *layers(594, 60, False))
+a.put(660, 70, *paper(300, 300))
+a.put(660, 380, *plain(284, 40, 'a3202a', 0.12, 0.55))
+a.save('journal', 0.8)
+pg = Atlas(256)
+pg.put(0, 0, *paper(256, 256, age=0.35))
+pg.save('page', 1.0)
+
+# ---------------------------------------------------------------- museum exhibits
+a = Atlas(1024)
+velvet = felt(250, 300, '4a1018')
+a.put(4, 4, *velvet)
+a.put(310, 4, *wood(250, 400, '2a160c', '6b3f22', '8d5a34', cells=5))
+a.put(716, 4, *wood(120, 300, '1c1009', '2a1810', '3a2418', cells=3))
+a.put(4, 260, *cloth(300, 220, '6b2b20', gold=True, gap=14))
+a.put(230, 260, *cloth(300, 220, '2a4a6b', gold=True, gap=14))
+a.put(456, 260, *cloth(300, 220, '4e5a2a', gold=True, gap=14))
+a.put(682, 260, *layers(60, 338))
+c, r, m, hg = paper(300, 220, 'e6d8b4', 1.0)
+ln = np.zeros((300, 220))
+for y in range(34, 270, 9):  # printed lines, too small to read
+    x = 20
+    while x < 196:
+        w = int(rng.integers(5, 17))
+        ln[y : y + 3, x : min(x + w, 200)] = 1
+        x += w + 4
+    if rng.random() < 0.18:
+        ln[y : y + 3, int(rng.integers(60, 150)) :] = 0
+a.put(682, 326, mix(c, hexc('3a3128'), blur(ln, 0.5) * 0.7), r)
+a.put(906, 326, *plain(100, 100, 'b9bcc0', 0.12, 0.35, 0.95))
+a.put(906, 430, *plain(100, 100, '15100d', 0.2, 0.3))  # black lacquer
+a.put(906, 534, *plain(60, 100, '7a4322', 0.16, 0.35))  # brown beads
+c, r, m, hg = plain(150, 220, 'ece8dc', 0.05, 0.16)  # porcelain with ink stains
+st = smooth(noise(150, 220, 7, 6, 3) + np.linspace(0.18, -0.2, 150)[:, None], 0.66, 0.8)
+a.put(4, 566, mix(c, hexc('2b1a5e'), st * 0.8), r + st * 0.2, m, hg)
+a.put(230, 566, *plain(60, 60, '1a1038', 0.2, 0.5))  # dry ink
+# ribbons: 5 generic stripes
+rb = [('2a4fa0', 'e8e4d8'), ('b3262b', 'e3b44a'), ('2e7d4f', 'e8e4d8'), ('d8a43a', '2a4fa0'), ('6a2a6e', 'e3b44a')]
+for i, (p, q) in enumerate(rb):
+    c = np.ones((100, 60, 3)) * hexc(p)
+    s = [np.s_[:, 26:34], np.s_[:, 8:14], np.s_[:, 18:42], np.s_[:, 40:52], np.s_[:, 28:32]][i]
+    c[s] = hexc(q)
+    if i in (1, 3):
+        c[:, ::-1][s] = hexc(q)
+    k = 0.5 + 0.5 * np.sin(np.arange(100) * np.pi / 1.5)[:, None] * np.ones((1, 60))
+    a.put(300 + i * 66, 566, c * (0.82 + 0.16 * k)[..., None], 0.7, 0.0, k)
+for i, (kind, col) in enumerate([('star', 'c79a3c'), ('laurel', 'b9bcc0'), ('sun', 'a8683a'), ('book', 'c79a3c'), ('star', 'b9bcc0')]):
+    h = relief(180, kind)
+    n = noise(180, 180, 9, 9)
+    c = np.ones((180, 180, 3)) * hexc(col) * (0.55 + 0.5 * h + 0.1 * n)[..., None]
+    a.put(4 + i * 186, 724, mix(c, hexc('2a2118'), np.clip(blur(h, 3) - h, 0, 1) * 1.6), 0.36 + 0.2 * (1 - h) * n, 0.92, h * 5)
+h = relief(110, 'book')
+yy, xx = np.mgrid[0:110, 0:110]
+en = (h < 0.25)[..., None]
+c = np.where(en, hexc('1f4d8c') * (0.85 + 0.25 * noise(110, 110, 6, 6))[..., None], hexc('d0a64a') * (0.7 + 0.4 * h)[..., None])
+a.put(4, 910, c, np.where(en[..., 0], 0.12, 0.3), np.where(en[..., 0], 0.0, 0.92), h * 3)
+a.save('exhibits', 0.9)

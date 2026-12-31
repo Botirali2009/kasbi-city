@@ -70,7 +70,7 @@ async function write(name, atlas, nodes, extra = {}) {
   const mat = (m) => {
     if (mats[m]) return mats[m];
     const x = (mats[m] = doc.createMaterial(m));
-    if (extra[m]) return extra[m](x), x;
+    if (extra[m]) return extra[m](x, doc), x;
     const t = (k) => doc.createTexture(`${atlas}_${k}`).setImage(readFileSync(`${TEX}/${atlas}_${k}.png`)).setMimeType('image/png');
     return x.setBaseColorTexture(t('base')).setMetallicRoughnessTexture(t('orm')).setNormalTexture(t('normal')).setRoughnessFactor(1).setMetallicFactor(1);
   };
@@ -279,4 +279,155 @@ async function write(name, atlas, nodes, extra = {}) {
   p.add(flat, STRAP, N, { keepUv: true });
   p.add(new THREE.TorusGeometry(0.0022, 0.0006, 5, 10), METAL, N, { at: [0.0312, -0.0762, -0.0026] });
   await write('phone_dilnoza', 'phone', [['phone', 'phone', p], ['screen', 'screen', scr]], { screen: (m) => m.setBaseColorFactor([0, 0, 0, 1]).setRoughnessFactor(0.1).setMetallicFactor(0) });
+}
+
+// ================================================================ books: one half = board, paper block and a page that swells near the gutter
+/** Page surface height over the block, x from the gutter (0) to the fore edge (w). */
+const swell = (x, w, b) => b * (Math.pow(Math.max(0, 1 - x / w), 1.4) * 1.55 * (1 - Math.exp((-x / w) * 14)) - 0.9 * Math.exp((-x / w) * 22));
+/** Adds the right (s = 1) or left (s = -1) half of an open book facing +Z: gutter at x = 0, outside of the board at z = 0. */
+function half(P, s, { w, h, bt, t, b, over, atlas: n, cover, sheets, fore, page, pagePart, back }) {
+  const cw = w + over, ch = h + 2 * over, X = 10;
+  const board = slab(cw, ch, bt, Math.min(0.0008, bt / 3));
+  P.add(board, cover, n, { fit: true, axis: 2, at: [s * (cw / 2 + 0.001), 0, bt / 2], shade: 1 });
+  if (back) back(s);
+  const strip = (part, reg, m, quads, o) => {
+    const g = new THREE.BufferGeometry(), v = [], u = [];
+    for (const [a, q, c, d] of quads) for (const k of s > 0 ? [a, q, c, a, c, d] : [a, c, q, a, d, c]) { v.push(k[0] * s, k[1], k[2]); u.push(k[3] ?? 0, k[4] ?? 0); }
+    g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(u, 2)); g.computeVertexNormals();
+    if (o.smooth) { const N = g.attributes.normal; for (let i = 0; i < N.count; i++) { const x = Math.abs(v[i * 3]), e = w * 0.01, sl = (swell(x + e, w, b) - swell(Math.max(0, x - e), w, b)) / (x < e ? e + x : 2 * e); const q = new THREE.Vector3(-sl * s, 0, 1).normalize(); N.setXYZ(i, q.x, q.y, q.z); } }
+    part.add(g, reg, m, { keepUv: true, ...o });
+  };
+  const xs = Array.from({ length: X + 1 }, (_, i) => w * Math.pow(i / X, 1.7)), z = (x) => bt + t + swell(x, w, b), y = h / 2, top = [], ends = [];
+  for (let i = 0; i < X; i++) {
+    const [a, c] = [xs[i], xs[i + 1]], u = (x) => (s > 0 ? x / w : 1 - x / w);
+    top.push([[a, -y, z(a), u(a), 0], [c, -y, z(c), u(c), 0], [c, y, z(c), u(c), 1], [a, y, z(a), u(a), 1]]);
+    ends.push([[a, -y, bt, a / w, 0], [c, -y, bt, c / w, 0], [c, -y, z(c), c / w, 1], [a, -y, z(a), a / w, 1]], [[c, y, bt, c / w, 0], [a, y, bt, a / w, 0], [a, y, z(a), a / w, 1], [c, y, z(c), c / w, 1]]);
+  }
+  strip(pagePart ?? P, pagePart ? [0, 0, 1, 1] : page, pagePart ? 1 : n, top, { smooth: true, shade: (p) => 0.62 + 0.38 * Math.min(1, Math.abs(p.x) / (w * 0.13)) });
+  strip(P, sheets, n, ends, {});
+  strip(P, fore, n, [[[w, -y, bt, 0, 0], [w, y, bt, 0, 1], [w, y, z(w), 1, 1], [w, -y, z(w), 1, 0]]], {});
+}
+const pageMat = (m, doc) => m.setBaseColorTexture(doc.createTexture('page').setImage(readFileSync(`${TEX}/page_base.png`)).setMimeType('image/png')).setRoughnessFactor(0.88).setMetallicFactor(0);
+
+// ================================================================ class journal: turn "front" by 180 degrees about Y (pivot in the page plane) to shut it
+{
+  const N = 1024, COVER = [4, 4, 492, 660], SPINE = [504, 4, 80, 660], SHEETS = [592, 4, 428, 60], FORE = [592, 70, 60, 594], PAPER = [660, 70, 300, 300], RED = [660, 380, 40, 284];
+  const bt = 0.003, t = 0.012, Z = bt + t, o = { w: 0.19, h: 0.2533, bt, t, b: 0.0035, over: 0.006, atlas: N, cover: COVER, sheets: SHEETS, fore: FORE };
+  const front = new Part(), back = new Part(), pl = new Part(), pr = new Part(), so = new Part(), sc = new Part();
+  half(front, -1, { ...o, pagePart: pl });
+  half(back, 1, { ...o, pagePart: pr });
+  // ribbon: down the gutter and out at the bottom
+  const pts = [[0.004, 0.126, 0.0135], [0.0035, 0.0, 0.0140], [0.006, -0.1, 0.0150], [0.0085, -0.127, 0.0158], [0.011, -0.135, 0.0125], [0.0125, -0.15, 0.0075], [0.017, -0.166, 0.006]], v = [], u = [];
+  for (let i = 0; i < pts.length - 1; i++) { const [a, b] = [pts[i], pts[i + 1]], q = [[a[0] - 0.003, a[1], a[2]], [b[0] - 0.003, b[1], b[2]], [b[0] + 0.003, b[1], b[2] + 0.0004], [a[0] + 0.003, a[1], a[2] + 0.0004]]; for (const f of [[0, 1, 2, 0, 2, 3], [0, 2, 1, 0, 3, 2]]) for (const k of f) v.push(...q[k].map((x, j) => x + (j === 2 && f[1] === 2 ? -0.0002 : 0))); }
+  const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); rg.computeVertexNormals();
+  back.add(rg, RED, N);
+  so.add(slab(0.034, 0.2653, 0.003, 0.0008), SPINE, N, { fit: true, axis: 2, at: [0, 0, 0.0008] });
+  // shut: a rounded spine on the hinge side
+  const R = 8, sv = [];
+  const arc = (i) => { const a = -Math.PI / 2 - (i / R) * Math.PI; return [Math.cos(a) * 0.0065 + 0.0015, Z + Math.sin(a) * (Z + 0.0002)]; };
+  for (let i = 0; i < R; i++) { const [x0, z0] = arc(i), [x1, z1] = arc(i + 1), y = 0.13265; for (const p of [[x0, -y, z0], [x1, y, z1], [x1, -y, z1], [x0, -y, z0], [x0, y, z0], [x1, y, z1]]) sv.push(...p); for (const s of [-1, 1]) for (const p of s < 0 ? [[x0, -y, z0], [x1, -y, z1], [0.0015, -y, Z]] : [[x0, y, z0], [0.0015, y, Z], [x1, y, z1]]) sv.push(...p); }
+  for (let i = 0; i < sv.length; i += 9) for (let k = 0; k < 3; k++) [sv[i + 3 + k], sv[i + 6 + k]] = [sv[i + 6 + k], sv[i + 3 + k]];
+  const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(sv, 3)); sg.computeVertexNormals();
+  for (let i = 0; i < sv.length / 3; i++) if (Math.abs(sg.attributes.normal.getY(i)) < 0.5) { const q = new THREE.Vector3((sv[i * 3] - 0.0015) / 0.0065, 0, (sv[i * 3 + 2] - Z) / Z).normalize(); sg.attributes.normal.setXYZ(i, q.x, 0, q.z); }
+  sc.add(sg, SPINE, N, { fit: true, axis: 0 });
+  for (const p of [front, pl]) for (let i = 2; i < p.pos.length; i += 3) p.pos[i] -= Z;
+  await write('class_journal', 'journal', [['back', 'journal', back], ['page_right', 'page_right', pr, [0, 0, 0], 'back'], ['front', 'journal', front, [0, 0, Z]], ['page_left', 'page_left', pl, [0, 0, 0], 'front'], ['spine_open', 'journal', so], ['spine_shut', 'journal', sc]], { page_left: pageMat, page_right: pageMat });
+}
+
+// ================================================================ museum exhibits, each standing on its own origin
+{
+  const N = 1024, VELVET = [4, 4, 300, 250], WOOD = [310, 4, 400, 250], DARKW = [716, 4, 300, 120], C1 = [4, 260, 220, 300], C2 = [230, 260, 220, 300], C3 = [456, 260, 220, 300], SHEETS = [682, 260, 338, 60], PRINT = [682, 326, 220, 300], STEEL = [906, 326, 100, 100], BLACK = [906, 430, 100, 100], BROWN = [906, 534, 100, 60], CHINA = [4, 566, 220, 150], INK = [230, 566, 60, 60], RIB = (i) => [300 + i * 66, 566, 60, 100], FACE = (i) => [4 + i * 186, 724, 180, 180], BADGE = [4, 910, 110, 110];
+  const nodes = [], M4 = THREE.Matrix4;
+  const M = (x, y, z, rx = 0, ry = 0, rz = 0) => new M4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz)), new THREE.Vector3(1, 1, 1));
+  {
+    // medals pinned to a sloped velvet cushion
+    const p = new Part(), W = 0.5, L = 0.17, sl = 0.62, T = M(0, 0.016, 0.075, -Math.PI / 2 + sl).multiply(M(0, L / 2, 0));
+    const c = new THREE.BoxGeometry(W, L, 0.024, 10, 6, 1), q = c.attributes.position;
+    for (let i = 0; i < q.count; i++) if (q.getZ(i) > 0) { const a = Math.max(Math.abs(q.getX(i)) / (W / 2) * 1.0, 0), b = Math.abs(q.getY(i)) / (L / 2); q.setZ(i, 0.012 - 0.012 * Math.max(Math.pow(a, 14), Math.pow(b, 8))); }
+    c.computeVertexNormals();
+    p.add(c, VELVET, N, { m: T, ppm: 520 });
+    p.add(box(W - 0.06, 0.09, 0.01), DARKW, N, { m: M(0, 0.045, -0.052, -0.12), grain: true });
+    p.add(slab(W + 0.01, 0.012, 0.19, 0.002), DARKW, N, { at: [0, 0.006, -0.005], grain: true });
+    for (let i = 0; i < 5; i++) {
+      const at = (x, y, z, rz = 0) => T.clone().multiply(M((i - 2) * 0.092 + x, y + (i % 2 ? -0.004 : 0.004), 0.0125 + z, 0, 0, rz));
+      const r = 0.0185 + (i === 2 ? 0.002 : 0);
+      const s = new THREE.Shape([[-0.016, 0.026], [0.016, 0.026], [0.016, -0.006], [0, -0.02], [-0.016, -0.006]].map((v) => new THREE.Vector2(...v)));
+      p.add(new THREE.ExtrudeGeometry(s, { depth: 0.0014, bevelEnabled: false }), RIB(i), N, { fit: true, axis: 2, m: at(0, 0.035, 0) });
+      p.add(slab(0.034, 0.005, 0.003, 0.001), STEEL, N, { m: at(0, 0.061, 0.0012) });
+      p.add(new THREE.TorusGeometry(0.0042, 0.0008, 5, 12), STEEL, N, { m: at(0, 0.0125, 0.0016) });
+      const tilt = [0.06, -0.09, 0.03, 0.1, -0.05][i];
+      const disc = new THREE.LatheGeometry([[0, 0.0034], [r * 0.9, 0.0034], [r, 0.0028], [r, 0.0004], [r * 0.95, 0]].map((v) => new THREE.Vector2(...v)).reverse(), 28).applyMatrix4(rot(Math.PI / 2));
+      p.add(disc, FACE(i), N, { fit: true, axis: 2, m: at(0, 0.0095 - r, 0, tilt) });
+    }
+    nodes.push(['medals', 'exhibits', p]);
+  }
+  const book = { bt: 0.0025, over: 0.004, atlas: N, sheets: SHEETS, fore: [682, 260, 60, 60], page: PRINT };
+  {
+    const p = new Part(), q = new Part();
+    for (const s of [-1, 1]) half(q, s, { ...book, w: 0.142, h: 0.212, t: s < 0 ? 0.009 : 0.015, b: 0.005, cover: C3 });
+    // the two sides are not equally thick: lay it flat on the felt
+    const f = new THREE.BufferGeometry(); f.setAttribute('position', new THREE.Float32BufferAttribute(q.pos, 3)); f.setAttribute('normal', new THREE.Float32BufferAttribute(q.nor, 3)); f.applyMatrix4(rot(-Math.PI / 2));
+    p.pos = [...f.attributes.position.array]; p.nor = [...f.attributes.normal.array]; p.uv = q.uv; p.col = q.col;
+    nodes.push(['book_open', 'exhibits', p]);
+  }
+  {
+    // two shut books, one on the other
+    const p = new Part();
+    for (const [cover, w, h, th, y, a, x] of [[C2, 0.16, 0.225, 0.036, 0, 0.12, 0], [C1, 0.142, 0.205, 0.028, 0.0365, -0.2, 0.004]]) {
+      const m = (dx, dy, dz) => M(x, y, 0, 0, a).multiply(M(dx, dy, dz));
+      for (const k of [0, 1]) p.add(slab(w, h, 0.0028, 0.0008).applyMatrix4(rot(k ? -Math.PI / 2 : Math.PI / 2)), cover, N, { fit: true, axis: 1, m: m(0, k ? th - 0.0014 : 0.0014, 0) });
+      p.add(box(w - 0.006, th - 0.005, h - 0.01), SHEETS, N, { m: m(-0.002, th / 2, 0), fit: true, turn: false });
+      const sp = new THREE.CylinderGeometry(th / 2, th / 2, h, 10, 1, false, Math.PI, Math.PI).applyMatrix4(new M4().makeScale(0.42, 1, 1)).applyMatrix4(rot(Math.PI / 2));
+      p.add(sp, [cover[0] + 60, cover[1] + 40, 60, 220], N, { m: m(-w / 2 + 0.001, th / 2, 0), axis: 0, fit: true, turn: true });
+    }
+    nodes.push(['book_stack', 'exhibits', p]);
+  }
+  {
+    // school abacus leaning on its foot
+    const p = new Part(), W = 0.36, H = 0.27, T = M(0, 0.004, 0.03, -0.24), w = (g, x, y, z) => p.add(g, WOOD, N, { grain: true, m: T.clone().multiply(M(x, y, z)), ppm: 900 });
+    for (const s of [-1, 1]) { w(slab(0.02, H, 0.024, 0.003), s * (W / 2 - 0.01), H / 2, 0); w(slab(W - 0.04, 0.02, 0.022, 0.003), 0, H / 2 + s * (H / 2 - 0.01), 0); }
+    p.add(slab(0.05, 0.2, 0.008, 0.002), WOOD, N, { grain: true, m: M(0, 0.094, -0.085, 0.36) });
+    const bead = [[0.002, -0.0052], [0.0088, -0.0026], [0.0088, 0.0026], [0.002, 0.0052]].map((v) => new THREE.Vector2(...v));
+    for (let i = 0; i < 9; i++) {
+      const y = 0.034 + i * 0.0252, n = i === 2 ? 4 : 10, out = [0, 3, 1, 0, 6, 0, 2, 0, 1][i];
+      p.add(new THREE.CylinderGeometry(0.0011, 0.0011, W - 0.04, 5, 1, true).applyMatrix4(rot(0, 0, Math.PI / 2)), STEEL, N, { m: T.clone().multiply(M(0, y, 0)) });
+      for (let k = 0; k < n; k++) {
+        const x = k < n - out ? 0.152 - k * 0.0112 : -0.152 + (n - 1 - k) * 0.0112;
+        p.add(new THREE.LatheGeometry(bead, 8).applyMatrix4(rot(0, 0, Math.PI / 2)), n === 10 && (k === 4 || k === 5) ? BLACK : BROWN, N, { m: T.clone().multiply(M(x, y, 0)), ppm: 1500 });
+      }
+    }
+    nodes.push(['abacus', 'exhibits', p]);
+  }
+  {
+    // porcelain inkwell with dry ink and a dip pen on a small stand
+    const p = new Part();
+    p.add(slab(0.2, 0.12, 0.016, 0.003).applyMatrix4(rot(-Math.PI / 2)), DARKW, N, { at: [0, 0.008, 0], grain: true });
+    const pot = [[0.0, 0.0], [0.028, 0.0], [0.032, 0.004], [0.033, 0.02], [0.029, 0.036], [0.022, 0.043], [0.0165, 0.045], [0.0135, 0.043], [0.0095, 0.03], [0.0088, 0.024]].map((v) => new THREE.Vector2(...v));
+    p.add(new THREE.LatheGeometry(pot, 24), CHINA, N, { keepUv: true, at: [-0.045, 0.016, -0.012], shade: (v) => 0.75 + 0.25 * Math.min(1, (v.y - 0.016) / 0.012) });
+    p.add(new THREE.CircleGeometry(0.0125, 14).applyMatrix4(rot(-Math.PI / 2)), INK, N, { at: [-0.045, 0.0165 + 0.036, -0.012] });
+    for (const x of [0.01, 0.07]) p.add(slab(0.008, 0.016, 0.03, 0.002), DARKW, N, { at: [x, 0.023, 0.018] });
+    const lie = M(0.04, 0.0345, 0.018, 0, 0.0, -Math.PI / 2 - 0.03);
+    p.add(new THREE.LatheGeometry([[0.0, -0.078], [0.0018, -0.077], [0.003, -0.05], [0.0036, 0.03], [0.0042, 0.05], [0.0034, 0.052]].map((v) => new THREE.Vector2(...v)), 10), WOOD, N, { m: lie, grain: true });
+    p.add(new THREE.CylinderGeometry(0.0034, 0.0036, 0.012, 10, 1, true), STEEL, N, { m: lie.clone().multiply(M(0, 0.057, 0)) });
+    p.add(new THREE.CylinderGeometry(0.0003, 0.0026, 0.026, 6, 1, true).applyMatrix4(new M4().makeScale(1, 1, 0.45)), STEEL, N, { m: lie.clone().multiply(M(0, 0.075, 0)), shade: 0.7 });
+    nodes.push(['inkwell', 'exhibits', p]);
+  }
+  {
+    const p = new Part(), T = M(0, 0.0, 0.0);
+    p.add(new THREE.ExtrudeGeometry(new THREE.Shape([[-0.03, 0], [0.03, 0], [0.012, 0.07], [-0.02, 0.07]].map((v) => new THREE.Vector2(...v))), { depth: 0.08, bevelThickness: 0.002, bevelSize: 0.002, bevelSegments: 1 }).translate(0, 0.002, -0.04).applyMatrix4(rot(0, -Math.PI / 2)), WOOD, N, { m: T, ppm: 900 });
+    const a = Math.atan2(0.018, 0.07);
+    const d = new THREE.LatheGeometry([[0, 0.0032], [0.019, 0.0032], [0.021, 0.0022], [0.021, 0]].map((v) => new THREE.Vector2(...v)).reverse(), 26).applyMatrix4(rot(Math.PI / 2));
+    p.add(d, BADGE, N, { fit: true, axis: 2, m: M(0, 0.04, 0.0232, -a) });
+    nodes.push(['school_badge', 'exhibits', p]);
+  }
+  {
+    const p = new Part(), q = new Part(), T = M(0, 0.002, 0.03, -0.22), W = 0.24, H = 0.18, f = 0.02;
+    const at = (x, y, z) => T.clone().multiply(M(x, y + H / 2, z));
+    for (const s of [-1, 1]) { p.add(slab(f, H, 0.014, 0.004), DARKW, N, { m: at(s * (W - f) / 2, 0, 0), grain: true }); p.add(slab(W - 2 * f, f, 0.014, 0.004), DARKW, N, { m: at(0, s * (H - f) / 2, 0), grain: true }); }
+    p.add(box(W - 0.01, H - 0.01, 0.003), DARKW, N, { m: at(0, 0, -0.006), shade: 0.6 });
+    p.add(slab(0.05, 0.15, 0.004, 0.001), DARKW, N, { m: M(0, 0.0705, -0.05, 0.36), shade: 0.7 });
+    q.add(plane(W - 2 * f, H - 2 * f), [0, 0, 1, 1], 1, { keepUv: true, m: at(0, 0, 0.001) });
+    nodes.push(['photo_frame', 'exhibits', p], ['photo', 'photo', q, [0, 0, 0], 'photo_frame']);
+  }
+  await write('museum_exhibits', 'exhibits', nodes, { photo: pageMat });
 }

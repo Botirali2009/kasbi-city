@@ -83,7 +83,7 @@ import {
   H_TURSUNOY_WHAT,
   H_UNKNOWN_KNOWN,
 } from './halqaStory';
-import { chatThumb, journalImage, journalThumb, makeJournalCover, makeJournalSpread, scarfLabelImage, scarfThumb, shelfImage, shelfThumb } from './canvasArt';
+import { chatThumb, journalImage, journalThumb, makeJournalLabel, makeJournalSpread, scarfLabelImage, scarfThumb, shelfImage, shelfThumb } from './canvasArt';
 import { BAG_LINES, CLASS_LIST, CLUE_THOUGHTS, LIST_THOUGHT, NOTE_THOUGHT, NOTEBOOK_THOUGHT } from './story';
 import { BY_COUNT, CALL, INTRO, lineDur, ON_MISTAKE, UNKNOWN_SMS, MORNING_SMS, MORNING_THOUGHT, type Line, type PhoneState } from './story';
 
@@ -163,6 +163,13 @@ const LIGHT_I = 9;
 const EYE = 1.62;
 const WALK = 2.1;
 const RUN = 3.5;
+
+/** Class journal: 0 shut, 1 lying open (a shallow V). */
+function turnJournal(model: THREE.Object3D, open: number) {
+  model.getObjectByName('front')!.rotation.y = THREE.MathUtils.lerp(Math.PI, 0.32, open);
+  model.getObjectByName('spine_shut')!.visible = open < 0.5;
+  model.getObjectByName('spine_open')!.visible = open >= 0.5;
+}
 
 export class NavbatchiGame {
   private renderer: THREE.WebGLRenderer;
@@ -293,6 +300,7 @@ export class NavbatchiGame {
   /** The class journal on the desk, and the open copy you hold up to read (attached to the camera). */
   private journalDesk: THREE.Object3D | null = null;
   private journalHeld: THREE.Group | null = null;
+  private journalModel: THREE.Object3D | null = null;
   private journalK = 0;
   private journalWant = 0;
   private hClockText = '';
@@ -1427,15 +1435,25 @@ export class NavbatchiGame {
       const station = { x: tx, y: 0, z: tz, yaw: Math.PI / 2, seed: 2 };
       g.add(buildTeacherAndBoards({ rooms: [], teacherStations: [station], smartBoards: [], liveClocks: [] }, { desk: deskM }, 'low').group);
       this.finalObstacles.push({ minX: tx - 0.76, maxX: tx + 0.76, minZ: tz - 0.38, maxZ: z1 });
-      const cover = makeJournalCover();
-      const book = new THREE.Mesh(
-        new THREE.BoxGeometry(0.26, 0.03, 0.34),
-        [legM, legM, new THREE.MeshStandardMaterial({ map: cover, roughness: 0.7 }), legM, legM, legM],
-      );
-      book.position.set(tx - 0.52, 0.773, tz - 0.02);
+      const book = new THREE.Group();
+      book.position.set(tx - 0.52, 0.758, tz - 0.02);
       book.rotation.y = Math.PI + 0.15;
       g.add(book);
       this.journalDesk = book;
+      void loadProp('class_journal.glb')
+        .then((model) => {
+          if (this.disposed) return;
+          const label = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 0.069), new THREE.MeshStandardMaterial({ map: makeJournalLabel(), roughness: 0.8 }));
+          label.position.set(-0.1, 0.035, -0.0153);
+          label.rotation.y = Math.PI;
+          model.getObjectByName('front')!.add(label);
+          this.journalModel = model.clone();
+          turnJournal(model, 0);
+          model.rotation.x = -Math.PI / 2;
+          model.position.x = -0.1;
+          book.add(model);
+        })
+        .catch(() => undefined);
       this.journalPos.set(tx - 0.52, 0.773, tz - 0.02);
     }
     // your backpack on the first desk by the door
@@ -1668,30 +1686,27 @@ export class NavbatchiGame {
   private hUpdateJournal(dt: number) {
     if (this.journalWant === 0 && this.journalK === 0) return;
     if (!this.journalHeld) {
-      const { left, right } = makeJournalSpread();
+      if (!this.journalModel) return;
+      const spread = makeJournalSpread();
       const g = new THREE.Group();
-      const pw = 0.19, ph = 0.253;
-      const coverM = new THREE.MeshStandardMaterial({ color: 0x1f4a3a, roughness: 0.7 });
-      for (const [tex, sx] of [
-        [left, -1],
-        [right, 1],
+      for (const [name, map] of [
+        ['page_left', spread.left],
+        ['page_right', spread.right],
       ] as const) {
-        const half = new THREE.Group();
-        const page = new THREE.Mesh(new THREE.PlaneGeometry(pw, ph), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.85 }));
-        page.position.x = (sx * pw) / 2;
-        const board = new THREE.Mesh(new THREE.BoxGeometry(pw + 0.01, ph + 0.012, 0.004), coverM);
-        board.position.set((sx * (pw + 0.01)) / 2, 0, -0.004);
-        half.add(page, board);
-        half.rotation.y = -sx * 0.16;
-        g.add(half);
+        map.flipY = false;
+        const material = new THREE.MeshStandardMaterial({ map, roughness: 0.85 });
+        this.journalModel.getObjectByName(name)!.traverse((o) => ((o as THREE.Mesh).material = material));
       }
+      // the page plane, not the back cover, sits where the camera expects it
+      this.journalModel.position.z = -0.018;
+      g.add(this.journalModel);
       g.traverse((o) => ((o as THREE.Mesh).renderOrder = 12));
       g.visible = false;
       this.camera.add(g);
       this.journalHeld = g;
     }
     const g = this.journalHeld;
-    const speed = 1 / 0.6;
+    const speed = 1 / 0.9;
     this.journalK = this.journalWant ? Math.min(1, this.journalK + dt * speed) : Math.max(0, this.journalK - dt * speed);
     const k = this.journalK;
     const e = k * k * (3 - 2 * k);
@@ -1701,8 +1716,11 @@ export class NavbatchiGame {
     const dist = Math.max(0.31, fitW);
     // held a little above the subtitles
     const y = this.camera.aspect < 0.8 ? -0.005 : 0.022;
-    g.position.set(0.12 * (1 - e), y - 0.42 * (1 - e), -dist - 0.05 * (1 - e));
-    g.rotation.set(-0.2 - 0.9 * (1 - e), 0.25 * (1 - e), 0.15 * (1 - e));
+    // it comes up shut and opens in front of you
+    const open = THREE.MathUtils.smoothstep(k, 0.4, 1);
+    if (this.journalModel) turnJournal(this.journalModel, open);
+    g.position.set(0.12 * (1 - e) - 0.1 * (1 - open), y - 0.42 * (1 - e), -dist - 0.05 * (1 - e) - 0.1 * Math.sin(open * Math.PI));
+    g.rotation.set(-0.2 - 0.9 * (1 - e), -0.16 * open + 0.25 * (1 - e), 0.15 * (1 - e));
     g.visible = k > 0.01;
     if (this.journalDesk) this.journalDesk.visible = k < 0.05;
   }

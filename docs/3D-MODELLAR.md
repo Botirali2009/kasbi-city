@@ -291,6 +291,7 @@ Technical rules, follow all of them:
 ### 8. Sinf jurnali (11-B)
 
 - **Fayl:** `public/models/story/props/class_journal.glb`
+- **Holat:** tayyor, kod bilan yasalgan, 202-xonaga ulangan: `front` obyekti burilib ochiladi, kodda `turnJournal()` (2026-12-31). Ochiq saytdagi `heldItems.ts` jurnali hali eski. Skriptlar: `docs/tools/props/`.
 - **Qayerda:** 202-xona, o'qituvchi stoli; qo'lda ochib o'qiladi. Ochiq saytda ham qo'lda ushlanadigan jurnalga ishlatsa bo'ladi.
 - **Kod:** `NavbatchiGame.ts` → `buildFinalRoom()` (`journalDesk`), `hUpdateJournal()`; `src/world/heldItems.ts` (6-qism).
 - **O'lcham (kenglik x balandlik x chuqurlik):** 0,21 x 0,03 x 0,28 m
@@ -427,6 +428,7 @@ Technical rules, follow all of them:
 ### 13. Vitrina ichidagi eksponatlar
 
 - **Fayl:** `public/models/story/museum/museum_exhibits.glb`
+- **Holat:** tayyor, kod bilan yasalgan, 110-muzeydagi ikki vitrinaga joylangan, kartochkalari `makeExhibitCard()` (2026-12-31). Skriptlar: `docs/tools/props/`.
 - **Qayerda:** 110-muzey vitrinalari ichida.
 - **Kod:** `guardRoom.ts` → muzey bloki (`medals`, `bookMats`). Hozir medallar rasm, kitoblar quti.
 - **O'lcham (kenglik x balandlik x chuqurlik):** 1,30 x 0,35 x 0,45 m
