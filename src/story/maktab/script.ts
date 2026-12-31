@@ -1,0 +1,25 @@
+import { BY_COUNT, INTRO, ON_MISTAKE, type Line } from '../navbatchi/story';
+
+/** Ergash aka at the reception desk. The rule names the stairs, because here they are the way on and the way back. */
+export const START: Line[] = [
+  ...INTRO.slice(0, 4),
+  { who: 'guard', via: 'voice', text: "Bir gapni eslab qol: tepada g'alati narsa ko'rsang, yon zinadan yuqoriga chiq. Hammasi joyida bo'lsa, narigi zinadan pastga tush." },
+  INTRO[5],
+  { who: 'guard', via: 'voice', text: "Ko'rsang, o'zing bilasan. Devordagi raqam yigirmaga yetsa, xonang o'sha yerda bo'ladi." },
+  { who: 'guard', via: 'voice', text: "Zina ro'paramda, tepaga chiq. Men shu stolda o'tiraman, kerak bo'lsa interkomdan aytaman." },
+];
+
+export const COUNT_LINES: Record<number, Line[] | 'sms'> = {
+  1: BY_COUNT[1],
+  2: BY_COUNT[2],
+  3: BY_COUNT[3],
+  5: 'sms',
+  7: [{ who: 'me', via: 'thought', text: "Bo'r bilan belgi qo'yaman. Adashsam ham, shu yerdan boshlayman." }],
+  10: BY_COUNT[5],
+  12: BY_COUNT[6],
+  14: [{ who: 'me', via: 'thought', text: "Yana bitta belgi. Endi ortga qaytmayman." }],
+  19: BY_COUNT[7],
+};
+
+export const MISTAKE_LINES: Line[] = ON_MISTAKE;
+export const MARK_LINE: Line = { who: 'me', via: 'thought', text: "Belgim joyida... raqam nolga emas, belgimga qaytdi." };

@@ -1,0 +1,196 @@
+import * as THREE from 'three';
+
+/*
+ * Night light of the school. Real lights are expensive on a phone, so the corridor tubes and the stair lamps are
+ * worked out inside the material shader: every tube of the corridor can be dimmed, coloured or switched off on its
+ * own, light does not pass through walls, and the whole 65 m corridor costs the same as four lamps.
+ */
+export const LAMPS = 11;
+export const lampX = (i: number) => -30 + 6 * i;
+/** Night duty: every other tube is on. */
+export const NIGHT_LAMPS: number[] = Array.from({ length: LAMPS }, (_, i) => (i % 2 === 0 ? 1 : 0));
+
+const PARS = /* glsl */ `
+varying vec3 vNightW;
+uniform float uLamp[${LAMPS}];
+uniform vec3 uTint[${LAMPS}];
+uniform float uFloor[3];
+uniform float uSconce;
+uniform float uAtrium;
+uniform float uPower;
+uniform vec3 uMoon;
+float nStair(vec3 q) {
+  float ax = abs(q.x);
+  return q.z < -1.5 && q.z > -7.6 && ((ax > 26.95 && ax < 32.8) || (q.x > 1.55 && q.x < 6.45)) ? 1.0 : 0.0;
+}
+float nAtrium(vec3 q) { return abs(q.x) < 6.05 && q.z > 1.45 && q.z < 7.3 ? 1.0 : 0.0; }
+float nCorridor(vec3 q) {
+  if (abs(q.z) < 1.64) return 1.0 - smoothstep(33.0, 41.0, abs(q.x));
+  return max(nStair(q) * smoothstep(3.5, 1.6, -q.z), nAtrium(q));
+}
+float nStairLampX(vec3 q) { return q.x < -20.0 ? -29.9 : q.x < 10.0 ? 4.05 : 29.9; }
+float nGlow(vec3 q) {
+  if (abs(q.z) < 1.64 && abs(q.x) < 33.0) {
+    int i = int(clamp(floor((q.x + 33.0) / 6.0), 0.0, ${LAMPS - 1}.0));
+    int f = int(clamp(floor((q.y - 0.5) / 3.5), 0.0, 2.0));
+    return uLamp[i] * uFloor[f] * uPower;
+  }
+  if (nStair(q) > 0.5) return uSconce * uPower;
+  if (nAtrium(q) > 0.5) return 0.0;
+  return q.z > 7.45 || abs(q.x) > 72.0 ? 1.0 : 0.0;
+}
+`;
+
+const LIGHT = /* glsl */ `
+#ifdef RE_Direct
+{
+  vec3 nN = inverseTransformDirection(geometryNormal, viewMatrix);
+  vec3 q = vNightW + nN * 0.07;
+  vec3 warm = vec3(1.0, 0.93, 0.78);
+  vec3 bounce = vec3(0.0);
+  float cor = nCorridor(q);
+  if (cor > 0.0) {
+    float fk = clamp(floor((q.y - 0.5) / 3.5), 0.0, 2.0);
+    float fy = 0.75 + 3.5 * fk;
+    float level = uFloor[int(fk)] * uPower * cor;
+    float i0 = floor((q.x + 30.0) / 6.0);
+    for (int k = -1; k <= 2; k++) {
+      float fi = i0 + float(k);
+      if (fi < 0.0 || fi > ${LAMPS - 1}.0) continue;
+      int i = int(fi);
+      float on = uLamp[i] * level;
+      if (on <= 0.001) continue;
+      vec3 to = vec3(-30.0 + 6.0 * fi, fy + 3.12, 0.0) - q;
+      float d2 = dot(to, to);
+      float w = clamp(1.0 - pow(abs(to.x) / 11.0, 4.0), 0.0, 1.0);
+      w *= w;
+      vec3 L = to / sqrt(d2);
+      vec3 col = warm * uTint[i] * on * w;
+      IncidentLight nl;
+      nl.color = col * 6.2 * pow(max(L.y, 0.0), 0.6) / (d2 + 0.7);
+      nl.direction = (viewMatrix * vec4(L, 0.0)).xyz;
+      nl.visible = true;
+      RE_Direct(nl, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+      bounce += col * 0.62 / (1.0 + to.x * to.x * 0.3);
+    }
+  }
+  if (nStair(q) > 0.5) {
+    float base = floor((q.y - 0.75 - 1.6) / 3.5);
+    for (int k = -1; k <= 1; k++) {
+      vec3 to = vec3(nStairLampX(q), 0.75 + 3.5 * (base + float(k)) + 3.9, -6.85) - q;
+      float low = -to.y;
+      if (q.z < -5.95 && (low > 1.25 || low < -2.4)) continue;
+      float w = 1.0 - smoothstep(2.3, 3.6, abs(low));
+      if (w <= 0.0) continue;
+      float d2 = dot(to, to);
+      vec3 L = to / sqrt(d2);
+      vec3 col = vec3(1.0, 0.84, 0.6) * uSconce * uPower * w;
+      IncidentLight nl;
+      nl.color = col * 3.4 / (d2 + 0.6);
+      nl.direction = (viewMatrix * vec4(L, 0.0)).xyz;
+      nl.visible = true;
+      RE_Direct(nl, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+      bounce += col * 0.35 / (1.0 + d2 * 0.12);
+    }
+  }
+  if (nAtrium(q) > 0.5 && q.y < 10.8) {
+    // one lamp left on over the desk, the rest of the lobby is dark
+    vec3 to = vec3(-4.4, 3.55, 5.0) - q;
+    float d2 = dot(to, to);
+    vec3 L = to / sqrt(d2);
+    IncidentLight nl;
+    nl.color = vec3(1.0, 0.86, 0.64) * uAtrium * uPower * 2.7 / (d2 + 0.9);
+    nl.direction = (viewMatrix * vec4(L, 0.0)).xyz;
+    nl.visible = true;
+    RE_Direct(nl, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+    bounce += vec3(1.0, 0.86, 0.66) * uAtrium * uPower * (0.012 + 0.12 / (1.0 + d2 * 0.25));
+  }
+  if (q.z > 7.45) {
+    IncidentLight nl;
+    nl.color = uMoon;
+    nl.direction = normalize((viewMatrix * vec4(0.45, 0.8, 0.4, 0.0)).xyz);
+    nl.visible = true;
+    RE_Direct(nl, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+  }
+  // corners where floor, walls and ceiling meet are darker
+  float ao = 1.0;
+  if (abs(q.z) < 1.64) {
+    float h = mod(q.y - 0.75, 3.5);
+    if (abs(nN.y) > 0.7) ao = 1.0 - 0.5 * exp(-(1.5 - min(abs(q.z), 1.5)) * 6.0);
+    else ao = 1.0 - 0.45 * exp(-h * 5.0) - 0.3 * exp(-max(3.25 - h, 0.0) * 6.0);
+  }
+  RE_IndirectDiffuse(bounce * ao, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+  reflectedLight.directDiffuse *= ao;
+  reflectedLight.indirectSpecular *= 0.35 + 0.65 * clamp(dot(bounce, vec3(0.5)), 0.0, 1.0);
+}
+#endif
+`;
+
+export class NightLight {
+  readonly lamp = { value: NIGHT_LAMPS.slice() };
+  readonly tint = { value: Array.from({ length: LAMPS }, () => new THREE.Vector3(1, 1, 1)) };
+  readonly floor = { value: [0.55, 1, 0.5] };
+  readonly sconce = { value: 1 };
+  readonly atrium = { value: 1 };
+  readonly power = { value: 1 };
+  readonly moon = { value: new THREE.Vector3(0.16, 0.2, 0.3) };
+  private done = new WeakSet<THREE.Material>();
+
+  /** Teach every lit material under `root` the night light. `lampMats` glow only where their own lamp is on. */
+  patch(root: THREE.Object3D, lampMats?: Set<THREE.Material>): void {
+    root.traverse((o) => {
+      const m = (o as THREE.Mesh).material;
+      if (!m) return;
+      for (const mat of Array.isArray(m) ? m : [m]) this.patchMaterial(mat, lampMats?.has(mat) ?? false);
+    });
+  }
+
+  private patchMaterial(mat: THREE.Material, lamp: boolean): void {
+    if (this.done.has(mat)) return;
+    this.done.add(mat);
+    const lit = mat as THREE.MeshStandardMaterial;
+    if (!(lit.isMeshStandardMaterial || (mat as THREE.MeshLambertMaterial).isMeshLambertMaterial || (mat as THREE.MeshPhongMaterial).isMeshPhongMaterial)) return;
+    const before = mat.onBeforeCompile;
+    const key = mat.customProgramCacheKey();
+    mat.customProgramCacheKey = () => `${key}|night${lamp ? 'L' : ''}`;
+    mat.onBeforeCompile = (shader, renderer) => {
+      before.call(mat, shader, renderer);
+      Object.assign(shader.uniforms, {
+        uLamp: this.lamp,
+        uTint: this.tint,
+        uFloor: this.floor,
+        uSconce: this.sconce,
+        uAtrium: this.atrium,
+        uPower: this.power,
+        uMoon: this.moon,
+      });
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vNightW;')
+        .replace(
+          '#include <project_vertex>',
+          `#include <project_vertex>
+          vec4 nightW = vec4(transformed, 1.0);
+          #ifdef USE_INSTANCING
+            nightW = instanceMatrix * nightW;
+          #endif
+          vNightW = (modelMatrix * nightW).xyz;`,
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>\n${PARS}`)
+        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>\n${LIGHT}`);
+      if (lamp)
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <emissivemap_fragment>',
+          '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= nGlow(vNightW + vec3(0.0, -0.05, 0.0)) * 1.6;',
+        );
+    };
+    mat.needsUpdate = true;
+  }
+
+  reset(): void {
+    this.lamp.value.splice(0, LAMPS, ...NIGHT_LAMPS);
+    this.tint.value.forEach((v) => v.set(1, 1, 1));
+    this.sconce.value = 1;
+    this.power.value = 1;
+  }
+}

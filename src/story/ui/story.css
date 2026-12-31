@@ -1,0 +1,116 @@
+@font-face { font-family: "Barlow Condensed"; font-weight: 500; font-display: swap; src: url("./fonts/barlow-condensed-latin-500-normal.woff2") format("woff2"); }
+@font-face { font-family: "Barlow Condensed"; font-weight: 600; font-display: swap; src: url("./fonts/barlow-condensed-latin-600-normal.woff2") format("woff2"); }
+
+/* The look of the story game: night corridor, white paint, the blue of the school's door plates, the red of its number board. */
+.st {
+  --ink: #06080b;
+  --paper: #eceae4;
+  --dim: rgba(236, 234, 228, 0.62);
+  --plate: #15307f;
+  --led: #ff4a32;
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: var(--ink);
+  color: var(--paper);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: none;
+}
+:where(.st button) { color: inherit; font: inherit; text-align: left; }
+.st button:focus { outline: none; }
+.st button:focus-visible { outline: 2px solid var(--paper); outline-offset: 4px; }
+.st-head { font-family: "Barlow Condensed", system-ui, sans-serif; font-weight: 600; }
+
+/* ---- home */
+.st-bg { position: absolute; inset: 0; background-size: cover; background-position: 50% 45%; }
+.st-bg-b { opacity: 0; animation: st-blink 19s steps(1, end) infinite; animation-delay: 5s; }
+.st-shade { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(4, 6, 9, 0.86), rgba(4, 6, 9, 0.5) 38%, rgba(4, 6, 9, 0) 62%), linear-gradient(0deg, rgba(4, 6, 9, 0.6), transparent 40%); }
+@keyframes st-blink {
+  0%, 62% { opacity: 0; }
+  62.4% { opacity: 1; }
+  62.8% { opacity: 0; }
+  63.4% { opacity: 1; }
+  66% { opacity: 0; }
+  66.4% { opacity: 1; }
+  66.7%, 100% { opacity: 0; }
+}
+.st-home {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(210px, 290px);
+  align-items: end;
+  gap: 40px;
+  padding: max(28px, 7vh) max(28px, env(safe-area-inset-right), 6vw) max(26px, 8vh) max(28px, env(safe-area-inset-left), 6vw);
+}
+.st-title { font-size: clamp(52px, min(11.5vw, 21vh), 148px); line-height: 0.86; letter-spacing: -0.012em; margin: 0 0 clamp(16px, 5vh, 46px) -0.04em; text-wrap: balance; }
+
+.st-menu { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.st-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 46px;
+  padding: 0 18px 0 0;
+  font-family: "Barlow Condensed", system-ui, sans-serif;
+  font-weight: 500;
+  font-size: clamp(23px, 3.4vh, 31px);
+  color: var(--dim);
+  transition: color 0.15s, transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.st-item.is-main { color: var(--paper); font-weight: 600; font-size: clamp(27px, 4.4vh, 40px); min-height: 54px; }
+.st-item:hover, .st-item:focus-visible { color: var(--paper); transform: translateX(8px); }
+.st-item:active { transform: translateX(4px); }
+
+/* ---- chapters, as the plates on the school's doors */
+.st-plates { display: flex; flex-direction: column; gap: 10px; }
+.st-plate { display: flex; align-items: stretch; height: 58px; border-radius: 3px; overflow: hidden; background: #e9e8e3; color: #14181f; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45); }
+.st-plate b { flex: 0 0 52px; display: flex; align-items: center; justify-content: center; background: var(--plate); color: #fff; font-size: 30px; font-weight: 600; }
+.st-plate span { flex: 1; align-self: center; padding: 0 14px; font-size: 21px; line-height: 1.05; }
+.st-plate svg { align-self: center; margin-right: 14px; flex: none; }
+.st-plate.is-shut { background: rgba(186, 189, 196, 0.2); color: rgba(236, 234, 228, 0.6); box-shadow: none; }
+.st-plate.is-shut b { background: rgba(38, 56, 112, 0.6); color: rgba(255, 255, 255, 0.6); }
+
+/* ---- inside the game */
+.st-caption { position: absolute; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 70px max(20px, 18vw) max(24px, 7vh); background: linear-gradient(0deg, rgba(4, 6, 9, 0.78), rgba(4, 6, 9, 0.42) 55%, transparent); pointer-events: none; }
+.st-caption p { max-width: 760px; margin: 0; font-size: clamp(17px, 2.5vh, 22px); line-height: 1.4; text-align: center; text-wrap: balance; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9); }
+.st-caption p .st-head { font-size: 1.12em; }
+.st-caption button { pointer-events: auto; flex: none; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; color: var(--dim); }
+@media (orientation: portrait) { .st-caption { padding-inline: 20px; padding-bottom: 20vh; } }
+.st-round { display: flex; align-items: center; justify-content: center; width: 46px; height: 46px; border-radius: 50%; background: rgba(6, 8, 11, 0.44); color: rgba(236, 234, 228, 0.9); }
+.st-round:active { background: rgba(236, 234, 228, 0.24); }
+.st-round.is-off { color: rgba(236, 234, 228, 0.42); }
+.st-in { animation: st-in 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes st-in { from { opacity: 0; transform: translateY(8px); } }
+.st-fade { animation: st-fade 0.5s ease both; }
+@keyframes st-fade { from { opacity: 0; } }
+.st-panel { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; padding: 24px max(28px, env(safe-area-inset-left), 7vw); background: linear-gradient(90deg, rgba(4, 6, 9, 0.93), rgba(4, 6, 9, 0.72) 46%, rgba(4, 6, 9, 0.34)); }
+
+.st-range { appearance: none; -webkit-appearance: none; width: min(300px, 62vw); height: 34px; background: transparent; touch-action: none; cursor: pointer; }
+.st-range::-webkit-slider-runnable-track { height: 3px; background: linear-gradient(90deg, var(--paper) var(--v), rgba(236, 234, 228, 0.26) var(--v)); }
+.st-range::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 26px; margin-top: -11.5px; border-radius: 2px; background: var(--paper); }
+.st-range::-moz-range-track { height: 3px; background: linear-gradient(90deg, var(--paper) var(--v), rgba(236, 234, 228, 0.26) var(--v)); }
+.st-range::-moz-range-thumb { width: 12px; height: 26px; border: 0; border-radius: 2px; background: var(--paper); }
+.st-range:focus-visible { outline: 2px solid var(--paper); outline-offset: 4px; }
+
+@media (orientation: portrait) {
+  .st-home { grid-template-columns: minmax(0, 1fr); align-content: space-between; gap: 24px; padding-top: max(72px, 11vh); }
+  .st-title { font-size: clamp(64px, 21vw, 132px); }
+  .st-shade { background: linear-gradient(0deg, rgba(4, 6, 9, 0.88), rgba(4, 6, 9, 0.2) 52%, rgba(4, 6, 9, 0.62)); }
+}
+@media (max-height: 430px) and (orientation: landscape) {
+  .st-home { padding-top: 18px; padding-bottom: 20px; }
+  .st-title { font-size: 74px; margin-bottom: 12px; }
+  .st-plate { height: 48px; }
+  .st-plate b { flex-basis: 44px; font-size: 25px; }
+  .st-plate span { font-size: 19px; }
+  .st-item { min-height: 44px; }
+  .st-item.is-main { min-height: 48px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .st-bg-b, .st-in, .st-fade { animation: none; }
+  .st-item { transition: none; }
+}

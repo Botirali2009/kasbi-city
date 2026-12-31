@@ -25,6 +25,7 @@ Yangilangan: 2026-12-29. Bu hujjat Claude Duet'dagi "gta-in-uzbekistan" kanalida
 
 - **To'liq ssenariy rejasi: [docs/SSENARIY.md](SSENARIY.md).** Boblar tartibi, qahramonlar, kulgili lahzalar va qurish tartibi shu fayldan olinadi (1-2-bob tafsilotlarida Claude Doc'lar ustun). Finalda Dilnoza o'yinchining tanloviga qarab harakat qiladi.
 - **Oxirgi qarorlar va tugamagan ishlar: [docs/DAVOM-ETISH.md](DAVOM-ETISH.md)** (avval shuni o'qi). 1-bobning yangi, 1 soatlik rejasi va uni ochiq sayt maktabiga ko'chirish: [docs/1-BOB-HALQALAR.md](1-BOB-HALQALAR.md). Fayllar zid kelsa, DAVOM-ETISH ustun.
+- **1-bobni ko'chirish holati** (`claude/upbeat-babbage-o1wvvo` branch): 1- va 2-bosqich hamda alohida interfeys tayyor, yo'li `#/ichki-maktab`. Kod: `src/story/maktab/` (dunyo, tungi yorug'lik, zina halqasi, saqlash), `src/story/ui/` (bosh sahifa, menyu, ikonalar). Eski `#/ichki` o'zgarmagan. Keyingisi: 3-bosqich, koridor o'zgarishlari (hozir sinov uchun 7 ta bor, `anomalies.ts`).
 - 25-may qayta-qayta takrorlanadi, faqat o'yinchi eslab qoladi. Maqsad — 26-mayga yetish.
 - Sabab: **"Dilnozaning tilagi"** — oilasi ko'chib ketyapti, arxivdagi eski qo'l qo'ng'irog'iga tilak qilgan. Final — qo'ng'iroqni chalish.
 - Tuzilish: 1-bob "Kechki navbatchi" → halqani tergov qilish → har yo'qolgan sinfdoshning hikoyasi boshqa janrda → "Katta reja" heist finali → tarmoqlanuvchi yakun. Kulgili lahzalar ham kerak.
