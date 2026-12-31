@@ -4,16 +4,20 @@ import type { NavbatchiAudio } from '../navbatchi/audio';
 const FIRST_BREATH = 3;
 /** Seconds of silence before it. */
 const HUSH = 3.2;
+/** What leads up to it, in turn: a tune that goes wrong and stops, or nothing at all. Seconds until it stops. */
+const LEADS = [['humming', 17.6], null, ['waltz', 21.3], null] as const;
 
 /**
  * What the building sounds like at night: a low bed under everything, and now and then a noise from somewhere else.
- * None of it is a change of the corridor, so nothing here comes from a place you could go and look at. No tunes: they make it cosy.
+ * None of it is a change of the corridor, so nothing here comes from a place you could go and look at. A tune never plays to its end: it breaks off, and then somebody is there.
  */
 export class Dread {
   private bed = -1;
   private noise = 14;
   private breath = 40;
   private hush = 0;
+  private turn = 0;
+  private tune: AudioBufferSourceNode | null = null;
 
   constructor(private audio: NavbatchiAudio) {}
 
@@ -21,12 +25,23 @@ export class Dread {
     this.stop();
     this.noise = 14;
     this.breath = 40;
-    this.hush = 0;
+    this.turn = 0;
   }
 
   stop(): void {
     this.audio.stopLoop('dread', 1.5);
     this.bed = -1;
+    this.hush = 0;
+    this.silence();
+  }
+
+  private silence(): void {
+    try {
+      this.tune?.stop();
+    } catch {
+      /* already over */
+    }
+    this.tune = null;
   }
 
   /** True in the step in which the lights go and somebody breathes behind you. */
@@ -40,6 +55,7 @@ export class Dread {
     }
     if (talking) {
       this.hush = 0;
+      this.silence();
       return false;
     }
 
@@ -52,7 +68,9 @@ export class Dread {
     }
     if (count >= FIRST_BREATH && (this.breath -= dt) <= 0) {
       this.breath = 150 - 50 * rise + Math.random() * 60;
+      const lead = LEADS[this.turn++ % LEADS.length];
       this.hush = HUSH;
+      if (lead && (this.tune = this.audio.play(lead[0], { vol: 0.55 + 0.25 * rise, pan: side * 0.35 }))) this.hush = lead[1] + 1.8;
       return false;
     }
 
