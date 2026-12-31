@@ -91,6 +91,14 @@ export const SPOTS: Spot[] = [
   { id: 'aerial', label: "Yuqoridan ko'rish", group: 'tashqi', x: 14, y: 56, z: 86, yaw: 0.14, pitch: -0.46, fly: true },
 ];
 
+/** Places in the town, in the same frame as the school. */
+export const TOWN_SPOTS: Spot[] = [
+  { id: 'farovon', label: 'Farovon savdo majmuasi', group: 'tuman', x: -2147.5, y: 0.08, z: 137.6, yaw: 2.93, pitch: 0.12, fly: false },
+  { id: 'bazaarStalls', label: 'Bozor rastalari', group: 'tuman', x: -1710.3, y: 0.08, z: 159.7, yaw: 2.84, pitch: -0.1, fly: false },
+  { id: 'bazaarShops', label: "Bozor do'konlari", group: 'tuman', x: -1690.4, y: 0.08, z: 155, yaw: 2.93, pitch: 0, fly: false },
+  { id: 'crossroads', label: 'Markaziy chorraha', group: 'tuman', x: -2204.2, y: 0.08, z: 16.7, yaw: 0, pitch: 0.1, fly: false },
+];
+
 export function clamp(v: number, a: number, b: number): number {
   return v < a ? a : v > b ? b : v;
 }

@@ -1568,6 +1568,23 @@ export class SchoolEngine {
   }
 
   public teleportToSpot(spot: Spot): void {
+    if (spot.group === 'tuman') {
+      if (this.isPreloading) return;
+      if (this.wantsTown('kasbi')) {
+        void this.loadTown().then((ok) => ok && !this.disposed && this.teleportToSpot(spot));
+        return;
+      }
+      this.launchWithMap('kasbi');
+      if (!this.town) return;
+      this.town.fill(spot.x, spot.z, 210);
+      this.townWalls = this.town.update(0, spot.x, spot.z) ?? this.townWalls;
+      this.updateSchoolReach();
+      this.joinWalls();
+      this.applySpot(spot);
+      this.showToast(spot.label);
+      this.emitHud();
+      return;
+    }
     if (this.wantsTown('school')) {
       void this.loadTown().then(() => this.teleportToSpot(spot));
       return;

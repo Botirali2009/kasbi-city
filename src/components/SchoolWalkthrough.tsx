@@ -62,7 +62,7 @@ import {
 } from 'lucide-react';
 import { RotateHint, goLandscape } from './RotateHint';
 import { DrivePads } from './DrivePads';
-import { SPOTS } from '../engine/constants';
+import { SPOTS, TOWN_SPOTS } from '../engine/constants';
 import { SchoolEngine } from '../engine/schoolEngine';
 import { gameClock } from '../sim/gameClock';
 import { formatSom } from '../sim/economy';
@@ -324,7 +324,8 @@ const INITIAL_LOADING: LoadingProgress = {
 };
 
 const GROUP_LABELS: Record<Spot['group'], string> = {
-  tashqi: 'Tashqi hudud',
+  tuman: 'Kasbi tumani',
+  tashqi: 'Maktab hovlisi',
   asosiy: 'Asosiy bino',
   bloklar: 'Yon bloklar',
 };
@@ -551,6 +552,7 @@ export default function SchoolWalkthrough() {
   };
 
   const groupedSpots: Record<Spot['group'], Spot[]> = {
+    tuman: TOWN_SPOTS,
     tashqi: SPOTS.filter((s) => s.group === 'tashqi'),
     asosiy: SPOTS.filter((s) => s.group === 'asosiy'),
     bloklar: SPOTS.filter((s) => s.group === 'bloklar'),
@@ -1271,7 +1273,7 @@ export default function SchoolWalkthrough() {
           )}
 
           <div className="space-y-3">
-            {(['tashqi', 'asosiy', 'bloklar'] as const).map((groupKey) => (
+            {(['tuman', 'tashqi', 'asosiy', 'bloklar'] as const).map((groupKey) => (
               <div key={groupKey}>
                 <div className="text-[11px] font-medium uppercase tracking-wider text-slate-400 mb-1.5 px-1">
                   {GROUP_LABELS[groupKey]}
@@ -1903,7 +1905,7 @@ export default function SchoolWalkthrough() {
 
             {pauseView === 'spots' && (
               <div className="max-h-[55vh] overflow-y-auto space-y-3 pr-1">
-                {(['tashqi', 'asosiy', 'bloklar'] as const).map((groupKey) => (
+                {(['tuman', 'tashqi', 'asosiy', 'bloklar'] as const).map((groupKey) => (
                   <div key={groupKey}>
                     <div className="text-[11px] font-medium uppercase tracking-wider text-slate-400 mb-1.5 px-1">
                       {GROUP_LABELS[groupKey]}
@@ -2570,7 +2572,7 @@ export default function SchoolWalkthrough() {
 
               {startView === 'spots' && (
               <div className="mt-4 max-h-[56vh] overflow-y-auto space-y-3 pr-1">
-                {(['tashqi', 'asosiy', 'bloklar'] as const).map((groupKey) => (
+                {(['tuman', 'tashqi', 'asosiy', 'bloklar'] as const).map((groupKey) => (
                   <div key={groupKey}>
                     <div className="text-[11px] font-medium uppercase tracking-wider text-slate-400 mb-1.5 px-1">
                       {GROUP_LABELS[groupKey]}
