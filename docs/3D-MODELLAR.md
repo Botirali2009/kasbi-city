@@ -56,7 +56,7 @@ O'lcham: kenglik x balandlik x chuqurlik, metr. Papka `public/models/` ichida.
 | 20 | Qorovul furajkasi | 2 | 0,26 x 0,13 x 0,29 | 1 200 | 512 | `story/clothes/guard_cap.glb` |
 | 21 | Qorovul formasi | 2 | 0,60 x 1,45 x 0,35 | 4 500 | 1024 | `story/clothes/guard_uniform.glb` |
 | 22 | Do'ppi | 2 | 0,17 x 0,09 x 0,20 | 800 | 1024 | `shared/doppi.glb` |
-| 23 | Tursunoy opaning ro'moli | 2 | 0,22 x 0,32 x 0,27 | 1 800 | 1024 | `story/clothes/headscarf_worn.glb` |
+| 23 | Tursunoy opa, ro'moli bilan (yangi odam) | 2 | bo'yi 1,58 | 30 000 | 2048 | `story/tursunoy.glb` |
 | 24 | Dilnoza: qizlar maktab formasi va ko'k ro'mol | 2 | 0,60 x 1,50 x 0,35 | 6 000 | 1024 | `story/clothes/uniform_girl.glb` |
 | 25 | O'g'il bolalar maktab formasi | 2 | 0,60 x 1,50 x 0,35 | 4 500 | 1024 | `story/clothes/uniform_boy.glb` |
 | 26 | Kiyilgan "Bitiruvchi" lentasi | 2 | 0,50 x 0,75 x 0,35 | 900 | 1024 | `story/clothes/sash_worn.glb` |
@@ -710,32 +710,52 @@ Technical rules, follow all of them:
 - At the end print the size, triangle count, materials and object names. If anything is over the limit, fix it before you finish.
 ```
 
-### 23. Tursunoy opaning ro'moli
+### 23. Tursunoy opaning ro'moli (yangi Tursunoy opa bilan birga)
 
-- **Fayl:** `public/models/story/clothes/headscarf_worn.glb`
-- **Qayerda:** Tursunoy opa boshida (muzey). Rangi o'zgartirilib oyiga ham moslanadi.
-- **Kod:** `people.ts` → `createWoman('tursunoy' | 'mom')`; tayanch avatar `public/models/story/tursunoy.glb`.
-- **O'lcham (kenglik x balandlik x chuqurlik):** 0,22 x 0,32 x 0,27 m
-- **Chegara:** 1 800 uchburchak, tekstura 1024 px
+- **Fayl:** `tursunoy_full.glb` keladi, siqilgach `public/models/story/tursunoy.glb` o'rniga qo'yiladi.
+- **Holat:** kutilmoqda. Hozirgi avatarning oq ro'moli tana bilan bitta: ro'mol olinsa, ensa, bo'yin orqasi, yelka va ko'krak yo'q. Shuning uchun alohida ro'mol kiydirib bo'lmaydi, odamning o'zi yangidan yasaladi.
+- **Qayerda:** 110-muzey.
+- **Kod:** `people.ts` → `createWoman('tursunoy')`.
+- **Namuna fayl:** `tursunoy.glb` dan siqishsiz nusxa (`tursunoy_ref.glb`): 80 suyak, Idle / Walk / Talk.
+- **Chegara:** 30 000 uchburchak, tekstura 2048 px (teri), 1024 px (kiyim)
 
 ```text
-Make a game-ready 3D model for a realistic browser game (three.js).
+Make a game-ready, rigged 3D character for a realistic browser game (three.js). This is a demanding job: work in stages and show me renders after each stage.
 
-Before you start I will give you a reference file with the avatar: tursunoy_ref.glb (an older woman; "f202_head" is her head, "f202_opacity" is her hair). Import it and keep its armature exactly as it is: same bone names, same rest pose, same scale. Do not rename, move, re-orient or delete bones, and do not change the avatar's own mesh.
-Make an Uzbek headscarf (ro'mol) worn the everyday way: folded into a triangle, covering all of the hair, tied behind the neck, with the triangle's tip and two short ends hanging at the back. The face, ears' lower part and throat stay free.
-It must fit closely around this head, 4 to 8 mm outside the skull, with fabric folds running to the knot. The hair mesh will be hidden in the game, so the scarf must look right without it.
-Thin cotton, muted burgundy with small cream flowers, plain hem.
-It is a rigid piece that follows the head, so do NOT skin it and do not export the avatar or the armature: export only the scarf mesh, in the same position it has on the head.
+I give you a reference file: tursunoy_ref.glb. It is the avatar the game uses now, with its skeleton (80 bones, Bip01...) and three animations: Idle, Walk, Talk. Use it for the skeleton, the proportions and the hands. Her white shawl is part of the old mesh and there is no neck, chest or shoulders under it, so build a complete new woman on the same skeleton. Do not reuse the old face.
 
-Technical rules, follow all of them:
-- Work in Blender 4.2 or newer. If you control Blender directly, build it there and show me renders from the front, the side and a three-quarter view. If not, give me one complete Python (bpy) script that I run in the Scripting tab: it clears the scene, imports the reference file that lies next to the .blend file, needs no add-ons and saves the file next to the .blend file.
-- Units are metres, all transforms applied. Final size: X (width) 0.22, Y (depth) 0.27, Z (height) 0.32. In Blender Z is up and the front faces -Y.
-- Origin: the head bone's position (Bip01_Head) of the reference avatar.
-- At most 1,800 triangles in total and 1 material. Bevel the edges that catch light, use smooth shading with clean normals, delete faces nobody can see.
-- Realistic PBR, not cartoon. Principled BSDF with image textures of at most 1024 x 1024 px: base colour, roughness and metallic, normal. Procedural nodes are lost in GLB, so bake them to images and pack the images into the file. Clean UVs without overlaps where the texture has unique detail.
-- No real brands or logos. No lights, cameras or ground plane in the export.
-- Export as glTF Binary, +Y up, modifiers applied, without Draco compression. File name: headscarf_worn.glb
-- At the end print the size, triangle count, materials and object names. If anything is over the limit, fix it before you finish.
+WHO SHE IS
+Tursunoy opa, 63, an Uzbek history teacher who has looked after the school museum for decades. Warm, clever, a little tired; this is her last year before she retires. An original face, not based on any real person.
+- Central Asian features, soft oval face, natural signs of age: crow's feet, smile lines, fine lines on the forehead, slightly loose skin under the chin, a few age spots. Kind dark brown eyes, grey-streaked brows, no heavy make-up. She must look like a real person, not a caricature and not a young face with wrinkles drawn on it.
+- Slightly full, natural figure for her age, upright posture, 1.58 m tall in the game.
+- Hands of an older woman, one plain wedding ring.
+
+CLOTHES (all modest, everyday, well kept)
+- Headscarf (ro'mol): folded into a triangle, covers the hair and the tops of the ears, tied behind the neck, with the triangle's tip and two short ends hanging at the back. Thin cotton, muted burgundy with small cream flowers. Real folds run towards the knot. A little grey hair shows at the forehead. The face and throat stay free.
+- Loose long-sleeved dress to mid-calf in soft Uzbek atlas/adras silk, calm dark blue, burgundy and cream ikat pattern, round neckline closed with one small button.
+- Open sleeveless velvet waistcoat (nimcha), dark plum, with a thin line of embroidery along the edges, hip length.
+- Reading glasses hanging on a thin cord round her neck, resting on the chest.
+- Thick beige stockings, low black leather shoes.
+
+SKELETON AND SKINNING
+- Keep the reference armature exactly: same bone names, hierarchy, rest pose, orientation and scale. Do not rename, move or delete bones. Keep the three animations in the file.
+- Skin everything to it, at most 4 bones per vertex, weights normalised. The scarf follows Bip01_Head; its hanging tip follows the neck and upper spine softly. The glasses follow the upper spine.
+- Weight the jaw, lips, eyelids and eyes to the existing face bones, so the Talk animation opens her mouth. Model simple teeth and a tongue.
+- Play Idle, Walk and Talk and check many frames: no skin or dress through the waistcoat, no torn seams at shoulders, elbows, hips and knees, no stretched skirt.
+
+STAGES
+1. Head and face without the scarf: front, side, three-quarter. Stop and wait for my OK.
+2. Full body with clothes in the rest pose: front, side, back, and a close-up of the scarf knot. Stop and wait for my OK.
+3. Skinning: renders from the middle of Idle, Walk and Talk. Then export.
+
+TECHNICAL RULES
+- Blender 4.2 or newer. If you control Blender directly, build it there. If not, give me complete Python (bpy) scripts that need no add-ons and read tursunoy_ref.glb from the folder of the .blend file.
+- At most 30,000 triangles in total, about 9,000 of them for the head. Delete skin that clothes always hide.
+- Materials, named exactly: skin, eyes, hair, scarf, dress, nimcha, shoes, glasses.
+- Realistic PBR, not cartoon. Principled BSDF with image textures only (bake procedural nodes): base colour, roughness, normal. Skin 2048 px, scarf, dress and nimcha 1024 px, the rest 512 px. Real fabric and skin detail in the normal maps. Clean UVs. Only the hair may use alpha.
+- No brands, logos or text. No lights, cameras or ground in the export.
+- glTF Binary, +Y up, with skin and animations, without Draco compression, under 30 MB. File name: tursunoy_full.glb
+- At the end print the height, triangle count per material, texture sizes, bone count and animation names. Fix anything over the limit before you finish.
 ```
 
 ### 24. Dilnoza: qizlar maktab formasi va ko'k ro'mol
