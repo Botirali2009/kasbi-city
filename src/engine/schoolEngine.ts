@@ -6,8 +6,8 @@ import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { BIG_PITCH, clamp, FH, floorY, L1, NF, REAR_WC, SMALL_PITCH, SPOTS, within } from './constants';
 import { createMaterialLibrary, type MaterialLibrary } from './materials';
 import { GeometryBuilder, intoBox, outOfBox, type CollisionBox, type SurfaceEntry } from './geometryBuilder';
-import { buildMainBuilding, buildRoomPlateAtlas, buildSideBlocks } from './interiorBuilder';
-import { buildExteriorDynamic, buildExteriorStatic, type AnimatedFlag } from './exteriorBuilder';
+import { buildSchoolShell, registerSchoolCulling } from './schoolShell';
+import type { AnimatedFlag } from './exteriorBuilder';
 import { createDevZoneGroup, formatDevInfo, resolveLocationName } from './devZones';
 import { FootstepSynth, type SurfaceType } from './footsteps';
 import { capAfterCrash, clearCrashCap, detectTier, lowerTier, readGpuName, rememberSlowDevice, watchForCrash } from './deviceTier';
@@ -23,18 +23,17 @@ import {
   type ArchitecturalZone,
   type InteractableContext,
 } from './interaction';
-import { buildArchitecturalDetails, type ArchDetailsHandle } from '../world/archDetails';
-import { buildClassroomFurniture, type Stage2ModuleHandle } from '../world/classroomFurniture';
-import { buildTeacherAndBoards, type TeacherBoardsHandle } from '../world/teacherAndBoards';
-import { buildComputerLabStations } from '../world/computerLab';
-import { buildCorridorFurniture, type CorridorFurnitureHandle } from '../world/corridorFurniture';
-import { buildRestroomFixtures, type RestroomsHandle } from '../world/restrooms';
-import { buildLibraryInterior, type LibraryHandle } from '../world/library';
-import { buildAssemblyHall, type AssemblyHallHandle } from '../world/assemblyHall';
-import { buildElevatorSystem, type ElevatorHandle } from '../world/elevator';
-import { buildStreetAndYard, type StreetYardHandle } from '../world/streetAndYard';
-import { buildBasketballPhysics, type BasketballCourtHandle } from '../world/basketballPhysics';
-import { buildInteractiveWindows, type InteractiveWindowsHandle } from '../world/interactiveWindows';
+import type { ArchDetailsHandle } from '../world/archDetails';
+import type { Stage2ModuleHandle } from '../world/classroomFurniture';
+import type { TeacherBoardsHandle } from '../world/teacherAndBoards';
+import type { CorridorFurnitureHandle } from '../world/corridorFurniture';
+import type { RestroomsHandle } from '../world/restrooms';
+import type { LibraryHandle } from '../world/library';
+import type { AssemblyHallHandle } from '../world/assemblyHall';
+import type { ElevatorHandle } from '../world/elevator';
+import type { StreetYardHandle } from '../world/streetAndYard';
+import type { BasketballCourtHandle } from '../world/basketballPhysics';
+import type { InteractiveWindowsHandle } from '../world/interactiveWindows';
 import { createHeldItemsManager, type HeldItemsHandle } from '../world/heldItems';
 import { DayNightController } from '../world/dayNightCycle';
 import { buildCanteenBuffetAndGate, type CanteenBuffetHandle } from '../world/canteenBuffet';
@@ -680,66 +679,43 @@ export class SchoolEngine {
     this.scene.add(this.skyMesh);
     this.extraDisposables.push(skyGeo, skyMat);
 
-    const gb = new GeometryBuilder();
-    buildMainBuilding(gb);
-    buildSideBlocks(gb);
-    buildExteriorStatic(gb);
-
-    const plateTex = buildRoomPlateAtlas(gb, this.matLib.mats, maxAniso);
-    this.extraDisposables.push(plateTex);
-
-    this.staticMeshes = gb.buildMeshes(this.scene, this.matLib.mats);
-
-    this.archDetails = buildArchitecturalDetails(gb, this.matLib.mats, this.settings.quality);
-    this.scene.add(this.archDetails.group);
-
-    // Stage 2 & 3: High-detail instanced interior furniture, equipment, corridors, restrooms, library & assembly hall
-    const classroomFurn = buildClassroomFurniture(gb, this.matLib.mats, this.settings.quality);
-    this.teacherBoards = buildTeacherAndBoards(gb, this.matLib.mats, this.settings.quality);
-    const computerLabs = buildComputerLabStations(gb, this.matLib.mats, this.settings.quality);
-    const corridorFurn = buildCorridorFurniture(gb, this.matLib.mats, this.settings.quality);
-    const restrooms = buildRestroomFixtures(gb, this.matLib.mats, this.settings.quality);
-    const library = buildLibraryInterior(gb, this.matLib.mats, this.settings.quality);
-    this.library = library;
-    this.assemblyHall = buildAssemblyHall(gb, this.matLib.mats, this.settings.quality);
-    this.corridorFurn = corridorFurn;
-    this.restrooms = restrooms;
-    this.stage2Modules = [classroomFurn, computerLabs, corridorFurn, restrooms, library];
-    this.scene.add(this.teacherBoards.group);
-    this.scene.add(this.assemblyHall.group);
-    this.stage2Modules.forEach((m) => this.scene.add(m.group));
-
-    this.interactiveWindows = buildInteractiveWindows(gb.openableWindows, this.matLib.mats);
-    this.scene.add(this.interactiveWindows.group);
-
-    const extras = buildExteriorDynamic(this.scene, gb, this.matLib.mats, maxAniso);
-    this.flags = extras.flags;
-    this.updateTreeWind = extras.updateWind;
-    this.extraDisposables.push(...extras.disposables);
-
-    this.streetYard = buildStreetAndYard(gb, this.matLib.mats, this.settings.quality);
-    this.scene.add(this.streetYard.group);
-
-    this.elevator = buildElevatorSystem(this.scene, this.matLib.mats, {
-      onDoorSlide: (opening) => this.footsteps.playElevatorDoor(opening),
-      onMotorHum: (active, speedRatio) => this.footsteps.setElevatorHum(active, speedRatio),
-      onArrivalChime: () => this.footsteps.playElevatorChime(),
-    });
-
-    this.basketball = buildBasketballPhysics(this.settings.quality, {
-      onBounce: (intensity) => this.footsteps.playBasketballBounce(intensity),
-      onHit: (intensity, isRim) => this.footsteps.playBasketballHit(intensity, isRim),
-      onSwish: (pts) => {
-        this.footsteps.playBasketballSwish();
-        this.needs.onBasketballScore(pts === 3 ? 3 : 2);
-        const doneTitle = dailyTasks.complete('play_basketball');
-        this.showToast(doneTitle ? `+${pts} · Vazifa bajarildi!` : `+${pts}`);
+    const shell = buildSchoolShell(this.scene, {
+      matLib: this.matLib,
+      quality: this.settings.quality,
+      maxAniso,
+      elevator: {
+        onDoorSlide: (opening) => this.footsteps.playElevatorDoor(opening),
+        onMotorHum: (active, speedRatio) => this.footsteps.setElevatorHum(active, speedRatio),
+        onArrivalChime: () => this.footsteps.playElevatorChime(),
+      },
+      basketball: {
+        onBounce: (intensity) => this.footsteps.playBasketballBounce(intensity),
+        onHit: (intensity, isRim) => this.footsteps.playBasketballHit(intensity, isRim),
+        onSwish: (pts) => {
+          this.footsteps.playBasketballSwish();
+          this.needs.onBasketballScore(pts === 3 ? 3 : 2);
+          const doneTitle = dailyTasks.complete('play_basketball');
+          this.showToast(doneTitle ? `+${pts} · Vazifa bajarildi!` : `+${pts}`);
+        },
       },
     });
-    this.scene.add(this.basketball.group);
-
-    this.interactables = new InteractableManager(this.scene, gb, this.matLib.mats);
-    this.interactables.attachAssemblyHall(this.assemblyHall);
+    const { gb, library } = shell;
+    this.extraDisposables.push(...shell.disposables);
+    this.staticMeshes = shell.staticMeshes;
+    this.archDetails = shell.archDetails;
+    this.teacherBoards = shell.teacherBoards;
+    this.library = library;
+    this.assemblyHall = shell.assemblyHall;
+    this.corridorFurn = shell.corridorFurn;
+    this.restrooms = shell.restrooms;
+    this.stage2Modules = [shell.classroomFurn, shell.computerLabs, shell.corridorFurn, shell.restrooms, library];
+    this.interactiveWindows = shell.windows;
+    this.flags = shell.exterior.flags;
+    this.updateTreeWind = shell.exterior.updateWind;
+    this.streetYard = shell.streetYard;
+    this.elevator = shell.elevator;
+    this.basketball = shell.basketball;
+    this.interactables = shell.interactables;
     this.interactables.setPlayerGenderGetter(() => this.settings.playerGender);
     this.registerAllInteractables(gb);
     library.registerInteractables(this.interactionRegistry, {
@@ -832,36 +808,12 @@ export class SchoolEngine {
     this.taskMarker.renderOrder = 6;
     this.scene.add(this.taskMarker);
 
-    this.zoneTargets = {
-      archDetails: this.archDetails.group,
-      classroomFurn: classroomFurn.group,
-      teacherBoards: this.teacherBoards.group,
-      computerLabs: computerLabs.group,
-      corridorFurn: corridorFurn.group,
-      restrooms: restrooms.group,
-      library: library.group,
-      assemblyHall: this.assemblyHall.group,
-      elevator: this.elevator.group,
-      basketball: this.basketball.group,
-      streetYard: this.streetYard.group,
-    };
-
-    // Stage 6+: Precompute exact frustum bounds, register static/room/tree chunks & shadow policy
-    const allRoomChunks = [
-      ...(classroomFurn.cullChunks ?? []),
-      ...(this.teacherBoards.cullChunks ?? []),
-      ...(computerLabs.cullChunks ?? []),
-      ...(corridorFurn.cullChunks ?? []),
-      ...(restrooms.cullChunks ?? []),
-      ...(library.cullChunks ?? []),
-    ];
-    this.optimizer.optimizeSceneBounds(this.scene, this.skyMesh);
-    this.optimizer.registerStaticChunks(this.staticMeshes);
-    this.optimizer.registerRoomChunks(allRoomChunks);
-    this.optimizer.registerTreeCells(extras.treeCells);
-    this.optimizer.registerCullingGroups(this.zoneTargets);
-    this.optimizer.applyShadowPolicy(
+    this.zoneTargets = shell.zoneTargets;
+    registerSchoolCulling(
+      this.optimizer,
       this.scene,
+      this.skyMesh,
+      shell,
       this.settings.quality,
       this.settings.quality === 'low' && this.settings.shadows,
     );
