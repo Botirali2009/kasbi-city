@@ -291,29 +291,11 @@ export async function createGuard(): Promise<{ person: Person; torch: THREE.Spot
   torch.visible = false;
   torchGroup.add(torch, torch.target);
 
-  // the key he hands you: a ring, a tag and two keys; shown only while giving it
+  // the key he hands you, held by its ring; shown only while giving it
   const keyGroup = new THREE.Group();
-  const steelK = new THREE.MeshStandardMaterial({ color: 0xc9c4b2, roughness: 0.3, metalness: 0.9 });
-  const ringK = new THREE.Mesh(new THREE.TorusGeometry(0.016, 0.0025, 8, 20), steelK);
-  const tagK = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.045, 0.003), new THREE.MeshStandardMaterial({ color: 0x3f78c2, roughness: 0.5 }));
-  tagK.position.set(0.012, -0.035, 0);
-  tagK.rotation.z = 0.25;
-  const brassK = new THREE.MeshStandardMaterial({ color: 0xd8b04a, roughness: 0.28, metalness: 0.95 });
-  for (const [dx, rz] of [
-    [-0.01, -0.2],
-    [0.0, 0.15],
-  ]) {
-    const k = new THREE.Group();
-    const bow = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.003, 14), brassK);
-    bow.rotation.x = Math.PI / 2;
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.007, 0.04, 0.002), brassK);
-    blade.position.y = -0.03;
-    k.add(bow, blade);
-    k.position.set(dx, -0.025, 0.002);
-    k.rotation.z = rz;
-    keyGroup.add(k);
-  }
-  keyGroup.add(ringK, tagK);
+  void loadProp('key_202.glb')
+    .then((keys) => keyGroup.add(keys))
+    .catch(() => undefined);
   keyGroup.visible = false;
 
   const person = new Person(model, clips);
@@ -332,7 +314,7 @@ export async function createGuard(): Promise<{ person: Person; torch: THREE.Spot
   // on the left hip (the side you see from the door), head down, tilted slightly forward
   attachAt(hips, torchGroup, new THREE.Vector3(0.2, 0.92, 0.06), new THREE.Euler(Math.PI + 0.15, 0, 0.12));
   // the key isn't parented to the hand: the game holds it at the palm each frame, so it is always in view
-  keyGroup.scale.setScalar(1.9);
+  keyGroup.scale.setScalar(1.35);
   return { person, torch, key: keyGroup, hand: wristR };
 }
 

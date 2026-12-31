@@ -36,11 +36,15 @@ class Part {
       F.copy(B).sub(A).cross(C.clone().sub(A));
       if (F.length() < 1e-12) continue;
       F.normalize();
+      if (o.pick && !o.pick(F)) continue;
       const f = [Math.abs(F.x), Math.abs(F.y), Math.abs(F.z)], ax = o.axis ?? (f[2] >= f[0] && f[2] >= f[1] ? 2 : f[0] >= f[1] ? 0 : 1);
       [A, B, C].forEach((p, k) => {
-        this.pos.push(p.x, p.y, p.z);
-        this.nor.push(N.getX(i + k), N.getY(i + k), N.getZ(i + k));
-        this.uv.push(...(o.keepUv ? [(reg[0] + g.attributes.uv.getX(i + k) * reg[2]) / n, (reg[1] + (1 - g.attributes.uv.getY(i + k)) * reg[3]) / n] : uvOf(p, ax)));
+        // o.post places the part after its texture has been laid on
+        const w = p.clone(), v = new THREE.Vector3().fromBufferAttribute(N, i + k);
+        if (o.post) w.applyMatrix4(o.post), v.transformDirection(o.post);
+        this.pos.push(w.x, w.y, w.z);
+        this.nor.push(v.x, v.y, v.z);
+        this.uv.push(...(o.keepUv ? [(reg[0] + g.attributes.uv.getX(i + k) * reg[2]) / n, (reg[1] + (1 - g.attributes.uv.getY(i + k)) * reg[3]) / n] : uvOf(o.flipBack && F.z < -0.1 ? new THREE.Vector3(bb.min.x + bb.max.x - p.x, p.y, p.z) : p, ax)));
         const s = typeof o.shade === 'function' ? o.shade(p, F) : (o.shade ?? 1);
         this.col.push(s, s, s);
       });
@@ -430,4 +434,52 @@ const pageMat = (m, doc) => m.setBaseColorTexture(doc.createTexture('page').setI
     nodes.push(['photo_frame', 'exhibits', p], ['photo', 'photo', q, [0, 0, 0], 'photo_frame']);
   }
   await write('museum_exhibits', 'exhibits', nodes, { photo: pageMat });
+}
+
+// ================================================================ keys of room 202: the ring's middle is the origin, everything hangs below
+{
+  const N = 512, SH = JSON.parse(readFileSync(`${TEX}/keys.json`)), SHANK = [4, 338, 160, 170], STEEL = [170, 338, 160, 170], p = new Part(), R = 0.0141;
+  const V = (a) => a.map(([x, y]) => new THREE.Vector2(x, y));
+  const flat = (k, d, b) => {
+    const s = new THREE.Shape(V(SH[k].outline));
+    if (SH[k].hole.length) s.holes.push(new THREE.Path(V(SH[k].hole)));
+    return new THREE.ExtrudeGeometry(s, { depth: d - 2 * b, bevelThickness: b, bevelSize: b, bevelOffset: -b, bevelSegments: 1 }).translate(0, 0, -d / 2 + b);
+  };
+  // the ring stands across the keys, so its wire goes through their holes
+  const YAW = 1.12, wire = (t) => new THREE.Vector3(R * Math.sin(t), -R * Math.cos(t), 0).applyMatrix4(rot(0, YAW));
+  class Coil extends THREE.Curve {
+    getPoint(t) {
+      const a = t * Math.PI * 2 * 1.82;
+      return new THREE.Vector3(R * Math.sin(a), -R * Math.cos(a), (t - 0.5) * 0.0021);
+    }
+  }
+  p.add(new THREE.TubeGeometry(new Coil(), 44, 0.00095, 5), STEEL, N, { m: rot(0, YAW), ppm: 3000 });
+  const hang = (t, ry, rz) => new THREE.Matrix4().setPosition(wire(t)).multiply(rot(0, ry, rz));
+  const A = hang(0.44, 0.18, -0.66), B = hang(0.02, -0.12, -0.2), C = hang(-0.44, -0.1, 0.4);
+  p.add(flat('lever', 0.0026, 0.0005), SH.lever.reg, N, { fit: true, axis: 2, post: A });
+  p.add(new THREE.LatheGeometry(V([[0.0001, -0.0545], [0.0019, -0.0538], [0.0024, -0.052], [0.0024, -0.0222], [0.0034, -0.0212], [0.0034, -0.0196], [0.0026, -0.0186], [0.003, -0.0168]]), 9), SHANK, N, { post: A, ppm: 3000 });
+  p.add(flat('bit', 0.0022, 0.0003), SH.bit.reg, N, { fit: true, axis: 2, post: A });
+  p.add(flat('yale', 0.0021, 0.0003), SH.yale.reg, N, { fit: true, axis: 2, post: B });
+  p.add(flat('tag', 0.003, 0.0006), SH.tag.reg, N, { fit: true, axis: 2, post: C, flipBack: true });
+  await write('key_202', 'key', [['keys', 'key', p]]);
+}
+
+// ================================================================ wall intercom: origin at the middle of the back, the cable goes up to the ceiling
+{
+  const N = 1024, FRONT = [4, 4, 480, 720], SIDE = [500, 4, 300, 300], BTN = [810, 4, 200, 200], SCREW = [810, 210, 120, 120], CABLE = [500, 310, 200, 200], METAL = [710, 340, 120, 120], CLIP = [500, 520, 200, 120];
+  const p = new Part(), led = new Part(), TOP = 1.55, V = (a) => a.map((v) => new THREE.Vector2(...v));
+  const body = () => new THREE.ExtrudeGeometry(round(0.148, 0.228, 0.01), { depth: 0.042, bevelThickness: 0.006, bevelSize: 0.006, bevelSegments: 2, curveSegments: 4 }).translate(0, 0, 0.002);
+  const ao = (v) => 0.55 + 0.45 * Math.min(1, v.z / 0.02);
+  p.add(body(), FRONT, N, { fit: true, axis: 2, pick: (f) => f.z > 0.35 });
+  p.add(body(), SIDE, N, { shade: ao, pick: (f) => f.z <= 0.35 && f.z > -0.2 });
+  p.add(slab(0.0385, 0.0385, 0.012, 0.0025), BTN, N, { fit: true, axis: 2, at: [0, -0.047, 0.051] });
+  for (const x of [-0.064, 0.064]) p.add(new THREE.LatheGeometry(V([[0.0046, 0], [0.0042, 0.0014], [0.0001, 0.0021]]), 12).applyMatrix4(rot(Math.PI / 2)), SCREW, N, { fit: true, axis: 2, at: [x, -0.104, 0.0498] });
+  p.add(new THREE.LatheGeometry(V([[0.0082, 0], [0.0078, 0.0022], [0.0062, 0.0026], [0.0055, 0.0008]]), 14).applyMatrix4(rot(Math.PI / 2)), METAL, N, { at: [0, -0.088, 0.0498] });
+  led.add(new THREE.SphereGeometry(0.0054, 10, 3, 0, Math.PI * 2, 0, Math.PI / 2).applyMatrix4(rot(Math.PI / 2)), [0, 0, 1, 1], 1, { at: [0, -0.088, 0.0502] });
+  // cable: out of the top, back to the wall, up
+  const path = new THREE.CatmullRomCurve3([[0.03, 0.112, 0.02], [0.03, 0.13, 0.018], [0.031, 0.16, 0.0055], [0.029, 0.2, 0.0045], [0.031, 0.7, 0.0045], [0.029, 1.15, 0.0045], [0.03, TOP, 0.0045]].map((v) => new THREE.Vector3(...v)));
+  p.add(new THREE.TubeGeometry(path, 26, 0.0034, 6), CABLE, N, { ppm: 1500 });
+  p.add(new THREE.CylinderGeometry(0.0062, 0.0068, 0.008, 10), METAL, N, { at: [0.03, 0.122, 0.0195], shade: 0.5 });
+  for (const y of [0.2, 0.62, 1.04, 1.46]) p.add(slab(0.018, 0.009, 0.0095, 0.002), CLIP, N, { at: [0.0315, y, 0.0048] });
+  await write('intercom_wall', 'intercom', [['intercom', 'intercom', p], ['led', 'led', led]], { led: (x) => x.setBaseColorFactor([0.09, 0.005, 0.004, 1]).setEmissiveFactor([1, 0.06, 0.03]).setRoughnessFactor(0.2).setMetallicFactor(0) });
 }

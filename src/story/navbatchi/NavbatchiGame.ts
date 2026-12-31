@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { PostFx, DEFAULT_POSTFX_TUNING } from '../../engine/postFx';
-import { buildModule, CLUE_POS, createExteriorMaterials, createSharedMaterials, type ModuleHandle, type SharedMaterials } from './corridorModule';
+import { buildModule, CLUE_POS, INTERCOM_IDLE, INTERCOM_ON, createExteriorMaterials, createSharedMaterials, type ModuleHandle, type SharedMaterials } from './corridorModule';
 import { clueThumbs, makeClassPhoto } from './canvasArt';
 import type { StudentChairSpec, StudentDeskSpec } from '../../engine/geometryBuilder';
 import { buildClassroomFurniture } from '../../world/classroomFurniture';
@@ -1183,8 +1183,14 @@ export class NavbatchiGame {
   }
   private sayToken = 0;
 
+  /** Click and static of the intercom, and the lamp on its box beside door 202. */
+  private setIntercom(on: boolean) {
+    this.audio.intercom(on);
+    for (const m of [this.m0, this.mNext, this.mPrev]) m.intercomLed.emissiveIntensity = on ? INTERCOM_ON : INTERCOM_IDLE;
+  }
+
   private nextLine() {
-    if (this.curLine?.via === 'intercom' && this.lines[0]?.via !== 'intercom') this.audio.intercom(false);
+    if (this.curLine?.via === 'intercom' && this.lines[0]?.via !== 'intercom') this.setIntercom(false);
     this.audio.stopVoice();
     let l = this.lines.shift() ?? null;
     this.curVoiced = false;
@@ -1208,7 +1214,7 @@ export class NavbatchiGame {
       this.audio.play('intercom_click', { vol: 0.25, rate: 1.6, delay: 0.7 });
       this.after(1.8, () => this.guard?.play('Idle', 0.5));
     }
-    if (l?.via === 'intercom' && prev?.via !== 'intercom') this.audio.intercom(true);
+    if (l?.via === 'intercom' && prev?.via !== 'intercom') this.setIntercom(true);
     if (l?.via === 'phone' && l.text.startsWith('...')) this.audio.phoneStatic();
     this.cb.onLine?.(l);
     if (!l) {
@@ -2902,7 +2908,7 @@ export class NavbatchiGame {
     this.ringT = -1;
     this.callActive = false;
     this.audio.phoneRing(false);
-    this.audio.intercom(false);
+    this.setIntercom(false);
     this.audio.eerie(0);
     try {
       this.alarm?.stop();

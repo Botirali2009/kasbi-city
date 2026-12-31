@@ -368,7 +368,13 @@ function buildClues(group: THREE.Group, mats: SharedMaterials): ClueProps {
   return { photo, photoNormal, photoBlur, locker, chalk, musicGlow, phone, phoneScreen };
 }
 
+/** Glow of the intercom's lamp when it is silent and while it speaks. */
+export const INTERCOM_IDLE = 0.12;
+export const INTERCOM_ON = 1.5;
+
 export interface ModuleHandle {
+  /** The intercom's lamp. */
+  intercomLed: THREE.MeshStandardMaterial;
   group: THREE.Group;
   /** Per-module light panel materials (one per fixture). */
   lightPanels: THREE.MeshStandardMaterial[];
@@ -836,6 +842,20 @@ export function buildModule(mats: SharedMaterials, props: PropMaterials, live: b
     group.add(sw);
     switches.push(sw);
   }
+  // ---------- wall intercom beside door 202: the lamp lights up while somebody speaks through it ----------
+  const intercom = new THREE.Group();
+  intercom.position.set(DOOR_X[1] + 1.18, H - 1.55, hw);
+  intercom.rotation.y = Math.PI;
+  group.add(intercom);
+  const intercomLed = new THREE.MeshStandardMaterial({ color: 0x3a0704, emissive: 0xff1206, emissiveIntensity: INTERCOM_IDLE, roughness: 0.25 });
+  void loadProp('intercom_wall.glb')
+    .then((model) => {
+      model.traverse((o) => {
+        if (o instanceof THREE.Mesh && (o.material as THREE.Material).name === 'led') o.material = intercomLed;
+      });
+      intercom.add(model);
+    })
+    .catch(() => undefined);
   const cam = buildCctv(props);
   cam.position.set(LC / 2 + 0.8, H, -hw + 0.5);
   group.add(cam);
@@ -961,6 +981,7 @@ export function buildModule(mats: SharedMaterials, props: PropMaterials, live: b
     extraBin,
     clock,
     cab.group,
+    intercom,
   ]);
   const clues = buildClues(group, mats);
 
@@ -985,6 +1006,7 @@ export function buildModule(mats: SharedMaterials, props: PropMaterials, live: b
     signB,
     signBoards: { a: a.board, b: b.board },
     clues,
+    intercomLed,
     obstacles,
     small: { plants, switches, radiators, exitSigns, dome: cam, camHead, camLed, lockerTop, extraBin, clock, cabinet: cab.group },
   };

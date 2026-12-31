@@ -314,3 +314,129 @@ en = (h < 0.25)[..., None]
 c = np.where(en, hexc('1f4d8c') * (0.85 + 0.25 * noise(110, 110, 6, 6))[..., None], hexc('d0a64a') * (0.7 + 0.4 * h)[..., None])
 a.put(4, 910, c, np.where(en[..., 0], 0.12, 0.3), np.where(en[..., 0], 0.0, 0.92), h * 3)
 a.save('exhibits', 0.9)
+
+# ---------------------------------------------------------------- keys of room 202: outlines in metres, the ring's wire at the origin
+def arc(cx, cy, rx, ry, a0, a1, n):
+    return [(cx + rx * np.cos(t), cy + ry * np.sin(t)) for t in np.radians(np.linspace(a0, a1, n))]
+
+
+yale = arc(0, -0.0085, 0.0112, 0.0105, -62, 242, 20)
+yale += [(-0.0052, -0.0205), (-0.0040, -0.0215), (-0.0040, -0.0475), (-0.0012, -0.0500), (0.0008, -0.0500)]
+yale += [(0.0022, -0.0482), (0.0010, -0.0462), (0.0028, -0.0436), (0.0004, -0.0408), (0.0022, -0.0384), (0.0012, -0.0362), (0.0032, -0.0336), (0.0008, -0.0308), (0.0024, -0.0286), (0.0040, -0.0262), (0.0040, -0.0215), (0.0052, -0.0205)]
+lever = arc(0, -0.0072, 0.0128, 0.0100, -100 + 30, 250, 22) + [(-0.0030, -0.0180), (0.0030, -0.0180)]
+bit = [(0.0, -0.0400), (0.0100, -0.0400), (0.0100, -0.0428), (0.0072, -0.0428), (0.0072, -0.0444), (0.0110, -0.0444), (0.0110, -0.0470), (0.0056, -0.0470), (0.0056, -0.0484), (0.0098, -0.0484), (0.0098, -0.0510), (0.0, -0.0510)]
+w, h, q = 0.0135, 0.0225, 0.004
+tag = arc(w - q, -h + q, q, q, -90, 0, 4) + arc(w - 0.007, h - 0.007, 0.007, 0.007, 0, 90, 5) + arc(-w + 0.007, h - 0.007, 0.007, 0.007, 90, 180, 5) + arc(-w + q, -h + q, q, q, 180, 270, 4)
+tag = [(x, y - h + 0.0052) for x, y in tag]
+SHAPES = {
+    'yale': dict(outline=yale, hole=arc(0, -0.0022, 0.0034, 0.0032, 0, 330, 12), reg=[4, 4, 150, 330]),
+    'lever': dict(outline=lever, hole=arc(0, -0.0050, 0.0068, 0.0060, 0, 330, 12), reg=[162, 4, 200, 150]),
+    'bit': dict(outline=bit, hole=[], reg=[162, 162, 120, 120]),
+    'tag': dict(outline=tag, hole=arc(0, -0.0012, 0.0028, 0.0026, 0, 330, 10), reg=[366, 4, 140, 236]),
+}
+__import__('json').dump(SHAPES, open(f'{out}/keys.json', 'w'))
+a = Atlas(512)
+for name, s in SHAPES.items():
+    x, y, w, h = s['reg']
+    P = np.array(s['outline'])
+    lo, hi = P.min(0), P.max(0)
+    px = lambda pts: [tuple(v) for v in np.stack([(np.array(pts)[:, 0] - lo[0]) / (hi[0] - lo[0]) * w * 4, (hi[1] - np.array(pts)[:, 1]) / (hi[1] - lo[1]) * h * 4], 1)]
+    im = Image.new('L', (w * 4, h * 4), 0)
+    d = ImageDraw.Draw(im)
+    d.polygon(px(s['outline']), fill=255)
+    if s['hole']:
+        d.polygon(px(s['hole']), fill=0)
+    inside = np.pad(np.asarray(im.resize((w, h), Image.LANCZOS)) > 127, 1)
+    e = edt(inside)[1:-1, 1:-1]
+    n, n2 = noise(h, w, 9, 6), noise(h, w, 26, 16, 3)
+    sc = strokes(h, w, 60, 6, 40) * 0.6 + strokes(h, w, 90, 3, 12) * 0.4
+    if name == 'tag':
+        c = mix(np.ones((h, w, 3)) * hexc('2a5fa8'), hexc('4d7fbd'), n * 0.5)
+        hg = np.zeros((h, w))
+        big = Image.new('L', (w * 4, h * 4), 0)
+        font = next((f for f in ('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf', '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf') if __import__('os').path.exists(f)), None)
+        ImageDraw.Draw(big).text((w * 2, h * 2.45), '202', font=ImageFont.truetype(font, 212) if font else ImageFont.load_default(212), fill=255, anchor='mm')
+        ink = np.asarray(big.resize((w, h), Image.LANCZOS), float) / 255
+        ink *= 1 - 0.55 * smooth(n2, 0.62, 0.85)
+        frame = np.exp(-(((e - 11) / 1.6) ** 2))
+        c = mix(c, hexc('16345f'), frame * 0.45)
+        c = mix(c, hexc('eef0ea'), ink)
+        c = mix(c, hexc('8fb0d8'), np.exp(-e / 2.5) * 0.7 + sc * 0.35)
+        c = mix(c, hexc('241f19'), smooth(n, 0.6, 1) * 0.35)
+        a.put(x, y, c, 0.42 + 0.2 * n + 0.15 * sc, 0.0, -frame * 1.2 - ink * 0.5)
+        continue
+    c = mix(np.ones((h, w, 3)) * hexc('a08048'), hexc('6b4a20'), smooth(n, 0.35, 0.9) * 0.75)
+    c = mix(c, hexc('3a2a16'), smooth(n2, 0.6, 0.95) * 0.45)
+    c = mix(c, hexc('e2c88e'), np.clip(np.exp(-e / 3.2) * 0.8 + sc * 0.45, 0, 1))
+    hg = np.zeros((h, w))
+    yy, xx = np.mgrid[0:h, 0:w]
+    if name == 'yale':  # two milled grooves down the blade, a pressed border on the bow
+        t = yy / h
+        g = sum(k * np.exp(-(((xx - w * u) / 3.2) ** 2)) for u, k in ((0.415, 1), (0.52, 0.8))) * smooth(t, 0.30, 0.34)
+        b = np.exp(-(((e - 9) / 2) ** 2)) * (t < 0.36)
+        hg -= g * 4 + b * 2.2
+        c = mix(c, hexc('2b1f12'), np.clip(g * 0.7 + b * 0.5, 0, 0.8))
+    elif name == 'lever':
+        b = np.exp(-(((e - 6) / 2.2) ** 2))
+        hg -= b * 2
+        c = mix(c, hexc('2b1f12'), b * 0.45)
+    a.put(x, y, c, np.clip(0.30 + 0.24 * n + 0.1 * sc, 0, 1), 0.95, hg - n2 * 0.5)
+c, r, m, hg = plain(170, 160, 'a08048', 0.25, 0.34, 0.95)
+s = strokes(170, 160, 60, 10, 60, ang=0.0)
+a.put(4, 338, mix(c, hexc('e2c88e'), s * 0.5), r, m, hg)  # shank
+c, r, m, hg = plain(170, 160, 'b4b8ba', 0.16, 0.28, 0.95)
+s = strokes(170, 160, 80, 6, 40)
+a.put(170, 338, mix(c, hexc('55504a'), noise(170, 160, 12, 12) * 0.4 + s * 0.2), r + s * 0.1, m, hg)  # ring
+a.save('key', 0.9)
+
+# ---------------------------------------------------------------- wall intercom: front 0.16 x 0.24 m
+a = Atlas(1024)
+h, w = 720, 480
+yy, xx = np.mgrid[0:h, 0:w]
+X, Y = (xx + 0.5) / w * 0.16 - 0.08, 0.12 - (yy + 0.5) / h * 0.24
+c = mix(np.ones((h, w, 3)) * hexc('d8cda9'), hexc('bfa974'), noise(h, w, 4, 3) * 0.55 + 0.12)
+r = 0.40 + 0.12 * noise(h, w, 20, 14)
+hg = noise(h, w, h / 4, w / 4, 1) * 0.35
+D = np.hypot(X, Y - 0.05)
+# punched grille: rings of holes in a shallow dish
+holes = np.zeros((h, w))
+for k in range(0, 6):
+    for j in range(max(1, 6 * k)):
+        t = 2 * np.pi * j / max(1, 6 * k) + k * 0.26
+        holes = np.maximum(holes, 1 - smooth(np.hypot(X - 0.0086 * k * np.cos(t), Y - 0.05 - 0.0086 * k * np.sin(t)), 0.0021, 0.0027))
+groove = np.exp(-(((D - 0.0515) / 0.0012) ** 2))
+c = mix(c, hexc('6e6040'), smooth(-D, -0.052, -0.047) * 0.22 + groove * 0.6)
+c = mix(c, hexc('0a0908'), holes)
+hg -= holes * 9 + groove * 5
+r += holes * 0.4
+# seat of the button, dark seam round the front, lamp seat
+B = np.maximum(np.abs(X), np.abs(Y + 0.047))
+seat = np.exp(-(((B - 0.0215) / 0.0011) ** 2))
+c = mix(c, hexc('1a1712'), np.clip(seat * 0.9 + (B < 0.0205) * 0.85, 0, 1))
+hg -= seat * 4
+# dirt: hands around the button, runs under the screws, dust along the top, scratches
+c = mix(c, hexc('5b4c30'), np.exp(-((np.maximum(B - 0.02, 0) / 0.014) ** 2)) * (0.18 + 0.5 * noise(h, w, 12, 8)) * (B > 0.0205))
+e = np.minimum(np.minimum(xx, w - 1 - xx), np.minimum(yy, h - 1 - yy))
+c = mix(c, hexc('6b5a38'), np.exp(-e / 14) * 0.4 * noise(h, w, 16, 11) + smooth(noise(h, w, 7, 5), 0.6, 1) * 0.18)
+for sx in (-0.064, 0.064):
+    c = mix(c, hexc('6a3d1c'), np.exp(-(((X - sx) / 0.0035) ** 2)) * smooth(-Y, 0.104, 0.107) * (1 - smooth(-Y, 0.108, 0.12)) * 0.5)
+s = strokes(h, w, 40, 10, 70) * 0.5 + strokes(h, w, 80, 4, 16) * 0.4
+c = mix(c, hexc('f0e8cf'), s * 0.5)
+a.put(4, 4, c, np.clip(r + s * 0.1, 0, 1), 0.0, hg)
+c, r, m, hg = plain(300, 300, 'cbbd92', 0.1, 0.45)
+a.put(500, 4, mix(c, hexc('6b5a38'), smooth(noise(300, 300, 8, 8), 0.55, 1) * 0.3), r, m, hg)  # sides
+c, r, m, hg = plain(200, 200, '2b2926', 0.2, 0.32)  # button: worn lighter in the middle
+yy, xx = np.mgrid[0:200, 0:200] / 199 - 0.5
+g = np.exp(-((np.hypot(xx, yy) / 0.24) ** 2))
+s = strokes(200, 200, 50, 5, 40)
+a.put(810, 4, mix(c, hexc('6d675c'), g * 0.35 + s * 0.25), r + g * 0.12, m, hg - g * 6)
+c, r, m, hg = plain(120, 120, '9a9a94', 0.15, 0.36, 0.9)  # screw head with a slot
+yy, xx = np.mgrid[0:120, 0:120] / 119 - 0.5
+sl = 1 - smooth(np.abs(yy * 0.9 + xx * 0.43), 0.05, 0.075)
+rust = noise(120, 120, 7, 7)
+c = mix(c, hexc('6a3d1c'), smooth(rust, 0.5, 0.9) * 0.5 + smooth(np.hypot(xx, yy), 0.38, 0.5) * 0.4)
+a.put(810, 210, mix(c, hexc('0d0b09'), sl * 0.92), r + rust * 0.15, 0.9 - sl * 0.8, -sl * 7)
+a.put(500, 310, *plain(200, 200, '8b8d8a', 0.14, 0.55))  # cable
+a.put(710, 340, *plain(120, 120, 'c9c9c4', 0.1, 0.25, 0.95))  # lamp bezel
+a.put(500, 520, *plain(120, 200, 'dcd8cb', 0.08, 0.42))  # clips
+a.save('intercom', 0.9)

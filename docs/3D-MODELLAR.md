@@ -322,6 +322,7 @@ Technical rules, follow all of them:
 ### 9. 202-xona kaliti
 
 - **Fayl:** `public/models/story/props/key_202.glb`
+- **Holat:** tayyor, kod bilan yasalgan, Ergash akaning qo'liga ulangan (2026-12-31). Skriptlar: `docs/tools/props/`.
 - **Qayerda:** Qorovulxona: Ergash aka kalitni qo'lingizga beradi.
 - **Kod:** `people.ts` → `createGuard()` (`keyGroup`); `NavbatchiGame.ts` → `updateKeyHandover()`.
 - **O'lcham (kenglik x balandlik x chuqurlik):** 0,05 x 0,10 x 0,012 m
@@ -348,6 +349,7 @@ Technical rules, follow all of them:
 ### 10. Devordagi interkom
 
 - **Fayl:** `public/models/story/props/intercom_wall.glb`
+- **Holat:** tayyor, kod bilan yasalgan, 202-xona eshigi yonidagi devorda (2026-12-31). Chirog'i interkomdan gapirilganda yonadi: `setIntercom()`. Skriptlar: `docs/tools/props/`.
 - **Qayerda:** 2-qavat koridori. Ergash aka va Gulnora opa interkomdan gapiradi, lekin devorda hozir hech qanday qurilma yo'q.
 - **Kod:** `corridorModule.ts` → `buildModule()`ga yangi buyum; ovoz `audio.ts` va `voice.ts`da bor.
 - **O'lcham (kenglik x balandlik x chuqurlik):** 0,16 x 0,24 x 0,06 m
