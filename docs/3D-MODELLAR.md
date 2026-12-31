@@ -658,9 +658,10 @@ Technical rules, follow all of them:
 
 ### 21. Qorovul formasi
 
-- **Fayl:** `public/models/story/clothes/guard_uniform.glb`
-- **Qayerda:** Ergash aka tanasida. Hozir u oddiy kiyimda, faqat furajkasi bor.
-- **Kod:** `people.ts` → `createGuard()`; tayanch avatar `public/models/story/guard.glb` (material `m009_body`).
+- **Fayl:** `public/models/story/guard.glb` (alohida fayl emas: forma shu avatarning o'ziga kiydirildi).
+- **Holat:** tayyor (2026-12-31). Avatarning o'z kiyimi formaga bo'yaldi; yoqa, tugmalar, pogon, kamar va nishonlar ustiga yasab qo'shildi. Skriptlar: `docs/tools/guard/`.
+- **Qayerda:** Ergash aka tanasida.
+- **Kod:** `people.ts` → `createGuard()`.
 - **O'lcham (kenglik x balandlik x chuqurlik):** avatar gavdasi bo'yicha (taxminan 0,60 x 1,45 x 0,35 m)
 - **Chegara:** 4 500 uchburchak, tekstura 1024 px
 

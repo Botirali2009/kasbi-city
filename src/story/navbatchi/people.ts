@@ -224,7 +224,7 @@ function attachAt(bone: THREE.Object3D | null, obj: THREE.Object3D, pos: THREE.V
 
 /** Ergash aka: night guard in a navy uniform vest and cap, a flashlight on his belt. */
 export async function createGuard(): Promise<{ person: Person; torch: THREE.SpotLight; key: THREE.Object3D; hand: THREE.Object3D | null }> {
-  // Ergash aka: Microsoft Rocketbox "Male_Adult_05" (MIT), with a guard's cap, torch and key added here
+  // Ergash aka: Microsoft Rocketbox "Male_Adult_05" (MIT) in a guard's uniform (docs/tools/guard); cap, torch and key are added here
   const none = () => null;
   const [{ scene, clips }, cap, keys] = await Promise.all([
     loadPerson('guard.glb'),
