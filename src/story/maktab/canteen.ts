@@ -236,8 +236,10 @@ export class Canteen {
       .catch(() => undefined);
     const map = haze();
     for (let i = 0; i < 9; i++) {
-      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, color: 0x9a9892, transparent: true, depthWrite: false, opacity: 0 }));
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, color: 0xe6e3dc, transparent: true, depthWrite: false, opacity: 0 }));
       s.visible = false;
+      // after the dark glass of the counter, which would paint it over
+      s.renderOrder = 30;
       this.steam.push(s);
       group.add(s);
     }
@@ -502,8 +504,8 @@ export class Canteen {
       if (t === null) return;
       const k = (t * 0.42 + i / this.steam.length) % 1;
       s.position.set(-49.55 + Math.sin(t * 0.9 + i * 1.7) * 0.03 * (0.3 + k) + k * 0.03, F1 + TOP + 0.2 + k * 0.5, -29.29 + Math.cos(t * 0.7 + i * 2.1) * 0.025 * (0.3 + k));
-      s.scale.setScalar(0.05 + k * 0.2);
-      s.material.opacity = Math.min(1, k * 6) * (1 - k) * 0.34;
+      s.scale.setScalar(0.07 + k * 0.24);
+      s.material.opacity = Math.min(1, k * 6) * (1 - k) * 0.4;
       s.material.rotation = i * 1.3 + t * 0.2;
     });
   }
