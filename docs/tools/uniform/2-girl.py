@@ -1,7 +1,7 @@
 """Graduates' dress, step 2: python 2-girl.py <work dir> <plain|frill> [lo]
 
 White airy blouse with full gathered sleeves (plain round neck, or a high neck and frilled shoulders), black knee-length
-skirt with wide pleats, burgundy graduate's sash with a gold epaulette and chains, a pin with a little bell, dark tights,
+A-line skirt with soft folds, long loose hair in place of the pony-tail, burgundy graduate's sash with a gold epaulette and chains, a pin with a little bell,
 Mary Jane shoes. Cut from the unfolded T-shirt of the Rocketbox pupil (its uv chart is a real sewing pattern), so the
 weights come from the same cloth. Metres, y up, z forward, x+ her left.
 """
@@ -75,7 +75,7 @@ def outward(v, f, c=None):
 
 # ---------------------------------------------------------------- skirt profile, needed by everything above it
 SY = [0.30, 0.39, 0.48, 0.57, 0.66, 0.74, 0.80, 0.86, 0.90]
-SX, SF, SB = [0.212, 0.203, 0.192, 0.178, 0.161, 0.150, 0.139, 0.121, 0.113], [0.124, 0.122, 0.116, 0.104, 0.088, 0.086, 0.084, 0.081, 0.077], [0.160, 0.154, 0.147, 0.140, 0.132, 0.126, 0.119, 0.101, 0.094]
+SX, SF, SB = [0.194, 0.187, 0.178, 0.168, 0.157, 0.147, 0.137, 0.120, 0.113], [0.132, 0.129, 0.121, 0.107, 0.090, 0.086, 0.084, 0.081, 0.077], [0.160, 0.154, 0.147, 0.140, 0.132, 0.126, 0.119, 0.101, 0.094]
 
 
 def oval(a, y, e=2.2):
@@ -325,7 +325,7 @@ for sd, sg in (('L', 1), ('R', -1)):
     turn = np.sign(ang[-1] - ang[0])
     ang = ang.mean() + turn * (np.arange(N) - (N - 1) / 2) / N * 2 * np.pi
     ts = [0.30, 0.45, 0.62, 0.80, 0.93, 1.05, 1.2, 1.38, 1.55, 1.70, 1.80, 1.86]
-    rad = lambda t: lerp(t, [0.2, 0.45, 0.8, 1.0, 1.3, 1.6, 1.77, 1.86], [0.0560, 0.0560, 0.0540, 0.054, 0.056, 0.059, 0.053, 0.0285])
+    rad = lambda t: lerp(t, [0.2, 0.45, 0.8, 1.0, 1.3, 1.6, 1.77, 1.86], [0.0490, 0.0465, 0.0470, 0.051, 0.059, 0.064, 0.058, 0.0285])
     ring = lambda t, r, wob=0.0: (lambda q: q[0] + (q[2] * np.cos(ang)[:, None] + q[3] * np.sin(ang)[:, None]) * (r * (1 + wob * (np.sin(ang * 7 + t * 4) + 0.5 * np.sin(ang * 4 - t * 9))))[:, None] if np.ndim(r) else q[0] + (q[2] * np.cos(ang)[:, None] + q[3] * np.sin(ang)[:, None]) * (r * (1 + wob * (np.sin(ang * 7 + t * 4) + 0.5 * np.sin(ang * 4 - t * 9))))[:, None])(frame(t))
     r1 = ring(0.30, rad(0.30))
     top = sm(hole[:, 1], 1.09, 1.16)[:, None]
@@ -418,18 +418,17 @@ if FRILL:
         add(v, outward(v, f, v[f].mean(1) - [0, 1.0, 0]), [[abs((q * 4 + 1) % 2 - 1), e] for e in (0.02, 0.35, 0.7, 0.99) for q in u], np.tile(ww, (4, 1)), 'lace', 80, 'frill')
 
 # ---------------------------------------------------------------- pleated skirt
-# twelve wide flat panels, one in the middle of the front, with a deep narrow fold between them
-PL, SUB = 12, [0.0, 0.055, 0.11, 0.555] if LO else [0.0, 0.055, 0.11, 0.33, 0.555, 0.78]
+# smooth over the hips, soft folds that open towards the hem
+M = 36 if LO else 72
 ys = [0.893, 0.835, 0.74, 0.61, 0.51, 0.44, 0.380] if LO else [0.893, 0.870, 0.835, 0.78, 0.70, 0.61, 0.54, 0.48, 0.43, 0.380]
-v, uv = [], []
-cols = PL * len(SUB) + 1
 
 
 def skirt_w(v):
     y = v[:, 1]
     t = sm(-y, -0.80, -0.50) * 0.92
     rear = sm(-v[:, 2], -0.02, 0.09)  # behind, each half goes with its own calf, or the leg would come through
-    s = 0.5 + (sm(v[:, 0], -0.15 + 0.07 * rear, 0.15 - 0.07 * rear) - 0.5) * (1 - 0.3 * sm(-y, -0.62, -0.4) * (1 - rear))
+    side = 0.07 * rear + 0.05 * sm(v[:, 2], 0.03, 0.09)
+    s = 0.5 + (sm(v[:, 0], -0.15 + side, 0.15 - side) - 0.5) * (1 - 0.3 * sm(-y, -0.62, -0.4) * (1 - rear))
     k = sm(-y, -0.50 - 0.07 * rear, -0.385 + 0.025 * rear) * (1 - 0.08 * rear)
     w = np.zeros((len(v), NJ))
     w[:, NI['Bip01_Pelvis']] = 1 - t
@@ -442,28 +441,25 @@ def skirt_w(v):
 
 sk_v, sk_f = [], []
 top_y, hem_y = 0.905, 0.380  # the knee is at 0.409: the hem just covers it
-for p in range(PL):
-    base = len(sk_v)
-    for y in ys:
-        amp = lerp(y, [0.30, 0.78, 0.86, 0.905], [0.0190, 0.0055, 0.0012, 0.0006])  # stitched down as far as the hips
-        for q in SUB + [1.0]:
-            h = -1.3 if q == 0.055 else 0.25 + 0.35 * np.sin(np.pi * (q - 0.11) / 0.89) if 0.11 <= q else 0.25
-            a = (p + q - 0.555) / PL * 2 * np.pi
-            sway = 0.004 * np.sin(a * 3 + 1) * sm(-y, -0.75, -0.3)
-            r = oval(a, y) + amp * h + sway + 0.022 * max(0, -np.cos(a)) * sm(-y, -0.6, -0.36)
-            sk_v.append([np.sin(a) * r, y + 0.003 * np.sin(a * 2 + 0.7) * sm(-y, -0.6, -0.3), np.cos(a) * r])
-            uv.append([(p % 2 + q) / 2, (top_y - y) / (top_y - hem_y)])
-    sk_f += (quads(len(ys), len(SUB) + 1) + base).tolist()
+uv = []
+for y in ys:
+    amp = lerp(y, [0.36, 0.55, 0.72, 0.84], [0.0105, 0.0060, 0.0018, 0.0])
+    for i in range(M + 1):
+        a = i / M * 2 * np.pi
+        r = oval(a, y) + amp * (np.cos(a * 9 + 0.5 * np.sin(a * 2)) + 0.35 * np.sin(a * 4 + 1)) + 0.022 * max(0, -np.cos(a)) * sm(-y, -0.6, -0.36)
+        sk_v.append([np.sin(a) * r, y, np.cos(a) * r])
+        uv.append([0.05 + 0.9 * abs((i / M * 4 + 1) % 2 - 1), (top_y - y) / (top_y - hem_y)])
+sk_f = quads(len(ys), M + 1)
 sk_v = np.array(sk_v)
 sk_f = outward(sk_v, np.array(sk_f), np.c_[np.zeros(len(sk_f)), sk_v[np.array(sk_f)][:, :, 1].mean(1), np.zeros(len(sk_f))])
-add(sk_v, sk_f, uv, skirt_w(sk_v), 'plaid', 38)
+add(sk_v, sk_f, uv, skirt_w(sk_v), 'plaid', 80)
 # a dark lining across the inside, so that nobody looks up it when she sits
 for ly_ in (0.455, 0.53):
     a_ = np.arange(24) / 24 * 2 * np.pi
     r_ = oval(a_, ly_) - 0.024
     v = np.vstack([np.c_[np.sin(a_) * r_, np.full(24, ly_), np.cos(a_) * r_], [[0, ly_, 0]]])
     f = np.array([[i, (i + 1) % 24, 24] for i in range(24)])
-    add(v, outward(v, f, np.tile([0, 1.0, 0], (24, 1))), np.tile([0.5, 0.5], (25, 1)), skirt_w(v), 'tights', 60, 'plaid')
+    add(v, outward(v, f, np.tile([0, 1.0, 0], (24, 1))), np.tile([0.5, 0.5], (25, 1)), skirt_w(v), 'plaid', 60, 'plaid')
 if True:  # waistband
     M = 40
     rows = [(0.866, -0.004), (0.8665, 0.0045), (0.870, 0.0058), (0.901, 0.0050), (0.9045, 0.0040), (0.9045, -0.004)]
@@ -471,7 +467,7 @@ if True:  # waistband
     v = g.reshape(-1, 3)
     add(v, outward(v, quads(6, M + 1)), [[abs((i / M * 4 + 1) % 2 - 1), e] for e in (0, 0.03, 0.12, 0.88, 0.97, 1) for i in range(M + 1)], near_t(v), 'band', 50)
 
-# ---------------------------------------------------------------- tights and shoes
+# ---------------------------------------------------------------- legs (dark shorts above the knee) and shoes
 for sd, sg in (('L', 1), ('R', -1)):
     ly = [0.56, 0.49, 0.44, 0.40, 0.35, 0.29, 0.23, 0.17, 0.12, 0.085, 0.06]
     cx = lerp(ly, [0.066, 0.409, 0.757], [0.099, 0.086, 0.074])
@@ -484,7 +480,7 @@ for sd, sg in (('L', 1), ('R', -1)):
     k, a = sm(-v[:, 1], -0.46, -0.36), sm(-v[:, 1], -0.115, -0.065)
     w[:, NI[f'Bip01_{sd}_Thigh']], w[:, NI[f'Bip01_{sd}_Calf']], w[:, NI[f'Bip01_{sd}_Foot']] = 1 - k, k * (1 - a), k * a
     f = quads(len(ly), M + 1)
-    add(v, outward(v, f, np.repeat(np.c_[sg * cx, ly, cz], M + 1, 0)[f[:, 0]]), [[i / M, j / (len(ly) - 1)] for j in range(len(ly)) for i in range(M + 1)], w, 'tights')
+    add(v, outward(v, f, np.repeat(np.c_[sg * cx, ly, cz], M + 1, 0)[f[:, 0]]), [[0.05 + 0.9 * i / M, j / (len(ly) - 1)] for j in range(len(ly)) for i in range(M + 1)], w, 'leg')
     K = 0.82
     ank = np.array([sg * 0.099, 0, -0.048])
     dr, sdv = np.array([sg * np.sin(0.24), 0, np.cos(0.24)]), np.array([np.cos(0.24), 0, -sg * np.sin(0.24)])
@@ -518,13 +514,13 @@ for sd, sg in (('L', 1), ('R', -1)):
         w[:, NI[f'Bip01_{sd}_Foot']], w[:, NI[f'Bip01_{sd}_Toe0']] = 1 - t, t
         return w
     axis = lambda v: ank + dr * np.clip(along(v), -0.03, 0.14)[:, None] + [0, 0.035, 0]
-    # stocking foot: only the part the shoe leaves open
+    # foot: only the part the shoe leaves open
     v, n = foot(0.0)
     v[:, 1] = np.minimum(v[:, 1], 0.082)
     f = quads(len(v) // n, n)
     q = along(v)[f].mean(1)
     f = f[(q < 0.098) & (v[f][:, :, 1].mean(1) > 0.028)]
-    add(v, outward(v, f, axis(v)[f[:, 0]]), np.c_[(v[:, 0] * sg - 0.05) / 0.12, 0.85 + 0.1 * (v[:, 1] / 0.09)].clip(0, 1), foot_w(v), 'tights', 70)
+    add(v, outward(v, f, axis(v)[f[:, 0]]), np.c_[(v[:, 0] * sg - 0.05) / 0.12, 0.85 + 0.1 * (v[:, 1] / 0.09)].clip(0, 1), foot_w(v), 'leg', 70)
     # shoe with a low cut front
     v, n = foot(0.0042)
     line = lambda q: lerp(along(q) / K, [-0.07, -0.045, 0.0, 0.04, 0.075, 0.094, 0.104, 0.116], [0.080, 0.074, 0.060, 0.052, 0.050, 0.056, 0.072, 0.2]) * K
@@ -608,7 +604,7 @@ def section(off):
 
 OFF = np.linspace(-0.04, 0.04, 9)
 SEC = [section(q) for q in OFF]
-MS = 28 if LO else 52
+MS = 40 if LO else 52
 
 
 def on_body(a, off, lift):
@@ -620,7 +616,7 @@ def on_body(a, off, lift):
 for side in (1, -1):  # front with the words, then the back
     a = np.linspace(0, np.pi, MS // 2 + 1) * side
     half = 0.0335 - 0.0075 * np.exp(-(a / 0.55) ** 2)  # gathered on the shoulder
-    puffed = 0.0065 * sm(abs(a), 1.7, 2.5)  # clear of the blouse where it is pushed up over the waistband
+    puffed = 0.0095 * sm(abs(a), 1.7, 2.5) + 0.004 * LO * np.exp(-(a / 0.6) ** 2)  # clear of the blouse where it is pushed up over the waistband
     rows = [on_body(a, half * q, l + puffed) for q, l in ((-1, 0.0022), (-0.94, 0.0048), (0, 0.0056), (0.94, 0.0048), (1, 0.0022))]
     c = rows[2]
     L = np.r_[0, np.cumsum(np.linalg.norm(np.diff(c, axis=0), axis=1))]
@@ -631,7 +627,7 @@ for side in (1, -1):  # front with the words, then the back
     uv = [[q, x] for q in (0.0, 0.03, 0.5, 0.97, 1.0) for x in L / L[-1]]
     add(v, outward(v, f, np.tile(MID - [0, 0, 0.02], (len(f), 1))), uv, bw[cKDTree(blouse_all).query(v)[1]], 'sash' if side > 0 else 'sash_b', 80, 'sash')
 # two loose ends from the hip, one over the other
-for q, (a0, ln, lift, tilt) in enumerate(((0.86, 0.135, 0.0150, 0.06), (1.04, 0.105, 0.0110, -0.04))):
+for q, (a0, ln, lift, tilt) in enumerate(((0.86, 0.135, 0.0170, 0.06), (1.04, 0.105, 0.0140, -0.04))):
     g = []
     for e in np.linspace(0, 1, 8):
         for t in (-1, -0.35, 0.35, 1):
@@ -694,6 +690,98 @@ v = np.array([bc + (ux * np.cos(x) + nz * np.sin(x)) * r_ + uy * y for r_, y in 
 f = quads(len(pr), 9)
 add(v, outward(v, f, np.tile(bc - uy * 0.003, (len(f), 1))), [[0.3 + 0.3 * j / 8, 0.62 + 0.3 * i / 6] for i in range(len(pr)) for j in range(9)], np.tile(pw_, (len(v), 1)), 'gold2', 50, 'pin')
 
+# ---------------------------------------------------------------- long hair, parted in the middle, falling behind the shoulders
+h = d['prims']['cf001_head']
+hp, hu = np.array(h['pos']), np.array(h['uv'])
+tail = (hu[:, 0] > 0.52) & (hu[:, 1] > 0.6) & (hp[:, 2] < -0.10)
+ear = (abs(hp[:, 0]) > 0.068) & (hp[:, 1] < 1.35) & (hp[:, 2] < 0)
+HC = np.array([0, 1.335, -0.045])
+sc = hp[~tail & ~ear & (hp[:, 1] > 1.27)] - HC
+sr = np.linalg.norm(sc, axis=1)
+st = cKDTree(sc / sr[:, None])
+
+
+def scalp(q):
+    q = q / np.linalg.norm(q, axis=-1, keepdims=True)
+    dd, i = st.query(q, 8)
+    w_ = 1 / (dd + 0.05) ** 2
+    return q, (sr[i] * w_).sum(-1) / w_.sum(-1)
+
+
+bk = bs[:, 1] < VB
+back_z = NearestNDInterpolator(blouse_all[bk][:, :2], blouse_all[bk][:, 2])
+C_ = 13 if LO else 25
+TOP = np.linspace(0, 1, 8)
+#        height, x and z of the front edge, z at the middle of the back
+LEV = [(1.325, 0.0860, -0.012, -0.140), (1.29, 0.0890, -0.020, -0.141), (1.25, 0.0870, -0.034, -0.137), (1.21, 0.0850, -0.056, -0.134), (1.175, 0.0880, -0.088, -0.136),
+       (1.145, 0.0930, -0.108, -0.142), (1.10, 0.0950, -0.118, -0.146), (1.06, 0.0920, -0.12, -0.146), (1.02, 0.0850, -0.12, -0.144), (0.985, 0.0760, -0.12, -0.140)]
+for sg in (1, -1):
+    u = np.linspace(0, 1, C_)
+    ph = u * np.pi / 2
+    al_ = sg * (1 - u)  # runs on from one half to the other at the back
+    lock = np.sin(al_ * 31 + 1) * 0.6 + np.sin(al_ * 17 + 2) * 0.4
+    e = np.radians(37 + 85 * u)
+    p0 = np.c_[np.full(C_, sg * 0.004), np.sin(e), np.cos(e)]
+    lev = lambda y, xf, zf, zb: np.c_[sg * xf * np.cos(ph) ** 0.75, np.full(C_, y), zf + (zb - zf) * np.sin(ph) ** 0.85]
+    p1 = lev(*LEV[0]) - HC
+    rows = []
+    for t in TOP[:-1]:
+        q, r = scalp(p0 / np.linalg.norm(p0, axis=1, keepdims=True) * (1 - t) + p1 / np.linalg.norm(p1, axis=1, keepdims=True) * t)
+        want = np.maximum(r + 0.0045 + 0.0095 * sm(t, 0, 0.22), np.linalg.norm(p1, axis=1) * sm(t, 0.55, 1.0))
+        rows.append(HC + q * (want + 0.0016 * lock * sm(t, 0.1, 0.6))[:, None])
+    for n_, l in enumerate(LEV):
+        q = lev(*l)
+        y = l[0]
+        out_ = np.c_[sg * np.cos(ph), np.zeros(C_), -np.sin(ph)]
+        q = q + out_ * ((0.0016 + 0.0030 * sm(-y, -1.3, -1.05)) * lock)[:, None]
+        q[:, 0] += 0.0055 * np.sin(y * 42 + al_ * 5) * sm(-y, -1.24, -1.08)
+        if n_ == len(LEV) - 1:  # the locks end in points of different length
+            q[:, 1] += 0.016 * np.sin(al_ * 23) + 0.020 * (np.arange(C_) % 2) + 0.045 * (1 - u) ** 2
+        lim = back_z(np.c_[q[:, 0] * 0.96, q[:, 1]]) - 0.0125
+        k_ = 1 - sm(y, 1.15, 1.18)
+        q[:, 2] = np.where(q[:, 2] > lim, q[:, 2] * (1 - k_) + lim * k_, q[:, 2])
+        rows.append(q)
+    g = np.array(rows)
+    a_, b_ = len(TOP) - 4, len(TOP) + 3
+    for it in range(5):  # no kink where the scalp ends
+        g[a_:b_] = g[a_:b_] * 0.5 + (g[a_ - 1:b_ - 1] + g[a_ + 1:b_ + 1]) * 0.25
+    turn_ = g[:, :1] * [0.88, 1, 1] + [0, 0, -0.010]  # the front edge is turned under
+    turn_[:2] = g[:2, :1] + [0, -0.002, -0.003]
+    g = np.concatenate([turn_, g], 1)
+    v = g.reshape(-1, 3)
+    LL = np.r_[0, np.cumsum(np.linalg.norm(np.diff(g, axis=0), axis=2).mean(1))]
+    f = quads(len(rows), C_ + 1)
+    f = outward(v, f, np.c_[np.zeros(len(f)), v[f][:, :, 1].mean(1), np.full(len(f), -0.06)])
+    w = np.zeros((len(v), NJ))
+    k_, m_ = sm(v[:, 1], 1.13, 1.28), sm(v[:, 1], 1.06, 1.17)
+    w[:, NI['Bip01_Head']], w[:, NI['Bip01_Neck']], w[:, NI['Bip01_Spine2']] = k_, (1 - k_) * m_, (1 - k_) * (1 - m_)
+    add(v, f, [[(q_ if sg > 0 else 1 - q_) * 0.5 + (0 if sg > 0 else 0), l / LL[-1]] for l in LL for q_ in np.r_[0, 0.02 + 0.98 * u]], w, 'hair', 80, 'hair')
+
+if not FRILL:  # one lock over her left shoulder, ending above the pin
+    fr = bs[:, 1] > VF
+    front_z = NearestNDInterpolator(blouse_all[fr][:, :2], blouse_all[fr][:, 2])
+    ky = np.array([1.34, 1.30, 1.26, 1.22, 1.19, 1.17, 1.155, 1.14, 1.125, 1.11, 1.097])
+    kx = np.array([0.074, 0.0840, 0.083, 0.078, 0.076, 0.079, 0.084, 0.087, 0.086, 0.084, 0.084])
+    kz = np.array([-0.020, -0.022, -0.026, -0.022, -0.008, 0.012, 0, 0, 0, 0, 0])
+    for i in range(6, len(ky)):
+        kz[i] = max(front_z(kx[i], ky[i]) + 0.012, -0.01)
+    kz[5] = max(kz[5], kz[6] - 0.006)
+    kw = np.array([0.004, 0.018, 0.021, 0.022, 0.022, 0.022, 0.021, 0.019, 0.016, 0.010, 0.001])
+    t = np.linspace(0, len(ky) - 1, 12 if LO else 25)
+    q = np.stack([lerp(t, np.arange(len(ky)), z_) for z_ in (kx, ky, kz, kw)], 1)
+    for it in range(4):
+        q[1:-1] = q[1:-1] * 0.5 + (q[:-2] + q[2:]) * 0.25
+    q[:, 0] += 0.004 * np.sin(q[:, 1] * 60) * sm(-q[:, 1], -1.2, -1.1)
+    A_ = np.linspace(-1, 1, 5 if LO else 9)
+    g = np.array([[[x + z_ * k_ * 0.75, y, z + z_ * (-0.55 * k_) * sm(y, 1.10, 1.2) + 0.007 * (1 - k_ * k_) * min(1, z_ / 0.012) + 0.0012 * np.sin(k_ * 9)] for k_ in A_] for x, y, z, z_ in q])
+    v = g.reshape(-1, 3)
+    f = quads(len(q), len(A_))
+    f = outward(v, f, v[f].mean(1) - [0.3, 0, 1.0])
+    w = np.zeros((len(v), NJ))
+    k_, m_ = sm(v[:, 1], 1.16, 1.29), sm(v[:, 1], 1.09, 1.19)
+    w[:, NI['Bip01_Head']], w[:, NI['Bip01_Neck']], w[:, NI['Bip01_Spine2']] = k_, (1 - k_) * m_, (1 - k_) * (1 - m_)
+    add(v, f, [[0.55 + 0.17 * (k_ + 1) / 2, 0.25 + 0.7 * i / (len(q) - 1)] for i in range(len(q)) for k_ in A_], w, 'hair', 80, 'hair')
+
 # ---------------------------------------------------------------- her hands stay as they are
 for sg in (1, -1):
     m = (U[T][:, :, 1].mean(1) < 0.245) & ((U[T][:, :, 0].mean(1) > 0.82) if sg > 0 else (U[T][:, :, 0].mean(1) < 0.18)) & (P[T][:, :, 1].mean(1) > 0.5)
@@ -715,7 +803,7 @@ for v, f, uv, w, crease, name, nor in parts:
     for i, t in enumerate(f):
         for x in t:
             lst[k[x]].append(i)
-    if name == 'plaid' or name in ('sash', 'pin', 'chain') or LO and name in ('torso', 'band'):  # not to be simplified
+    if name in ('plaid', 'hair', 'sash', 'pin', 'chain') or LO and name in ('torso', 'band'):  # not to be simplified
         out.setdefault('keep', []).append([len(out['idx']), len(out['idx']) + 3 * len(f)])
     cr, seen = np.cos(np.radians(crease)), {}
     base = len(out['pos'])

@@ -197,27 +197,38 @@ c = GOLD * (1 + 0.16 * br)[..., None]
 red = (1 - smooth(abs(xx - w / 2), 9, 11)) * 0
 put('gold2', np.clip(c, 0, 1), 0.36, 3 * br, m=0.85, k=0.4)
 
-# skirt: two panels across, whole length; black suiting, pressed edges
-SUIT = hexc('1a1a1d')
+# skirt: smooth black crepe
+SUIT = hexc('18181b')
 yy, xx, w, h = grid('plaid')
-p, PW = (xx % (w / 2)) / (w / 2), w / 2
-tw = np.sin((xx + yy) * 2 * np.pi / 3.2)
-mel = 1 + 0.035 * tw + 0.030 * noise(h, w, 0.7) + 0.018 * noise(h, w, 24)  # melange yarn
-fold = np.exp(-((p - 0.055) / 0.030) ** 2)
-press = np.exp(-((p - 0.118) * PW / 1.5) ** 2) + np.exp(-((p - 0.992) * PW / 1.5) ** 2)
-open_ = 0.35 + 0.65 * smooth(yy, 60, 220)
-c = SUIT * (mel * (1 - 0.62 * fold * open_) * (1 + 0.30 * press * open_))[..., None]
+soft = noise(h, w, 16) * 0.05 + 0.05 * np.sin(xx / w * 2 * np.pi * 2.2 + 0.6 * np.sin(yy / 90)) * smooth(yy, 120, 420)
 hemd = h - 1 - yy
-c = c * (1 - 0.35 * np.exp(-(hemd / 2.0)))[..., None]
-put('plaid', np.clip(c, 0, 1), 0.86, tw * 0.8 + noise(h, w, 0.7) * 0.4 + 3 * press * open_ - 4 * fold * open_, k=0.35)
+s = stitch(hemd - 22, xx) * 0.5
+c = SUIT * ((1 + soft + 0.03 * noise(h, w, 0.7)) * (1 - 0.4 * np.exp(-hemd / 2.0)))[..., None]
+put('plaid', np.clip(c, 0, 1), 0.70, noise(h, w, 0.8) * 0.6 - 1.2 * s, k=0.3)
+# hair: long strands gathered in locks, nearly black with a warm sheen
+yy, xx, w, h = grid('hair')
+wav = xx + 5 * np.sin(yy / 46 + xx / 60) + 2 * np.sin(yy / 19)
+col = np.arange(w + 40)
+fine = blur(rng.normal(0, 1, w + 40), 0.8); fine /= fine.std()
+lock = blur(rng.normal(0, 1, w + 40), 4.5); lock /= lock.std()
+at = lambda a: np.interp(wav + 15, col, a)
+st = 0.6 * at(fine) + 0.8 * at(lock)
+shine = np.exp(-((yy - 70) / 34) ** 2) * 0.35 + np.exp(-((yy - 235) / 60) ** 2) * 0.18
+c = hexc('211713') * np.clip(1 + 0.24 * st + shine, 0.35, 2)[..., None]
+c = c * (0.62 + 0.38 * smooth(yy, 0, 14))[..., None]
+put('hair', np.clip(c, 0, 1), np.clip(0.70 - 0.03 * st, 0.6, 0.8), 1.4 * at(fine) + 2.6 * at(lock), k=0.35)
 yy, xx, w, h = grid('band')
 c, k = cloth(h, w, SUIT * 0.96, 0.05)
 s = stitch(yy - 4, xx) + stitch(yy - h + 5, xx)
 put('band', mix(c, SUIT * 1.35, s * 0.5), 0.88, k * 4 + 2 * s, k=0.35)
-yy, xx, w, h = grid('tights')
-rib = np.sin(xx * 2 * np.pi / 3.0)
-c = np.ones((h, w, 3)) * hexc('1d1c1f') * (1 + 0.10 * rib)[..., None]
-put('tights', c, 0.9, rib * 1.2, k=0.3)
+# legs: skin like her hands, dark shorts above the knee
+yy, xx, w, h = grid('leg')
+hand = np.asarray(Image.open(f'{W}/student_f1_cf001_body_map.png').convert('RGB').crop((0, 0, int(0.205 * N), int(0.2 * N))), float).reshape(-1, 3) / 255
+SKIN = np.median(hand[hand.sum(1) > 1.4], 0)
+knee = np.exp(-((yy / h - 0.32) / 0.05) ** 2) * np.exp(-((abs(xx / w - 0.5) - 0.5) / 0.10) ** 2)
+c = SKIN * (1 + 0.015 * noise(h, w, 9) + 0.01 * noise(h, w, 1))[..., None] * (1 - knee[..., None] * np.array([0.03, 0.08, 0.09]))
+c = mix(c, SUIT, 1 - smooth(yy / h, 0.205, 0.215))
+put('leg', np.clip(c, 0, 1), 0.60, noise(h, w, 1.2) * 0.3, k=0.2)
 yy, xx, w, h = grid('shoe')
 n = noise(h, w, 1.1)
 c = np.ones((h, w, 3)) * hexc('17171b') * (1 + 0.08 * n + 0.12 * noise(h, w, 9))[..., None]

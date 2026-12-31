@@ -764,8 +764,8 @@ TECHNICAL RULES
 - **Holat:** tayyor, kod bilan yasalgan (2026-12-31). Skriptlar: `docs/tools/uniform/`. Quyidagi prompt endi kerak emas.
 - **Qayerda:** ochiq saytdagi o'quvchi qizlar; marosimdagi sinfdosh qizlar yasalganda shu modellar ishlatiladi.
 - **Dilnozaning o'zi:** alohida tayyor, `public/models/story/dilnoza.glb` (`createDilnoza()`, forma emas).
-- **Ko'rinishi:** bitiruvchilar bayram libosi: oq havodor bluzka (keng yig'ma yeng, to'r hoshiya), qora keng taxlamali yubka (tizzani yopib turadi), qizil atlas "Bitiruvchi 2026" lentasi, tilla pogon va zanjirlar, qo'ng'iroqchali nishon, to'q kolgotka, tasmali tufli. `student_f1` yumaloq yoqa, `student_f2` tik yoqa va yelkasida burma.
-- **Natija:** kiyim 7 600-8 100 uchburchak (yengil nusxa 4 500-4 600), tekstura 1024 px (yengilida 512).
+- **Ko'rinishi:** bitiruvchilar bayram libosi: oq havodor bluzka (keng yig'ma yeng, to'r hoshiya), qora silliq A-bichim yubka (tizzani yopib turadi), qizil atlas "Bitiruvchi 2026" lentasi, tilla pogon va zanjirlar, qo'ng'iroqchali nishon, tasmali tufli (kolgotkasiz), dum o'rniga uzun yoyilgan soch. `student_f1` yumaloq yoqa, `student_f2` tik yoqa va yelkasida burma.
+- **Natija:** kiyim va soch 9 600-9 700 uchburchak (yengil nusxa 5 300-5 400), tekstura 1024 px (yengilida 512).
 
 ```text
 Make a game-ready 3D model for a realistic browser game (three.js).

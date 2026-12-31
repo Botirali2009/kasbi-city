@@ -32,8 +32,12 @@ await Promise.all([['student_f1', 'plain'], ['student_f2', 'frill']].flatMap(([n
   const light = at.map((_, i) => { const [u, v] = uv.getElement(i, []), o = (Math.min(info.height - 1, Math.floor(v * info.height)) * info.width + Math.min(info.width - 1, Math.floor(u * info.width))) * 3; return data[o] + data[o + 1] + data[o + 2]; });
   const neck = at.map((p, i) => i).filter((i) => at[i].y < 1.235 && at[i].z > -0.075 && Math.abs(at[i].x) < 0.07);
   for (const i of neck) if (light[i] < 120) { const [u, v] = uv.getElement(i, []); uv.setElement(i, [1 - u, v]); } // the other side is clean
+  // the pony-tail and its band give way to the long hair
+  const tail = (i) => { const [u, v] = uv.getElement(i, []); return u > 0.52 && v > 0.6 && at[i].z < -0.10; }, hi = [...head.getIndices().getArray()], left = [];
+  for (let i = 0; i < hi.length; i += 3) if (![0, 1, 2].every((k) => tail(hi[i + k]))) left.push(hi[i], hi[i + 1], hi[i + 2]);
+  head.setIndices(acc('SCALAR', new Uint32Array(left))); compactPrimitive(head);
   mesh.removePrimitive(old);
-  // the pleats lie over each other and would be torn, and so would the blouse over the waistband: those stay as they were sewn
+  // hair, skirt and the blouse over the waistband would be torn: those stay as they were made
   const kept = (_, i) => g.keep.some(([from, to]) => i >= from && i < to);
   const skirt = piece(g.idx.filter(kept)), rest = piece(g.idx.filter((v, i) => !kept(v, i)));
   weldPrimitive(rest, {}); compactPrimitive(skirt);
