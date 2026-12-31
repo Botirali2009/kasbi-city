@@ -111,7 +111,7 @@ function addLockerBank(gb: GeometryBuilder, x0: number, count: number, wallZ: nu
   gb.addCol(x0, zMin, x1, zMax, y, y + 1.9);
 }
 
-function addFramedWallBoard(
+export function addFramedWallBoard(
   gb: GeometryBuilder,
   matKey: string,
   x0: number,

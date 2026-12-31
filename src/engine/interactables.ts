@@ -185,6 +185,24 @@ export class InteractableManager {
     scene.add(this.root);
   }
 
+  /** Every material of the doors, coolers, boards and computers (the story dims them for the night). */
+  public eachMaterial(fn: (m: THREE.Material) => void): void {
+    this.root.traverse((o) => {
+      const m = (o as THREE.Mesh).material;
+      if (m) (Array.isArray(m) ? m : [m]).forEach(fn);
+    });
+  }
+
+  /** The door whose middle is nearest to a point (within a metre and a half), to be opened from a script. */
+  public doorAt(x: number, y: number, z: number): { open: boolean; progress: number } | null {
+    return this.doors.find((d) => Math.hypot(d.centerX - x, d.centerZ - z) < 1.5 && Math.abs(d.spec.y0 - y) < 1.5) ?? null;
+  }
+
+  /** All door leaves with their hinges (the story draws them in batches). */
+  public get doorLeaves(): readonly { pivot: THREE.Group; progress: number; centerX: number; centerY: number }[] {
+    return this.doors;
+  }
+
   public attachAssemblyHall(hall: AssemblyHallHandle): void {
     this.assemblyHall = hall;
   }

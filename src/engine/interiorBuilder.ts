@@ -78,14 +78,15 @@ function railSlopeGlass(gb: GeometryBuilder, x: number, ya: number, za: number, 
   }
 }
 
-function buildStair(gb: GeometryBuilder, x0: number, x1: number, isOpenCentral = false): void {
+/** `ghostFloor`: only the visible flights of one more storey (the story hides the top of the stairwell with it). */
+export function buildStair(gb: GeometryBuilder, x0: number, x1: number, isOpenCentral = false, ghostFloor = 0): void {
   const xm = (x0 + x1) / 2;
   const N = 11;
   const rise = 1.75 / N;
   const run = 3 / N;
-  for (let f = 1; f < NF; f++) {
+  for (let f = ghostFloor || 1; f < (ghostFloor ? ghostFloor + 1 : NF); f++) {
     const y = floorY(f);
-    gb.addRamp(x0, -6, xm - 0.1, -3, y + 1.75, y);
+    if (!ghostFloor) gb.addRamp(x0, -6, xm - 0.1, -3, y + 1.75, y);
     for (let i = 0; i < N; i++) {
       const top = y + rise * (i + 1);
       const z = -3 - run * i;
@@ -94,8 +95,8 @@ function buildStair(gb: GeometryBuilder, x0: number, x1: number, isOpenCentral =
     gb.box(x0, y + 1.75 - 0.24, -7.2, x1, y + 1.75, -6, { d: 'concrete', py: 'corTile', ny: 'ceiling' });
     // Landing edge trim raised cleanly off slab surface (zero z-fighting)
     gb.box(x0, y + 1.752, -6.06, x1, y + 1.766, -5.995, 'metal');
-    gb.addPlat(x0, -7.5, x1, -6, y + 1.75);
-    gb.addRamp(xm + 0.1, -6, x1, -3, y + 1.75, y + 3.5);
+    if (!ghostFloor) gb.addPlat(x0, -7.5, x1, -6, y + 1.75);
+    if (!ghostFloor) gb.addRamp(xm + 0.1, -6, x1, -3, y + 1.75, y + 3.5);
     for (let i = 0; i < N; i++) {
       const top = y + 1.75 + rise * (i + 1);
       const z = -6 + run * i;
@@ -112,6 +113,7 @@ function buildStair(gb: GeometryBuilder, x0: number, x1: number, isOpenCentral =
     beam(gb, x0 + 0.08, y + 0.94, -3, y + 1.75 + 0.94, -6, 0.022);
     beam(gb, x1 - 0.08, y + 1.75 + 0.94, -6, y + 3.5 + 0.94, -3, 0.022);
   }
+  if (ghostFloor) return;
   gb.addCol(xm - 0.1, -6, xm + 0.1, -3, L1, ROOF_Y);
   gb.addCol(xm + 0.1, -6, x1, -3, L1, L1 + 1.6);
   if (isOpenCentral) gb.hrailXGlass(x0, xm - 0.1, -3.05, floorY(NF));

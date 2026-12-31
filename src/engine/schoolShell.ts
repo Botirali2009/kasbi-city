@@ -25,6 +25,9 @@ export interface SchoolShellOptions {
   maxAniso: number;
   elevator: Parameters<typeof buildElevatorSystem>[2];
   basketball: Parameters<typeof buildBasketballPhysics>[1];
+  /** The story adds and adjusts geometry: before anything is built, and just before it is turned into meshes. */
+  onBuilder?: (gb: GeometryBuilder) => void;
+  onBuilt?: (gb: GeometryBuilder) => void;
 }
 
 /** The school building with its furniture and yard: everything that is the same in the open game and in the story. */
@@ -54,9 +57,11 @@ export function buildSchoolShell(scene: THREE.Scene, o: SchoolShellOptions): Sch
   const mats = o.matLib.mats;
 
   const gb = new GeometryBuilder();
+  o.onBuilder?.(gb);
   buildMainBuilding(gb);
   buildSideBlocks(gb);
   buildExteriorStatic(gb);
+  o.onBuilt?.(gb);
   const plateTex = buildRoomPlateAtlas(gb, mats, maxAniso);
   const staticMeshes = gb.buildMeshes(scene, mats);
 
