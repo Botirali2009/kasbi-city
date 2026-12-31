@@ -516,41 +516,14 @@ export function buildGuardRoom(mats: SharedMaterials, props: PropMaterials): Gua
   box(0.03, 0.72, 0.62, mats.darkWood, -5.92, 0.38, deskZ);
   box(0.03, 0.72, 0.62, mats.darkWood, -4.38, 0.38, deskZ);
   box(1.5, 0.5, 0.03, mats.darkWood, -5.15, 0.5, deskZ + 0.3);
-  // tea set
-  const potMat = new THREE.MeshStandardMaterial({ color: 0xf3f1ea, roughness: 0.25 });
-  const blueMat = new THREE.MeshStandardMaterial({ color: 0x2a5aa8, roughness: 0.3 });
-  {
-    const tp = new THREE.Group();
-    const bd = new THREE.Mesh(new THREE.SphereGeometry(0.075, 20, 14), potMat);
-    bd.scale.y = 0.85;
-    bd.position.y = 0.07;
-    const band = new THREE.Mesh(new THREE.TorusGeometry(0.073, 0.006, 6, 24), blueMat);
-    band.rotation.x = Math.PI / 2;
-    band.position.y = 0.07;
-    const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.04, 0.02, 16), blueMat);
-    lid.position.y = 0.135;
-    const spout = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.014, 0.08, 8), potMat);
-    spout.position.set(0.085, 0.09, 0);
-    spout.rotation.z = -0.9;
-    const hd = new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.007, 6, 12, Math.PI * 1.2), potMat);
-    hd.position.set(-0.08, 0.08, 0);
-    hd.rotation.z = Math.PI / 2;
-    tp.add(bd, band, lid, spout, hd);
-    tp.position.set(-5.7, 0.78, deskZ - 0.05);
-    add(tp);
-    for (const [dx, dz] of [
-      [-5.45, deskZ - 0.15],
-      [-5.32, deskZ + 0.05],
-    ]) {
-      const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.022, 0.045, 18, 1, true), potMat);
-      cup.position.set(dx, 0.802, dz);
-      add(cup);
-      const tea = new THREE.Mesh(new THREE.CircleGeometry(0.03, 16), new THREE.MeshStandardMaterial({ color: 0x6b3a12, roughness: 0.1 }));
-      tea.rotation.x = -Math.PI / 2;
-      tea.position.set(dx, 0.815, dz);
-      add(tea);
-    }
-  }
+  // tea set, bowls towards the room
+  void loadProp('../../shared/tea_set.glb')
+    .then((model) => {
+      model.position.set(-5.5, 0.78, deskZ - 0.06);
+      model.rotation.y = Math.PI + 0.25;
+      add(model);
+    })
+    .catch(() => undefined);
   // register book, desk phone, lamp
   // duty register, open on today's page: her name has no "left at" time
   {

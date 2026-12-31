@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { bakeStatic, type SharedMaterials } from './corridorModule';
+import { loadProp } from './models';
 
 /** The player's bedroom. Origin in the middle of the floor; window to the east (+x), door to the south (+z). */
 export interface HomeRoom {
@@ -295,7 +296,6 @@ export function buildHomeRoom(mats: SharedMaterials): HomeRoom {
   const pale = std(0xffffff, 0.55, { map: woodTex('#dcc7a2', '#8d7047', 12) });
   const doorM = std(0xffffff, 0.5, { map: woodTex('#b98d5f', '#6d4826', 21) });
   const white = std(0xf6f4ee, 0.45);
-  const sheet = std(0xf3f0e8, 0.95);
   const metal = mats.metal;
 
   const put = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number) => {
@@ -395,43 +395,12 @@ export function buildHomeRoom(mats: SharedMaterials): HomeRoom {
   // ---------------- bed along the west wall, head to the north
   const bx = -E + 0.55, bz = -S + 1.1;
   shade(1.02, 2.1, bx, bz);
-  for (const sx of [-0.44, 0.44]) for (const z of [-0.96, 0.96]) B(0.06, 0.16, 0.06, wood, bx + sx, 0.08, bz + z);
-  for (const sx of [-0.485, 0.485]) B(0.03, 0.2, 2.04, wood, bx + sx, 0.24, bz, 0.01);
-  B(1.0, 0.78, 0.045, wood, bx, 0.5, bz - 1.02, 0.018);
-  B(1.0, 0.36, 0.04, wood, bx, 0.32, bz + 1.01, 0.015);
-  B(0.94, 0.24, 1.98, sheet, bx, 0.39, bz, 0.05);
-  const pillow = put(gridGeo(30, 30, (u, v, p) => {
-    // the upper half of a stuffed cushion, dented by the head
-    const a = (u - 0.5) * 2, b = (v - 0.5) * 2;
-    const puff = Math.pow(Math.max(0, (1 - a ** 4) * (1 - b ** 4)), 0.42);
-    p.set(a * 0.32 * (1 - 0.05 * b * b), 0.13 * puff - 0.045 * Math.exp(-(a * a * 5 + b * b * 6)) + Math.sin(a * 9 + b * 5) * 0.002, -b * 0.2 * (1 - 0.05 * a * a));
-  }), sheet, bx, 0.505, bz - 0.77);
-  pillow.rotation.y = 0.07;
-  const plaid = std(0xffffff, 0.96, {
-    map: canvasTex(256, 256, (x) => {
-      x.fillStyle = '#35567f';
-      x.fillRect(0, 0, 256, 256);
-      for (const [o, w, c] of [[30, 40, 'rgba(18,34,60,0.55)'], [150, 40, 'rgba(18,34,60,0.55)'], [100, 6, 'rgba(235,222,190,0.6)'], [222, 6, 'rgba(235,222,190,0.6)']] as const) {
-        x.fillStyle = c;
-        x.fillRect(o, 0, w, 256);
-        x.fillRect(0, o, 256, w);
-      }
-    }, true),
-    side: THREE.DoubleSide,
-  });
-  (plaid.map as THREE.Texture).repeat.set(2.4, 3.2);
-  // the blanket lies over the mattress, hangs at the open side and is thrown back at the head
-  put(gridGeo(56, 64, (u, v, p) => {
-    const over = 0.5, w = 1.24, s = u * w, z = -0.44 + v * 1.425;
-    const top = 0.534 + Math.sin(s * 9 + z * 4) * 0.008 + Math.sin(z * 11 - s * 6) * 0.007 + 0.03 * Math.exp(-((z + 0.38) ** 2) * 60);
-    const flat = 0.95, r = 0.05, d = s - (flat - r);
-    if (d <= 0) p.set(-over + 0.03 + s, top, z);
-    else {
-      const a = Math.min(d / r, Math.PI / 2), down = Math.max(0, d - (r * Math.PI) / 2);
-      p.set(-over + 0.03 + flat - r + Math.sin(a) * r + Math.sin(z * 13) * 0.012 * Math.min(1, down * 6) + 0.006, top - (1 - Math.cos(a)) * r - down, z);
-    }
-  }), plaid, bx, 0, bz);
-  B(0.93, 0.045, 0.24, sheet, bx, 0.562, bz - 0.4, 0.022);
+  void loadProp('bedroom_bed.glb')
+    .then((model) => {
+      model.position.set(bx, 0, bz);
+      g.add(model);
+    })
+    .catch(() => undefined);
 
   // ---------------- nightstand, lamp, phone with the alarm
   const nx = -E + 1.33, nz = -S + 0.27;

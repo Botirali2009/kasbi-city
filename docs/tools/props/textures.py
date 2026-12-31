@@ -815,3 +815,229 @@ sp = 0.5 + 0.5 * np.cos((q / 7.5 - t / (2 * np.pi)) * 2 * np.pi)
 a.put(720, 872, mix(np.ones((h, w, 3)) * hexc('c9bb98'), hexc('2c1a14'), smooth(sp, 0.55, 1) * 0.85), np.full((h, w), 0.92), 0.0, -smooth(sp, 0.5, 1) * 3)
 a.put(828, 872, *wood(100, 192, cells=3))
 a.save('boxes', 0.9)
+
+# ---------------------------------------------------------------- bed: quilted ko'rpa (1.27 x 1.57 m, blue satin and plain cotton back), sheet, pillow, wood
+a = Atlas(1024)
+
+
+def quilt(h, w):
+    """Diamond stitching every 0.157 m: height of the padding and the stitched line itself."""
+    yy, xx = np.mgrid[0:h, 0:w]
+    X, Y = (xx + 0.5) / w * 1.27, (yy + 0.5) / h * 1.57
+    p, q = (X + Y) / 0.157, (X - Y) / 0.157
+    dp, dq = abs(p - np.round(p)), abs(q - np.round(q))
+    e = np.minimum(dp, dq)
+    puff = (np.sin(np.pi * (p % 1)) * np.sin(np.pi * (q % 1))) ** 0.45
+    along = np.where(dp < dq, q, p) * 14
+    stitch = (e < 0.018) * (along % 1 < 0.6)
+    pucker = np.exp(-e / 0.09) * (noise(h, w, 90, 74, 2) - 0.5)
+    return X, Y, puff, stitch.astype(float), pucker, e
+
+
+h, w = 640, 500
+X, Y, puff, stitch, pucker, e = quilt(h, w)
+im = Image.new('RGB', (w * 3, h * 3), (40, 70, 116))
+d = ImageDraw.Draw(im)
+k = 3 * w / 1.27
+
+
+def petal(x, y, r, l, wd, ang, col):
+    t = np.linspace(0, 2 * np.pi, 22)
+    u, v = r + l * (0.5 + 0.5 * np.cos(t)), wd * np.sin(t) * (1 + 0.35 * np.cos(t))
+    d.polygon([((x + a * np.cos(ang) - b * np.sin(ang)) * k, (y + a * np.sin(ang) + b * np.cos(ang)) * k) for a, b in zip(u, v)], fill=col)
+
+
+# one flower in every other diamond, a sprig between them
+for i in range(-2, 22):
+    for j in range(-12, 12):
+        x, y = (i + 1 + j) * 0.157 / 2, (i - j) * 0.157 / 2
+        if not (-0.1 < x < 1.37 and -0.1 < y < 1.67):
+            continue
+        if (i + j) % 2 == 0:
+            for q in range(8):
+                petal(x, y, 0.004, 0.034, 0.0095, q * np.pi / 4 + 0.2, (120, 146, 178))
+            for q in range(8):
+                petal(x, y, 0.003, 0.021, 0.006, q * np.pi / 4 + 0.2, (204, 206, 204))
+            d.ellipse([(x - 0.007) * k, (y - 0.007) * k, (x + 0.007) * k, (y + 0.007) * k], fill=(196, 158, 84))
+        else:
+            for s in (-1, 1):
+                for q in range(3):
+                    petal(x, y + (q - 1) * 0.017, 0.003, 0.02, 0.0055, (0.6 if s > 0 else np.pi - 0.6) * (1 if q else 1), (84, 114, 152))
+            d.line([(x * k, (y - 0.028) * k), (x * k, (y + 0.034) * k)], fill=(84, 114, 152), width=5)
+            petal(x, y - 0.026, 0.0, 0.016, 0.005, -np.pi / 2, (196, 158, 84))
+c = np.asarray(im.resize((w, h), Image.LANCZOS), float) / 255
+c = c * (0.78 + 0.26 * puff + 0.1 * noise(h, w, 6, 5))[..., None]
+yy, xx = np.mgrid[0:h, 0:w]
+rim = np.minimum(np.minimum(xx, w - 1 - xx), np.minimum(yy, h - 1 - yy)) * 1.27 / w
+c = mix(c, hexc('1e3557'), (rim < 0.03) * 0.9)  # border
+c = mix(c, hexc('c8b27a'), stitch * 0.5)
+a.put(4, 4, c, 0.36 + 0.12 * noise(h, w, 8, 6) + 0.1 * (1 - puff), 0.0, puff * 7 + pucker * 5 - stitch * 1.0)
+h, w = 640, 508
+X, Y, puff, stitch, pucker, e = quilt(h, w)
+c = np.ones((h, w, 3)) * hexc('e2d8c2') * (0.8 + 0.2 * puff + 0.08 * noise(h, w, 5, 5))[..., None]
+yy, xx = np.mgrid[0:h, 0:w]
+weave = noise(h, w, h / 2.2, w / 2.2, 1)
+c = mix(c * (0.96 + 0.08 * weave)[..., None], hexc('4a6a9a'), stitch * 0.7)
+a.put(512, 4, c, np.full((h, w), 0.94), 0.0, puff * 6 + pucker * 6 + weave * 0.4)
+
+
+def linen(h, w, wr):
+    n = noise(h, w, 4, 5)
+    c = np.ones((h, w, 3)) * hexc('f0ede4') * (0.93 + 0.07 * n)[..., None]
+    f = np.zeros((h, w))
+    yy, xx = np.mgrid[0:h, 0:w]
+    for _ in range(wr):  # soft creases
+        t, x0, y0, l = rng.uniform(0, np.pi), rng.uniform(0, w), rng.uniform(0, h), rng.uniform(30, 110)
+        u, v = (xx - x0) * np.cos(t) + (yy - y0) * np.sin(t), (yy - y0) * np.cos(t) - (xx - x0) * np.sin(t)
+        f += np.exp(-((v + 0.004 * u * u / 3) / rng.uniform(2.5, 6)) ** 2 - (u / l) ** 2) * rng.uniform(0.5, 1.4)
+    c = c * (1 - 0.05 * np.clip(blur(f, 4) - f, 0, 1) - 0.03 * f)[..., None]
+    return c, np.full((h, w), 0.93), 0.0, f * 2.6 + noise(h, w, h / 2, w / 2, 1) * 0.25
+
+
+a.put(4, 650, *linen(370, 500, 46))
+c, r, m, hg = linen(220, 300, 26)
+a.put(512, 650, c, r, m, hg)
+a.put(820, 650, *wood(220, 200, '3a2212', '6f4527', '95653d', cells=5))
+a.put(512, 880, *wood(140, 508, '3a2212', '6f4527', '95653d', cells=4))
+a.save('bed', 0.8)
+
+# ---------------------------------------------------------------- "paxta" tea set: cobalt glaze, white cotton bolls edged with gold
+COBALT, GOLD, MILK = (17, 36, 94), (206, 160, 72), (244, 243, 238)
+
+
+def boll(d, x, y, s, lean=0.0):
+    """An open cotton boll with two leaves, s = height in px."""
+    ca, sa = np.cos(lean), np.sin(lean)
+    P = lambda u, v: (x + s * (u * ca - v * sa), y + s * (u * sa + v * ca))
+    t = np.linspace(0, 2 * np.pi, 40)
+
+    def leaf(u, v, l, wd, ang, col, grow=0.0):
+        q = l * (0.5 - 0.5 * np.cos(t)) + grow * -np.cos(t), (wd * np.sin(t) * (0.6 + 0.4 * np.sin(t / 2))) + grow * np.sin(t)
+        d.polygon([P(u + a * np.cos(ang) - b * np.sin(ang), v + a * np.sin(ang) + b * np.cos(ang)) for a, b in zip(*q)], fill=col)
+
+    d.line([P(0, 0.3), P(0.02, 0.62)], fill=GOLD, width=max(2, int(s * 0.035)))
+    for m in (-1, 1):
+        leaf(0.02 * m, 0.42, 0.52, 0.12, np.pi / 2 - m * 1.15, GOLD, 0.022)
+        leaf(0.02 * m, 0.42, 0.52, 0.12, np.pi / 2 - m * 1.15, MILK)
+        d.line([P(0.05 * m, 0.44), P(0.4 * m, 0.6)], fill=COBALT, width=max(1, int(s * 0.014)))
+    lobes = [(-0.24, 0.06, 0.2, 0.24), (0.24, 0.06, 0.2, 0.24), (-0.13, -0.2, 0.19, 0.24), (0.13, -0.2, 0.19, 0.24), (0, 0.08, 0.2, 0.27)]
+    for grow, col in ((0.028, GOLD), (0, MILK)):
+        for u, v, a, b in lobes:
+            d.polygon([P(u + (a + grow) * np.cos(q), v + (b + grow) * np.sin(q)) for q in t], fill=col)
+    for u, v, a, b in lobes[::-1]:
+        d.line([P(u + a * 0.98 * np.cos(q), v + b * 0.98 * np.sin(q)) for q in np.linspace(np.pi * 1.1, np.pi * 1.9, 14)], fill=(120, 138, 190), width=max(2, int(s * 0.016)))
+        d.line([P(u, v - b * 0.4), P(u, v + b * 0.35)], fill=(190, 198, 218), width=max(1, int(s * 0.012)))
+    for q in (-0.75, -0.38, 0, 0.38, 0.75):  # the dry husk
+        leaf(0, 0.38, 0.24, 0.055, -np.pi / 2 + q * 1.35, GOLD)
+
+
+def porcelain(w, h, draw, k=3):
+    im = Image.new('RGB', (w * k, h * k), COBALT)
+    draw(ImageDraw.Draw(im), w * k, h * k)
+    c = np.asarray(im.resize((w, h), Image.LANCZOS), float) / 255
+    blue = np.clip((c[..., 2] - c[..., 0]) * 3, 0, 1)
+    gold = np.clip((c[..., 0] - c[..., 2]) * 3, 0, 1)
+    pool = noise(h, w, 5, 9)
+    c = c * (1 + (pool - 0.5)[..., None] * 0.35 * blue[..., None])
+    c = mix(c, hexc('6d5a30'), gold * smooth(noise(h, w, h / 8, w / 8), 0.6, 0.8) * 0.5)  # gold rubbed off in places
+    return c, 0.1 + 0.05 * pool + 0.14 * gold, gold * 0.75, (1 - blue) * 0.5
+
+
+def band(d, w, y, t, col):
+    d.rectangle([0, y - t / 2, w, y + t / 2], fill=col)
+
+
+def body(d, w, h):
+    n = 6
+    for i in range(n):
+        x = (i + 0.5) * w / n
+        boll(d, x, h * 0.45, h * 0.37)
+        for m in (0, w):  # the seam
+            boll(d, x - w / n / 2 + (m if i == 0 else 0), h * 0.52, h * 0.15, np.pi)
+        for u, v in ((-0.5, -0.27), (-0.5, 0.36)):
+            for q in range(6):
+                a_ = q * np.pi / 3
+                cx, cy = x + u * w / n + np.cos(a_) * h * 0.022, h * (0.5 + v) + np.sin(a_) * h * 0.022
+                d.ellipse([cx - h * 0.011, cy - h * 0.011, cx + h * 0.011, cy + h * 0.011], fill=MILK)
+            cx, cy = x + u * w / n, h * (0.5 + v)
+            d.ellipse([cx - h * 0.011, cy - h * 0.011, cx + h * 0.011, cy + h * 0.011], fill=GOLD)
+    m = 48
+    for i in range(m):  # scallops under the neck
+        x = (i + 0.5) * w / m
+        d.pieslice([x - w / m * 0.48, h * 0.035, x + w / m * 0.48, h * 0.125], 0, 180, fill=MILK)
+        d.ellipse([x - 7, h * 0.135, x + 7, h * 0.135 + 14], fill=GOLD)
+    band(d, w, h * 0.075, h * 0.014, GOLD)
+    band(d, w, h * 0.012, h * 0.03, GOLD)
+    band(d, w, h * 0.9, h * 0.012, GOLD)
+    band(d, w, h * 0.925, h * 0.012, MILK)
+    band(d, w, h * 0.985, h * 0.03, MILK)
+
+
+def bowl(d, w, h):
+    n = 5
+    for i in range(n):
+        x = (i + 0.5) * w / n
+        boll(d, x, h * 0.46, h * 0.5)
+        x -= w / n / 2
+        for s in ((x, x + w) if i == 0 else (x,)):
+            for q in range(8):
+                a_ = q * np.pi / 4
+                d.line([(s, h * 0.5), (s + np.cos(a_) * h * 0.13, h * 0.5 + np.sin(a_) * h * 0.13)], fill=MILK if q % 2 else GOLD, width=9)
+            d.ellipse([s - 13, h * 0.5 - 13, s + 13, h * 0.5 + 13], fill=GOLD)
+    band(d, w, h * 0.02, h * 0.06, GOLD)
+    band(d, w, h * 0.085, h * 0.018, MILK)
+    band(d, w, h * 0.9, h * 0.02, GOLD)
+    band(d, w, h * 0.985, h * 0.05, MILK)
+
+
+def lid(d, w, h):
+    c = w / 2
+    for i in range(6):
+        a_ = i * np.pi / 3
+        boll(d, c + np.cos(a_) * w * 0.29, c + np.sin(a_) * w * 0.29, w * 0.2, a_ + np.pi / 2)
+    for q, t, col in ((0.492, 16, GOLD), (0.46, 7, MILK), (0.155, 9, GOLD)):
+        d.ellipse([c - w * q, c - w * q, c + w * q, c + w * q], outline=col, width=t)
+
+
+a = Atlas(1024)
+a.put(4, 4, *porcelain(1016, 360, body))
+a.put(4, 372, *porcelain(1016, 190, bowl))
+a.put(4, 570, *porcelain(300, 300, lid))
+c, r, m, hg = plain(200, 200, 'f1f0ea', 0.04, 0.1)
+yy, xx = np.mgrid[0:200, 0:200]
+c = mix(c, hexc('b98a4e'), (1 - smooth(np.hypot(xx - 100, yy - 100), 10, 60)) * 0.22)  # tea stain at the bottom
+a.put(312, 570, c, r, 0.0, 0.0)
+c, r, m, hg = plain(120, 120, 'cfa24a', 0.1, 0.2, 0.9)
+a.put(520, 570, c, r, m, hg)
+c, r, m, hg = plain(120, 200, '13265f', 0.14, 0.11)
+a.put(312, 780, c, r, 0.0, 0.0)
+yy, xx = np.mgrid[0:120, 0:120]
+q = np.hypot(xx - 60, yy - 60) / 60
+c = np.ones((120, 120, 3)) * hexc('5e2c0a')
+c = mix(c, hexc('a35c1a'), smooth(q, 0.55, 1.0))
+a.put(520, 700, c, np.full((120, 120), 0.04))
+a.put(520, 830, *plain(60, 120, 'cbb79a', 0.1, 0.9))  # bare clay in the chip and under the foot
+# tray: pressed brass-coloured tin, a girih star engraved in the middle
+n = 372
+yy, xx = np.mgrid[0:n, 0:n]
+x, y = xx - n / 2 + 0.5, yy - n / 2 + 0.5
+q, t = np.hypot(x, y) / (n / 2), np.arctan2(y, x)
+c, r, m, hg = plain(n, n, 'c9b27c', 0.08, 0.27, 0.95)
+line = np.zeros((n, n))
+for k, R in ((8, 0.62), (8, 0.36), (16, 0.2)):
+    for s in range(2 if k == 8 else 1):
+        a_ = (t + s * np.pi / k + np.pi / k) % (2 * np.pi / k) - np.pi / k
+        line = np.maximum(line, 1 - smooth(abs(q * np.cos(a_) * (1.0 + 0.0) - R * np.cos(np.pi / k)), 0.004, 0.011))
+line = line * (q < 0.68)
+for R in (0.7, 0.735, 0.86, 0.885):
+    line = np.maximum(line, 1 - smooth(abs(q - R), 0.003, 0.009))
+petals = (1 - smooth(abs(np.hypot((q - 0.8) / 0.045, ((t + np.pi / 28) % (np.pi / 14) - np.pi / 28) / 0.085) - 1), 0.1, 0.28))
+line = np.maximum(line, petals)
+c = mix(c, hexc('4a3a1a'), line * 0.65)
+c = mix(c, hexc('8d7a4e'), smooth(noise(n, n, 6, 6), 0.55, 0.85) * 0.4)
+s = strokes(n, n, 70, 10, 60)
+a.put(648, 570, c, np.clip(r + line * 0.2 + s * 0.12, 0, 1), m, -line * 1.2 - s * 0.3)
+for b in (a.c, a.r, a.m):  # patterns run round without a seam
+    b[:562, :4], b[:562, 1020:] = b[:562, 1016:1020], b[:562, 4:8]
+    b[:4], b[364:372] = b[4], b[363]
+a.save('tea', 0.8)
