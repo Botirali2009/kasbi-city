@@ -30,10 +30,12 @@ Bu hujjat ular bilan zid kelsa, 1–2-bob tafsilotlarida o'sha Doc'lar ustun, bo
 
 ## 3. Boblar
 
-Har bob 20–30 daqiqa, jami 2,5–3 soat (Steam'ning 2 soatlik refund qoidasidan uzunroq).
+Har bob taxminan 1 soat, jami 7 soatga yaqin (Botirali qarori, 31-dekabr). 1-bob ham shu darajaga uzaytiriladi (hozir ~15 daqiqa).
 
 ### 1-bob. Kechki navbatchi — TAYYOR
 24-may tuni. Qorovulxona, tungi koridor, 8 ta halqa, 50+ tasodifiy anomaliya, Dilnozaning izlari. 202-xonadagi sumka: qizil "Bitiruvchi" lentasi, Gulnora opaning xati "Ertaga oxirgi qo'ng'iroqni sen chalasan", Dilnozaning xati "Iltimos, chalma".
+**Uzaytirish (1 soat, 31-dekabr):** Asosiy qoida (Botirali so'zi): sun'iy uzaytirish bo'lmasin, qiziq bo'lsin. Har halqa hikoyadan yangi bir narsa beradi (Dilnozaning izi, voqea, yangi xona); bir xil anomaliya bir o'yinda ikki marta chiqmaydi. Halqa soni maqsad emas, bo'sh halqa qo'shilmaydi. halqalar 8 tadan ~20 taga, anomaliyalar 50+ dan ~120 taga. Yangi joylar maktabda allaqachon borlaridan: kutubxona, faollar zali, oshxona, hovli va basketbol maydoni (o'ylab topilgan xona qo'shilmaydi). Ergash akaning "raqam sakkizga yetsa" gapi qayta yozdiriladi. Katta anomaliyalar (har 4-5 halqada bittadan, oldindan rejalangan): Ergash akaning tungi aylanishi, chiroq o'chishi, bo'sh sinfda yozuv paydo bo'lishi, telefonga Dilnozadan bitta g'alati xabar. Halqa qiyinlashib boradi: boshida aniq anomaliyalar, oxirida juda mayda farqlar. Halqa yo'li koridor bilan birga shu xonalardan ham o'tadi, anomaliya xonalarda ham chiqadi. Butun bobda faqat 2 ta saqlash nuqtasi, taxminan 7- va 14-halqada (Botirali qarori, 31-dekabr): xato qilsang oxirgi saqlash nuqtasiga qaytasan, 0 ga emas. Quvish sahnalari yo'q (1-bob sirli, qo'rqinchli emas).
+**Halqama-halqa reja:** `1-BOB-HALQALAR.md` (shu papkada, 31-dekabr): har halqaning yo'li, anomaliyalari, voqealari, izlari, ovozlari va vaqt hisobi.
 
 ### 2-bob. Halqa — YARMI TAYYOR
 25-may, birinchi halqalar. Uchta yo'l tayyor: Dilnozaning telefoni, 110-muzey va Tursunoy opa, noma'lum raqamdan SMS. Sinf jurnali yo'li Doc'da bor.
