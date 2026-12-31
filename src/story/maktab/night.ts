@@ -30,9 +30,14 @@ const ROOM_LAMPS: [number, number, number, number, number][] = [
   [-51.8, 8.1, 0.9, 0xffe9c4, 0.8],
   [-57.4, 8.1, 6.1, 0xffe0b0, 1.05],
   [-58.9, 7.3, 6.35, 0xffe2b0, 0],
+  [-57.4, 7.0, 7.0, 0x6f93ff, 0],
 ];
 /** The spotlight over the stage. */
 export const SPOT = 12;
+/** The light of the big screen on the stage and the first rows. */
+export const SCREEN = 13;
+/** The ceiling lamps of the hall. */
+export const HALL_LAMPS = [9, 10, 11];
 export const BANKER = 8;
 
 const PARS = /* glsl */ `

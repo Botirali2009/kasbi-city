@@ -1,7 +1,7 @@
 import { flip, gone, none, real, thing, type Change } from './changes';
 import { F2 } from './levels';
 import type { MaktabGame } from './MaktabGame';
-import { SPOT } from './night';
+import { HALL_LAMPS, SCREEN, SPOT } from './night';
 
 const inHall = (g: MaktabGame) => g.pos.x < -49.3 && g.pos.z > -11.9 && Math.abs(g.pos.y - F2) < 1.2;
 /** Left or right of where the player looks. */
@@ -14,6 +14,19 @@ const pan = (g: MaktabGame, x: number, z: number) => {
 let wait = 0;
 let sway = 0;
 let done = false;
+
+/** The big screen comes to life: seconds, brightness. */
+const STUTTER: [number, number][] = [[0, 0.35], [0.06, 0], [0.24, 0.6], [0.31, 0], [0.38, 0.45], [0.43, 0], [0.86, 0.8], [1.0, 0.3], [1.07, 0.7], [1.16, 0], [1.62, 1]];
+let lit = 0;
+let glitch = 0;
+let level = 0;
+const showScreen = (g: MaktabGame, to: number, rest = false) => {
+  level = to;
+  g.hall.setScreen(to);
+  g.school.night.setRoom(SCREEN, to * 1.1);
+  // the lamps sink while it is on
+  for (const i of HALL_LAMPS) g.school.night.setRoom(i, rest ? undefined : 0.75 - 0.4 * to);
+};
 
 /** Everything that can be different in the hall. */
 export const HALL: Change[] = [
@@ -35,7 +48,39 @@ export const HALL: Change[] = [
       g.audio.play('breath', { vol: 0.5, pan: pan(g, -53.4, 5.4) });
     },
   }),
-  thing('z_screen_on', 1, (g) => g.hall.screen),
+  {
+    id: 'z_screen_on',
+    level: 1,
+    on: () => {
+      lit = -1.1;
+      glitch = 0;
+      level = 0;
+    },
+    off: (g) => showScreen(g, 0, true),
+    tick: (g, dt) => {
+      // it waits until you are in, then lights up by itself
+      if (lit < 0 && !inHall(g)) return;
+      const before = lit;
+      lit += dt;
+      if (lit < 0) return;
+      const side = pan(g, -57.4, 8.4);
+      if (before < 0) g.audio.play('static_long', { vol: 0.6, pan: side, duration: 1.5 });
+      let now = STUTTER.reduce((l, [t, v]) => (lit >= t ? v : l), 0);
+      if (lit > 4) {
+        // now and then the picture drops out again
+        if ((glitch -= dt) < -0.16) glitch = 3.5 + ((g.time * 7.3) % 4);
+        if (glitch < 0) now = glitch < -0.1 || glitch > -0.05 ? 0 : 0.6;
+      }
+      if (now === level) return;
+      if (level === 0 && lit < 4) g.audio.play('breaker', { vol: 0.3 + 0.35 * now, pan: side, rate: 0.8 + 0.25 * (1 - now) });
+      if (now === 0 && lit > 4) g.audio.play('static_long', { vol: 0.3, pan: side, duration: 0.12 });
+      if (now === 1 && lit < 4) {
+        g.audio.play('breaker', { vol: 0.9, pan: side, rate: 0.5 });
+        g.audio.play('static_long', { vol: 0.22, pan: side, duration: 2.6, lowpass: 2600 });
+      }
+      showScreen(g, now);
+    },
+  },
   flip('z_spotlight', 1, (g, normal) => {
     g.hall.beam.visible = !normal;
     g.school.night.setRoom(SPOT, normal ? 0 : 0.5);

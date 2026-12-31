@@ -383,6 +383,12 @@ export class Hall {
     if (open && at >= 0) this.blockers.splice(at, 1);
   }
 
+  /** How bright the big screen is; 0 is off. */
+  setScreen(level: number): void {
+    this.screen.visible = level > 0;
+    (this.screen.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.7 * level;
+  }
+
   setBanner(right: boolean): void {
     (this.banner.material as THREE.MeshStandardMaterial).map = this.banners[right ? 0 : 1];
   }
