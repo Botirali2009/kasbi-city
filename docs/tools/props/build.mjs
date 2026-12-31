@@ -69,6 +69,16 @@ const round = (w, h, r, hole) => {
 const plane = (w, h) => new THREE.PlaneGeometry(w, h);
 const rot = (x = 0, y = 0, z = 0) => new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(x, y, z));
 
+/** Skin over rows of points; uv.x along a row, uv.y by row (v[j]); `flip` turns it inside out. */
+const loft = (rows, v, closed, flip) => {
+  const n = rows[0].length, pos = rows.flat(2), uv = rows.flatMap((r, j) => r.map((_, i) => [i / (n - 1), v[j]])).flat(), idx = [];
+  for (let j = 0; j < rows.length - 1; j++) for (let i = 0; i < n - 1; i++) { const a = j * n + i, b = a + n; idx.push(...(flip ? [a, b, a + 1, b, b + 1, a + 1] : [a, a + 1, b, b, a + 1, b + 1])); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+  const M = g.attributes.normal;
+  if (closed) for (let j = 0; j < rows.length; j++) { const a = j * n, b = a + n - 1, u = new THREE.Vector3().fromBufferAttribute(M, a).add(new THREE.Vector3().fromBufferAttribute(M, b)).normalize(); M.setXYZ(a, u.x, u.y, u.z); M.setXYZ(b, u.x, u.y, u.z); }
+  return g;
+};
+
 async function write(name, atlas, nodes, extra = {}) {
   const doc = new Document(), buf = doc.createBuffer(), scene = doc.createScene();
   const mats = {};
@@ -904,15 +914,6 @@ const pageMat = (m, doc) => m.setBaseColorTexture(doc.createTexture('page').setI
     const s = Math.sin(a), c = -Math.cos(a), k = (Math.abs(s) ** 2.25 + Math.abs(c) ** 2.25) ** (-1 / 2.25);
     return [-s * k * rx, y, c * k * rz];
   };
-  /** Skin over rows of points; uv.x along a row, uv.y by row (v[j]); `flip` turns it inside out. */
-  const loft = (rows, v, closed, flip) => {
-    const n = rows[0].length, pos = rows.flat(2), uv = rows.flatMap((r, j) => r.map((_, i) => [i / (n - 1), v[j]])).flat(), idx = [];
-    for (let j = 0; j < rows.length - 1; j++) for (let i = 0; i < n - 1; i++) { const a = j * n + i, b = a + n; idx.push(...(flip ? [a, b, a + 1, b, b + 1, a + 1] : [a, a + 1, b, b, a + 1, b + 1])); }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
-    const M = g.attributes.normal;
-    if (closed) for (let j = 0; j < rows.length; j++) { const a = j * n, b = a + n - 1, u = new THREE.Vector3().fromBufferAttribute(M, a).add(new THREE.Vector3().fromBufferAttribute(M, b)).normalize(); M.setXYZ(a, u.x, u.y, u.z); M.setXYZ(b, u.x, u.y, u.z); }
-    return g;
-  };
   const ring = (f) => Array.from({ length: S + 1 }, (_, i) => f((i / S) * Math.PI * 2));
   const front = (a) => (1 - Math.cos(a)) / 2, soft = (a) => 0.0022 * Math.sin(3 * a + 0.7) + 0.0016 * Math.sin(5 * a + 2);
   const RX = 0.0905, RZ = 0.1105, BH = 0.04;
@@ -956,4 +957,27 @@ const pageMat = (m, doc) => m.setBaseColorTexture(doc.createTexture('page').setI
   const face = new THREE.SphereGeometry(0.08, 28, 3, 0, Math.PI * 2, 0, Math.asin((B * 0.95) / 0.08)).applyMatrix4(rot(Math.PI / 2)).translate(0, 0, 0.0022 - 0.08 * Math.cos(Math.asin((B * 0.95) / 0.08)));
   cap.add(face, BADGE, N, { fit: true, axis: 2, post: place });
   await write('guard_cap', 'cap', [['guard_cap', 'cap', cap]]);
+}
+
+// ================================================================ Chust do'ppi: origin at the middle of the opening; its four ridges run to the corners
+{
+  const N = 1024, TOP = [4, 4, 640, 640], BAND = [4, 652, 1016, 200], IN = [4, 860, 300, 150], S = 40, cap = new Part();
+  const RX = 0.0865, RZ = 0.1, BH = 0.041, H = 0.081;
+  /** Oval at the rim, almost a square at the top of the band; a = 0 at the back, PI at the front. */
+  const oval = (a, k, sq, y) => {
+    const s = Math.sin(a), c = -Math.cos(a), e = 2 + sq, q = (Math.abs(s) ** e + Math.abs(c) ** e) ** (-1 / e);
+    return [-s * q * RX * k, y, c * q * RZ * k];
+  };
+  const ring = (f) => Array.from({ length: S + 1 }, (_, i) => f((i / S) * Math.PI * 2));
+  const corner = (a) => Math.abs(Math.sin(2 * a)) ** 3;
+  const wall = [0, 0.33, 0.7, 1].map((t) => ring((a) => oval(a, 1 - 0.035 * t + 0.012 * Math.sin(t * Math.PI), 1.1 * t, t * BH)));
+  cap.add(loft(wall, [0, 0.33, 0.7, 1], true), BAND, N, { keepUv: true, shade: (p) => 0.75 + 0.25 * Math.min(1, p.y / 0.01) });
+  // four soft cushions between raised folds
+  const ks = [1, 0.975, 0.86, 0.68, 0.46, 0.22, 0], top = ks.map((k) => ring((a) => { const t = 1 - k; return oval(a, 0.965 * k, 1.1 * k, BH + (H - BH) * (1 - (1 - t) ** 1.75) + Math.min(1, t * 9) * 0.0012 + 0.0065 * corner(a) * Math.sin(Math.PI * Math.min(1, t * 1.15) ** 0.8) - 0.003 * (1 - corner(a)) * Math.sin(Math.PI * t)); }));
+  const g = loft(top, ks, true), P = g.attributes.position, U = g.attributes.uv;
+  for (let i = 0; i < P.count; i++) U.setXY(i, 0.5 + P.getX(i) / RX / 2.02, 0.5 - P.getZ(i) / RZ / 2.02);
+  cap.add(g, TOP, N, { keepUv: true });
+  // rolled edge and lining
+  cap.add(loft([ring((a) => oval(a, 1, 0, 0)), ring((a) => oval(a, 0.985, 0, -0.0012)), ring((a) => oval(a, 0.968, 0, 0.0005)), ring((a) => oval(a, 0.93, 0.8, BH)), ring(() => [0, H - 0.006, 0])], [0, 0.1, 0.2, 0.7, 1], true, true), IN, N, { keepUv: true, shade: (p) => 0.9 - 0.6 * Math.min(1, Math.max(0, p.y) / 0.03) });
+  await write('doppi', 'doppi', [['doppi', 'doppi', cap]]);
 }

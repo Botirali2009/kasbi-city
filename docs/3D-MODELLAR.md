@@ -55,7 +55,7 @@ O'lcham: kenglik x balandlik x chuqurlik, metr. Papka `public/models/` ichida.
 | 19 | Paxta gulli choynak va piyolalar | 1 | 0,42 x 0,16 x 0,30 | 2 500 | 1024 | `shared/tea_set.glb` |
 | 20 | Qorovul furajkasi | 2 | 0,26 x 0,13 x 0,29 | 1 200 | 512 | `story/clothes/guard_cap.glb` |
 | 21 | Qorovul formasi | 2 | 0,60 x 1,45 x 0,35 | 4 500 | 1024 | `story/clothes/guard_uniform.glb` |
-| 22 | Do'ppi | 2 | 0,17 x 0,09 x 0,20 | 800 | 1024 | `story/clothes/doppi.glb` |
+| 22 | Do'ppi | 2 | 0,17 x 0,09 x 0,20 | 800 | 1024 | `shared/doppi.glb` |
 | 23 | Tursunoy opaning ro'moli | 2 | 0,22 x 0,32 x 0,27 | 1 800 | 1024 | `story/clothes/headscarf_worn.glb` |
 | 24 | Dilnoza: qizlar maktab formasi va ko'k ro'mol | 2 | 0,60 x 1,50 x 0,35 | 6 000 | 1024 | `story/clothes/uniform_girl.glb` |
 | 25 | O'g'il bolalar maktab formasi | 2 | 0,60 x 1,50 x 0,35 | 4 500 | 1024 | `story/clothes/uniform_boy.glb` |
@@ -658,9 +658,10 @@ Technical rules, follow all of them:
 
 ### 21. Qorovul formasi
 
-- **Fayl:** `public/models/story/clothes/guard_uniform.glb`
-- **Qayerda:** Ergash aka tanasida. Hozir u oddiy kiyimda, faqat furajkasi bor.
-- **Kod:** `people.ts` → `createGuard()`; tayanch avatar `public/models/story/guard.glb` (material `m009_body`).
+- **Fayl:** `public/models/story/guard.glb` (alohida fayl emas: forma shu avatarning o'ziga kiydirildi).
+- **Holat:** tayyor (2026-12-31). Avatarning o'z kiyimi formaga bo'yaldi; yoqa, tugmalar, pogon, kamar va nishonlar ustiga yasab qo'shildi. Skriptlar: `docs/tools/guard/`.
+- **Qayerda:** Ergash aka tanasida.
+- **Kod:** `people.ts` → `createGuard()`.
 - **O'lcham (kenglik x balandlik x chuqurlik):** avatar gavdasi bo'yicha (taxminan 0,60 x 1,45 x 0,35 m)
 - **Chegara:** 4 500 uchburchak, tekstura 1024 px
 
@@ -684,9 +685,10 @@ Technical rules, follow all of them:
 
 ### 22. Do'ppi
 
-- **Fayl:** `public/models/story/clothes/doppi.glb`
-- **Qayerda:** Marosimdagi yoshi katta erkaklar, mahalla odamlari, ochiq saytdagi erkak o'qituvchi va qorovul.
-- **Kod:** `people.ts` (`attachAt`, `Bip01_Head`); ochiq saytda `src/engine/npcAvatars.ts`.
+- **Fayl:** `public/models/shared/doppi.glb`
+- **Holat:** tayyor, kod bilan yasalgan (2026-12-31). Skriptlar: `docs/tools/props/`.
+- **Qayerda:** ochiq saytdagi erkak o'qituvchilar va farrosh amaki. Qorovulning formali shapkasi bor, unga kiydirilmadi. Marosimdagi erkaklar yasalganda ularga ham kiydiriladi.
+- **Kod:** `src/engine/npcAvatars.ts` (`DOPPI_FIT`: har bir avatar boshiga moslash); hikoyada `people.ts` (`attachAt`, `Bip01_Head`).
 - **O'lcham (kenglik x balandlik x chuqurlik):** 0,17 x 0,09 x 0,20 m
 - **Chegara:** 800 uchburchak, tekstura 1024 px
 
