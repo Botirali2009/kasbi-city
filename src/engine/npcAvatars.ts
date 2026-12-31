@@ -33,6 +33,7 @@ export interface NpcAvatarRig {
 }
 
 const BASE = '/models/npc/';
+const ROOT = '/models/';
 const ANIM_URL = `${BASE}npc-anims.glb`;
 
 /** Which clips each sex uses; male clips stand in where a female one does not exist. */
@@ -47,6 +48,14 @@ const CLIP_SOURCE: Record<NpcAvatarState, { m: string; f: string }> = {
   present: { m: 'm_present', f: 'f_present' },
   look: { m: 'm_look', f: 'f_idle' },
   dust: { m: 'm_dust', f: 'f_idle' },
+};
+
+/** Men in a do'ppi: where its opening sits from the head bone (up, forward), and its size. */
+const DOPPI = 'shared/doppi';
+const DOPPI_FIT: Record<string, { up: number; fwd: number; scale: number }> = {
+  teacher_m1: { up: 0.166, fwd: 0.007, scale: 1.02 },
+  teacher_m2: { up: 0.147, fwd: 0.015, scale: 1.02 },
+  janitor: { up: 0.158, fwd: 0.007, scale: 1.02 },
 };
 
 /** Hip height the clips were recorded at, in the model's own centimetres. */
@@ -88,7 +97,7 @@ export function createNpcAvatarLoader(castShadow: () => boolean) {
     let p = models.get(name);
     if (!p) {
       p = loader
-        .loadAsync(`${BASE}${name}.glb`)
+        .loadAsync(`${ROOT}${name}.glb`)
         .then((g) => {
           g.scene.traverse((o) => {
             const mesh = o as THREE.Mesh;
@@ -98,7 +107,7 @@ export function createNpcAvatarLoader(castShadow: () => boolean) {
             for (const m of mats) {
               owned.push(m);
               const sm = m as THREE.MeshStandardMaterial;
-              if (sm.map) owned.push(sm.map);
+              for (const t of [sm.map, sm.normalMap, sm.roughnessMap, sm.metalnessMap]) if (t) owned.push(t);
               sm.envMapIntensity = 0.55;
             }
           });
@@ -111,8 +120,8 @@ export function createNpcAvatarLoader(castShadow: () => boolean) {
   };
 
   const request = (req: NpcAvatarRequest): void => {
-    void Promise.all([loadModel(`${req.model}.lo`), loadClips()])
-      .then(([base, clips]) => {
+    void Promise.all([loadModel(`npc/${req.model}.lo`), loadClips(), DOPPI_FIT[req.model] ? loadModel(DOPPI) : null])
+      .then(([base, clips, doppi]) => {
         if (disposed || !base) return;
         const object = cloneSkinned(base);
         const shadow = castShadow();
@@ -133,6 +142,20 @@ export function createNpcAvatarLoader(castShadow: () => boolean) {
         };
         farSkin.forEach(prepare);
 
+        const head = object.getObjectByName('Bip01_Head');
+        const fit = DOPPI_FIT[req.model];
+        if (doppi && head && fit) {
+          const at = new THREE.Vector3().setFromMatrixPosition(head.matrixWorld);
+          const place = new THREE.Matrix4()
+            .makeRotationX(-0.1) // a little lower at the back
+            .scale(new THREE.Vector3().setScalar(fit.scale))
+            .setPosition(at.x, at.y + fit.up, at.z + fit.fwd);
+          const cap = doppi.clone();
+          head.matrixWorld.clone().invert().multiply(place).decompose(cap.position, cap.quaternion, cap.scale);
+          cap.traverse((o) => (o.castShadow = shadow));
+          head.add(cap);
+        }
+
         let nearSkin: THREE.SkinnedMesh[] | null = null;
         let near = false;
         const showSkin = () => {
@@ -146,7 +169,7 @@ export function createNpcAvatarLoader(castShadow: () => boolean) {
           showSkin();
           if (!near || nearSkin) return;
           nearSkin = [];
-          void loadModel(req.model).then((hi) => {
+          void loadModel(`npc/${req.model}`).then((hi) => {
             if (disposed || !hi) return;
             const skins: THREE.SkinnedMesh[] = [];
             hi.traverse((o) => {

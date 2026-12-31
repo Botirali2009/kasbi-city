@@ -1131,3 +1131,120 @@ a.put(660, 518, *plain(100, 160, '14161b', 0.15, 0.75))  # underside of the peak
 c, r, m, hg = plain(160, 180, '5a3c26', 0.2, 0.6)  # sweatband
 a.put(832, 410, c, r, m, hg * 2)
 a.save('cap', 0.9)
+
+# ---------------------------------------------------------------- Chust do'ppi: black satin, white embroidery
+def satin(h, w):
+    yy, xx = np.mgrid[0:h, 0:w]
+    f = 0.5 + 0.5 * np.sin((yy + noise(h, w, 6, 6) * 6) * 2 * np.pi / 3.0)
+    c = np.ones((h, w, 3)) * hexc('121216') * (0.75 + 0.3 * f + 0.4 * noise(h, w, 8, 8))[..., None]
+    return c, 0.42 + 0.14 * f, f * 0.8
+
+
+def sewn(c, r, hg, mask, k=1.0):
+    """White silk on the satin: puffed up in the middle of each stroke, with single threads."""
+    h, w = mask.shape
+    yy, xx = np.mgrid[0:h, 0:w]
+    d = edt(mask > 0.5)
+    gy, gx = np.gradient(blur(d, 1.5))
+    th = 0.5 + 0.5 * np.sin((xx * -gy + yy * gx + noise(h, w, 30, 30) * 2) * 2 * np.pi / 3.4 + (xx + yy) * 0.9)
+    puff = np.clip(d / 4.5, 0, 1) ** 0.6 * mask
+    shade = np.exp(-edt(mask <= 0.5) / 3.0) * (mask <= 0.5)
+    c = c * (1 - 0.4 * shade)[..., None]
+    return mix(c, hexc('eeebe0') * (0.72 + 0.28 * (0.6 * puff + 0.4 * th))[..., None], mask), r + (0.62 - r) * mask, hg * (1 - mask) + mask * (puff * 7 + th * 1.6)
+
+
+def art(h, w, f, k=3):
+    im = Image.new('L', (w * k, h * k), 0)
+    f(ImageDraw.Draw(im), k)
+    return np.asarray(im.resize((w, h), Image.LANCZOS), float) / 255
+
+
+def rings(mask, steps):
+    """Bands of embroidery at these depths from the edge of a shape."""
+    d = edt(mask > 0.5)
+    return sum(smooth(d, a, a + 1.2) * (1 - smooth(d, b, b + 1.2)) for a, b in steps)
+
+
+a = Atlas(1024)
+n = 640
+C_ = n / 2
+
+
+def pepper(d, k, i):
+    """Qalampir on side i, tip towards the top of the cap and bent to one side."""
+    rt = i * np.pi / 2
+    for s in np.linspace(0, 1, 70):
+        rad, side = 212 - 128 * s + 26 * s ** 4, 62 * s ** 2.3 - 14 * np.sin(s * np.pi)
+        q = 72 * (1 - s) ** 0.72 + 5
+        x, y = C_ + np.cos(rt) * rad - np.sin(rt) * side, C_ + np.sin(rt) * rad + np.cos(rt) * side
+        d.ellipse([(x - q) * k, (y - q) * k, (x + q) * k, (y + q) * k], fill=255)
+
+
+shape = sum(art(n, n, lambda d, k, i=i: pepper(d, k, i)) for i in range(4)).clip(0, 1)
+stitches = rings(shape, ((0, 7), (12, 16)))
+
+
+def extras(d, k):
+    dot = lambda x, y, q: d.ellipse([(x - q) * k, (y - q) * k, (x + q) * k, (y + q) * k], fill=255)
+    for i in range(4):
+        rt = i * np.pi / 2
+        P = lambda rad, side: (C_ + np.cos(rt) * rad - np.sin(rt) * side, C_ + np.sin(rt) * rad + np.cos(rt) * side)
+        x, y = P(210, 0)  # a flower inside
+        dot(x, y, 6)
+        for j in range(8):
+            dot(x + 17 * np.cos(j * np.pi / 4), y + 17 * np.sin(j * np.pi / 4), 5.2)
+        for j, (u, v) in enumerate(((164, -6), (144, -1), (127, 7))):
+            dot(*P(u, v), 6 - j)
+        for s in np.linspace(-1.9, 1.9, 21):  # lashes round the thick end
+            u, v = P(212 + np.cos(s) * 80, np.sin(s) * 80)
+            u2, v2 = P(212 + np.cos(s) * 92, np.sin(s) * 92)
+            d.line([(u * k, v * k), (u2 * k, v2 * k)], fill=255, width=int(3.2 * k))
+        dg = rt + np.pi / 4  # double seam on the ridge with beads between
+        for off in (-7, 7):
+            p = [((C_ + np.cos(dg) * q - np.sin(dg) * off) * k, (C_ + np.sin(dg) * q + np.cos(dg) * off) * k) for q in (16, 330)]
+            d.line(p, fill=255, width=int(3.4 * k))
+        for q in np.arange(26, 330, 13):
+            dot(C_ + np.cos(dg) * q, C_ + np.sin(dg) * q, 2.8)
+    dot(C_, C_, 9)
+
+
+stitches = np.maximum(stitches, art(n, n, extras))
+c, r, hg = satin(n, n)
+a.put(4, 4, *(lambda t: (t[0], t[1], 0.0, t[2]))(sewn(c, r, hg, stitches)))
+h, w, m = 200, 1016, 16
+
+
+def arch(d, k):
+    p = w / m
+    for i in range(m):
+        x = (i + 0.5) * p
+        d.pieslice([(x - p * 0.44) * k, 52 * k, (x + p * 0.44) * k, (52 + p * 0.88) * k], 180, 360, fill=255)
+        d.rectangle([(x - p * 0.44) * k, (52 + p * 0.44) * k, (x + p * 0.44) * k, 158 * k], fill=255)
+        d.polygon([((x - 9) * k, 57 * k), ((x + 9) * k, 57 * k), (x * k, 38 * k)], fill=255)
+
+
+def trim(d, k):
+    p = w / m
+    for y, t in ((8, 5), (30, 3), (168, 4), (196, 9)):
+        d.rectangle([0, (y - t / 2) * k, w * k, (y + t / 2) * k], fill=255)
+    for i in range(m * 4):
+        x = (i + 0.5) * p / 4
+        d.polygon([((x - 5) * k, 19 * k), (x * k, 13 * k), ((x + 5) * k, 19 * k), (x * k, 25 * k)], fill=255)
+        d.polygon([((x - 6) * k, 188 * k), (x * k, 173 * k), ((x + 6) * k, 188 * k)], fill=255)
+    for i in range(m):
+        x = (i + 0.5) * p
+        for j in range(6):
+            q = j * np.pi / 3 + np.pi / 6
+            u, v = x + 8.5 * np.cos(q), 101 + 8.5 * np.sin(q)
+            d.ellipse([(u - 4) * k, (v - 4) * k, (u + 4) * k, (v + 4) * k], fill=255)
+        d.line([(x * k, 114 * k), (x * k, 152 * k)], fill=255, width=int(3 * k))
+        for s in (-1, 1):
+            for y in (128, 141):
+                d.ellipse([(x + s * 6 - 4.5) * k, (y - 3) * k, (x + s * 6 + 4.5) * k, (y + 3) * k], fill=255)
+
+
+c, r, hg = satin(h, w)
+a.put(4, 652, *(lambda t: (t[0], t[1], 0.0, t[2]))(sewn(c, r, hg, np.maximum(rings(art(h, w, arch), ((0, 5),)), art(h, w, trim)))))
+c, r, m, hg = plain(150, 300, '1a1a1e', 0.2, 0.85)
+a.put(4, 860, c, r, m, hg)
+a.save('doppi', 0.8)
