@@ -1,3 +1,5 @@
+import type { Room } from './anomalies';
+
 /** Progress of the story, kept in the browser. Its own key: the open game's save is never touched. */
 const KEY = 'kasbi_story_v1';
 
@@ -14,13 +16,15 @@ export interface StorySave {
   told: number[];
   seconds: number;
   mistakes: number;
+  /** Rooms already walked through once, plain. */
+  rooms: Room[];
 }
 
 export function loadStory(): StorySave | null {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? 'null') as StorySave | null;
     if (!s || !CHECKPOINTS.includes(s.checkpoint) || !Array.isArray(s.seen) || !Array.isArray(s.told)) return null;
-    return { checkpoint: s.checkpoint, seen: s.seen, told: s.told, seconds: Number(s.seconds) || 0, mistakes: Number(s.mistakes) || 0 };
+    return { checkpoint: s.checkpoint, seen: s.seen, told: s.told, seconds: Number(s.seconds) || 0, mistakes: Number(s.mistakes) || 0, rooms: Array.isArray(s.rooms) ? s.rooms : [] };
   } catch {
     return null;
   }

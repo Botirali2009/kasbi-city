@@ -10,10 +10,11 @@ import type { QualityPreset } from '../../types/scene';
 import { makeBarrier, makeNumberBoard, type Barrier, type NumberBoard } from './dressing';
 import { bakeStatic, DoorBatch } from './batch';
 import { Loose } from './loose';
+import { Library } from './library';
 import { NightLight } from './night';
 import { REGIONS } from './regions';
-import { alignStairTextures, EAST, equalizeStairs, mainPart, splitMainBuilding, STOREY } from './shaft';
-import { EYE, RADIUS, Walker } from './walker';
+import { alignStairTextures, EAST, equalizeStairs, leftPart, mainPart, splitMainBuilding, STOREY, WEST } from './shaft';
+import { type Blocker, EYE, RADIUS, Walker } from './walker';
 
 export { F1, F2, F3 };
 
@@ -31,7 +32,7 @@ export class NightSchool {
   readonly shell: SchoolShell;
   readonly walker: Walker;
   readonly board: NumberBoard;
-  readonly barriers: Record<'bridge' | 'eastDown' | 'centralUp' | 'centralDown', Barrier>;
+  readonly barriers: Record<'bridge' | 'westDown' | 'westUp' | 'spine' | 'eastDown' | 'centralUp' | 'centralDown', Barrier>;
   private matLib: MaterialLibrary;
   private optimizer = new SceneOptimizer();
   private env: THREE.WebGLRenderTarget;
@@ -39,6 +40,9 @@ export class NightSchool {
   private parts: { mesh: THREE.Object3D; part: string; floor: number }[] = [];
   readonly doors: DoorBatch;
   readonly loose: Loose;
+  readonly library: Library;
+  /** The library is on tonight's way. */
+  libraryOpen = false;
   private outside: THREE.Object3D[] = [];
   private roomGroups: THREE.Object3D[] = [];
   /** Furniture of the story's corridor. */
@@ -106,11 +110,18 @@ export class NightSchool {
     this.barriers = {
       bridge: makeBarrier(b, 'z', -1.1, 1.1, -32.35, F2, 1),
       eastDown: makeBarrier(b, 'x', EAST.xm + 0.1, EAST.x1, -2.75, F2, 1),
+      westDown: makeBarrier(b, 'x', WEST.xm + 0.1, WEST.x1, -2.75, F2, 1),
+      westUp: makeBarrier(b, 'x', WEST.x0, WEST.xm - 0.1, -2.75, F2, 1),
+      spine: makeBarrier(b, 'x', -48.9, -46.7, -19.3, F2, 1),
       centralUp: makeBarrier(b, 'x', 1.7, 3.95, -2.75, F2, 1),
       centralDown: makeBarrier(b, 'x', 4.15, 6.4, -2.75, F2, 1),
     };
+    this.barriers.spine.set(true);
     for (const k of Object.values(this.barriers)) scene.add(k.group);
 
+    this.library = new Library(this.shell.zoneTargets.library!, b);
+    scene.add(this.library.group, this.hallDoors(b));
+    this.night.reset();
     this.nightMaterials();
     for (const m of this.shell.staticMeshes) {
       const { wing, floorBand } = m.userData.staticChunk as { wing: string; floorBand: number };
@@ -120,7 +131,7 @@ export class NightSchool {
     const partOf = (c: THREE.Vector3) => {
       const f = Math.max(1, Math.min(3, Math.floor((c.y - 0.5) / STOREY) + 1));
       const part = Math.abs(c.x) > 35 || c.z < -8.5 ? (Math.abs(c.x) < 35 ? 'O' : c.x < 0 ? 'L' : 'R') : mainPart(c.x, THREE.MathUtils.clamp(c.z, -7.2, 7.2));
-      return `${part}|${f}`;
+      return part === 'L' && f === 2 ? `${leftPart(c.x, c.x, c.z, c.z)}|2` : `${part}|${f}`;
     };
     for (const g of [windows.group, elevator.group])
       for (const { mesh, key } of bakeStatic(g, partOf)) {
@@ -141,6 +152,24 @@ export class NightSchool {
 
   get mats(): Record<string, THREE.MeshStandardMaterial> {
     return this.matLib.mats as unknown as Record<string, THREE.MeshStandardMaterial>;
+  }
+
+  /** The hall stands shut until its own loop. */
+  private hallDoors(b: Blocker[]): THREE.Group {
+    const g = new THREE.Group();
+    const steel = new THREE.MeshStandardMaterial({ color: 0xaeb4ba, roughness: 0.3, metalness: 0.8 });
+    for (const s of [-1, 1]) {
+      const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.05, 2.33, 1.335), this.mats.doorWood);
+      leaf.position.set(0, 1.17, s * 0.672);
+      const kick = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.22, 1.26), steel);
+      kick.position.set(0, 0.14, s * 0.672);
+      const pull = new THREE.Mesh(new THREE.CapsuleGeometry(0.014, 0.42, 6, 14), steel);
+      pull.position.set(0.07, 1.08, s * 0.1);
+      g.add(leaf, kick, pull);
+    }
+    g.position.set(-49, F2, 0);
+    b.push([-49.1, -1.4, -48.9, 1.4, F2, F2 + 2.4]);
+    return g;
   }
 
   private nightMaterials() {
@@ -197,7 +226,10 @@ export class NightSchool {
     const inside = Math.abs(p.x) < 33.2 && p.z < 7.4 && p.z > -7.6;
     for (const o of this.outside) o.visible = !inside || (Math.abs(p.x) < 13 && p.y < F2 - 1);
     for (const d of this.doors.meshes) d.mesh.visible = true;
-    if (!inside) return;
+    if (!inside) {
+      if (p.x < 0 && p.y > F2 - 1) this.cullLeft(p);
+      return;
+    }
     const f = Math.max(1, Math.min(3, Math.floor((p.y - F1 + 0.3) / STOREY) + 1));
     const room = s.gb.rooms.some((r) => r.f === f && p.x > r.x0 && p.x < r.x1 && p.z > r.z0 && p.z < r.z1 && Math.abs(p.z) > 1.7);
     const roomsShut = !room && this.openRoom === null;
@@ -209,6 +241,8 @@ export class NightSchool {
       else if (c.part === 'ME') hide = p.x < (c.floor === f ? -40 : 18);
       // other floors are seen through the open lobby, and from the stairs
       else if (c.part === 'MC') hide = c.floor < 4 && c.floor !== f && (inShaft ? Math.abs(c.floor - f) > 1 : Math.abs(p.x) > 9);
+      else if (c.part === 'LH') hide = f !== 2 || p.z < -2.5;
+      else if (c.part === 'LL' || c.part === 'LX') hide = true;
       else if (c.part === 'L') hide = p.x > -20;
       else if (c.part === 'R') hide = p.x < 20;
       else if (c.part === 'O') hide = Math.abs(p.x) > 13;
@@ -222,6 +256,32 @@ export class NightSchool {
     if (roomsShut) for (const g of this.roomGroups) g.visible = false;
     s.zoneTargets.library!.visible = s.zoneTargets.assemblyHall!.visible = s.zoneTargets.basketball!.visible = false;
     s.zoneTargets.streetYard!.visible = Math.abs(p.x) < 9 && p.y < F2 - 1;
+  }
+
+  /** In the left block: its own way and the library, and the long corridor only while you look down it. */
+  private cullLeft(p: THREE.Vector3) {
+    const s = this.shell;
+    const row = Math.abs(p.z) < 2.2;
+    const inRoom = p.x < -49;
+    const near = inRoom || (this.libraryOpen && p.x < -45.5 && p.z < -7);
+    for (const c of this.parts) {
+      let hide = c.floor !== 2;
+      if (c.part === 'LH' || (c.part === 'L' && c.floor === 3)) hide = false;
+      else if (c.part === 'LL') hide = !near;
+      else if (c.part === 'G') hide = false;
+      // the end wall of the main building, seen through the windows of the bridge
+      else if (c.part === 'MW' && row && p.x > -41) hide = false;
+      else if (c.part === 'MA' || c.part === 'MC' || c.part === 'MW' || c.part === 'ME') hide ||= !row;
+      else if (c.part !== 'G') hide = true;
+      if (hide) c.mesh.visible = false;
+      else if (c.mesh.userData.baked) c.mesh.visible = true;
+    }
+    for (const d of this.doors.meshes) d.mesh.visible = d.wing < 0 ? d.floor === 2 : d.wing === 0 && d.floor === 2 && row;
+    for (const o of this.outside) o.visible = false;
+    for (const g of this.corridor) g.visible = row;
+    if (!inRoom) for (const g of this.roomGroups) g.visible = false;
+    s.zoneTargets.library!.visible = near;
+    s.zoneTargets.assemblyHall!.visible = s.zoneTargets.basketball!.visible = s.zoneTargets.streetYard!.visible = false;
   }
 
   dispose() {

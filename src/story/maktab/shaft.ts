@@ -65,11 +65,20 @@ export function equalizeStairs(gb: GeometryBuilder): void {
  */
 export function mainPart(cx: number, cz: number): 'MR' | 'MA' | 'MW' | 'ME' | 'MC' {
   const ax = Math.abs(cx);
+  if (ax > 32.75) return cx < 0 ? 'MW' : 'ME';
   if (cz > 1.72 && cz < 7.25 && ax > 6.05) return 'MR';
   if (cz < -1.72 && cz > -7.25 && ax < 27 && !(cx > 1.55 && cx < 6.45)) return 'MR';
   if (ax < 7) return 'MA';
   if (ax > 26) return cx < 0 ? 'MW' : 'ME';
   return 'MC';
+}
+
+/** The 2nd floor of the left block: LH the bridge and the way along the rooms, LL the library, LX rooms that stay shut. */
+export function leftPart(x0: number, x1: number, z0: number, z1: number): 'LH' | 'LL' | 'LX' {
+  if (z1 - z0 > 20 || x1 - x0 > 20) return 'LH';
+  if ((x0 + x1) / 2 < -49.01) return z0 < -11.95 && z1 > -21.55 ? 'LL' : 'LX';
+  if ((x0 + x1) / 2 > -40.5) return 'LH';
+  return (z0 + z1) / 2 > -1.81 && (z0 + z1) / 2 < 1.81 ? 'LH' : (x0 + x1) / 2 < -46.55 ? 'LH' : 'LX';
 }
 
 /** The building in more pieces than the open game needs, so that from the corridor only the corridor is drawn. */
@@ -78,6 +87,11 @@ export function splitMainBuilding(gb: GeometryBuilder): void {
   const key = g.chunkKeyForQuad.bind(gb);
   g.chunkKeyForQuad = (m, a, b, c, d) => {
     const k = key(m, a, b, c, d);
+    if (k.endsWith('|L|2')) {
+      const x = [a[0], b[0], c[0], d[0]];
+      const z = [a[2], b[2], c[2], d[2]];
+      return k.replace('|L|', `|${leftPart(Math.min(...x), Math.max(...x), Math.min(...z), Math.max(...z))}|`);
+    }
     if (!k.includes('|M|')) return k;
     return k.replace('|M|', `|${mainPart((a[0] + b[0] + c[0] + d[0]) / 4, (a[2] + b[2] + c[2] + d[2]) / 4)}|`);
   };
