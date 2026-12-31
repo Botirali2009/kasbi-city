@@ -10,6 +10,7 @@ import { MeshBuffer, TEX, WHITE, townMaterial, type Prop } from './meshBuffer';
 import { RoadNet, type LanePoint } from './roads';
 import { adStand, createAds, type AdSpot } from './ads';
 import { FAROVON_SOLIDS, farovon, farovonFront, farovonShow } from './farovon';
+import { createGrass } from './grass';
 import { createGoods } from './goods';
 import { createNightLight, lampLit } from './nightLight';
 import { GROUND_Y, buildTile, lampsOf, type PoleLamp } from './tileBuilder';
@@ -54,17 +55,18 @@ const FAR_FRAME = [
   [7, 5.4],
 ];
 const RANGE: Record<QualityPreset, { far: number; detail: number; trees: number; treeCap: number }> = {
-  low: { far: 330, detail: 95, trees: 36, treeCap: 36 },
-  medium: { far: 450, detail: 140, trees: 60, treeCap: 90 },
+  low: { far: 330, detail: 95, trees: 32, treeCap: 30 },
+  medium: { far: 450, detail: 140, trees: 48, treeCap: 64 },
   high: { far: 570, detail: 240, trees: 95, treeCap: 190 },
 };
 
 /** Loads the map files and prepares the town. Called on the first visit only. */
 export async function createKasbiTown(initial: QualityPreset): Promise<KasbiTown> {
-  const [data, picture, farTrees, treeFile, goodsFile] = await Promise.all([
+  const [data, picture, farTrees, grassPicture, treeFile, goodsFile] = await Promise.all([
     loadTown(),
     getKtx2Loader().loadAsync(asset('kasbi.ktx2')),
     getKtx2Loader().loadAsync(asset('trees-far.ktx2')),
+    getKtx2Loader().loadAsync(asset('grass.ktx2')),
     getGltfLoader().loadAsync(asset('trees.glb')),
     getGltfLoader().loadAsync(asset('market.glb')),
   ]);
@@ -232,7 +234,6 @@ export async function createKasbiTown(initial: QualityPreset): Promise<KasbiTown
   for (const t of data.tiles.values()) {
     for (const b of t.buildings) if (b.kind !== BUILDING.mosque) solid([b.x - b.w, b.z - b.d, b.x + b.w, b.z + b.d, 0, b.h, b.angle]);
     for (const w of t.walls) line(w.x0, w.z0, w.x1, w.z1, w.kind === WALL.canal ? w.h / 2 : 0.13, w.kind === WALL.canal ? 1 : w.h);
-    for (const l of t.trees) solid([l.x - 0.2, l.z - 0.2, l.x + 0.2, l.z + 0.2, 0, 3]);
     for (const l of t.lamps) solid([l.x - 0.12, l.z - 0.12, l.x + 0.12, l.z + 0.12, 0, 8]);
     for (const s of t.poles) solid([s[0][0] - 0.15, s[0][1] - 0.15, s[0][0] + 0.15, s[0][1] + 0.15, 0, 8]);
   }
@@ -301,11 +302,14 @@ export async function createKasbiTown(initial: QualityPreset): Promise<KasbiTown
         const aside = Math.abs(dx * Math.cos(s.yaw) - dz * Math.sin(s.yaw));
         return s.big ? ahead > -4 && ahead < 38 && aside < 6.5 : ahead > -1 && ahead < 8 && aside < 4;
       }));
+  for (const t of data.tiles.values()) for (const l of t.trees) solid([l.x - 0.2, l.z - 0.2, l.x + 0.2, l.z + 0.2, 0, 3]);
   const ads = await createAds(spots);
   group.add(ads.group);
   const night = createNightLight([...[...data.tiles].flatMap(([k, t]) => lampsOf(t, poleLamps.get(k) ?? [])), ...special.lamps], uNight);
   group.add(night.halos);
-  const uniforms = { ...night.uniforms, uTown: { value: picture as THREE.Texture | null }, uGrass: { value: new THREE.Vector3(0.49, 0.6, 0.075) } };
+  const uniforms = { ...night.uniforms, uTown: { value: picture as THREE.Texture | null }, uGrass: { value: new THREE.Vector3(0.33, 0.47, 0.09) } };
+  const grass = createGrass(grassPicture, data, near, night.uniforms, quality);
+  group.add(grass.mesh);
   const mainMat = townMaterial(uniforms);
   const groundMat = townMaterial(uniforms, { roughness: 0.96, side: THREE.FrontSide, envMapIntensity: 0.4 });
   const markMat = townMaterial(uniforms, { roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8, side: THREE.FrontSide });
@@ -626,6 +630,7 @@ export async function createKasbiTown(initial: QualityPreset): Promise<KasbiTown
     setQuality: (q) => {
       if (q === quality) return;
       quality = q;
+      grass.setQuality(q);
       treesAt.x = Infinity;
       built++;
       group.traverse((o) => {
@@ -642,6 +647,7 @@ export async function createKasbiTown(initial: QualityPreset): Promise<KasbiTown
       roads.tick(dt);
       showLights();
       show.tick(dt);
+      grass.update(dt, x, z);
       placeTrees(x, z);
       placeGoods(x, z);
       night.update(x, z);
@@ -674,6 +680,7 @@ export async function createKasbiTown(initial: QualityPreset): Promise<KasbiTown
       goods.dispose();
       night.dispose();
       ads.dispose();
+      grass.dispose();
       show.dispose();
       owned.forEach((o) => o.dispose());
       group.removeFromParent();

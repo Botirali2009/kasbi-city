@@ -86,9 +86,9 @@ const KEYFRAMES: LightKeyframe[] = [
   },
   {
     min: 405, // 06:45 Dawn / Sunrise
-    bg: 0xd4b69e,
-    fog: 0xdfc1a8,
-    skyTint: 0xffd7b8,
+    bg: 0xccd0d2,
+    fog: 0xcfd6d8,
+    skyTint: 0xffe6d2,
     sunColor: 0xffc688,
     sunIntensity: 1.0,
     hemiSky: 0xbcd4f0,

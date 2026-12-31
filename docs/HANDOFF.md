@@ -76,3 +76,4 @@ Claude Code bulut sessiyasi Linux konteynerda ishlaydi: Blender'ni ekransiz (`bl
 - Modellarni qayta yig'ish: `docs/tools/market-atlas.py` -> `market-build.mjs` -> `market-pictures.mjs` -> `kasbi-textures.py` -> `kasbi-textures.mjs`, keyin `kasbiFiles.ts` VERSION oshiriladi. Meva, yashik, stul, quti, qozon: polyhaven.com, CC0.
 - Foydalanuvchi qarori: ko'chalarda odam kerak emas.
 - Reklama joylari: `ads.ts` (joylar `town.ts`da), rasm almashtirish kodsiz: `docs/REKLAMA.md`. Farovon savdo majmuasi: `farovon.ts` (rasmga qarab, favvora, yorug' ustunlar).
+- Ko'kalamzor: yer rangi `meshBuffer.ts` shaderida (`uGrass`: tuproq/o't chegarasi), o't tutamlari `grass.ts` (Poly Haven CC0, rasmi `docs/tools/kasbi-grass`), daraxtlar 40 ming, `kasbi-map.py` oxirgi daraxt bo'limida.

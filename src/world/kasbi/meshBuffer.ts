@@ -213,9 +213,10 @@ export function townMaterial(uniforms: TownUniforms, params: THREE.MeshStandardM
           vec2 w = vTownUv * (townLayer == 7.0 ? 1.0 : 0.857);
           float n = texture(uTown, vec3(w * 0.045, 7.0)).g * 0.75 + texture(uTown, vec3(w.yx * 0.013 + 0.37, 9.0)).g * 0.9 + texture(uTown, vec3(w * 0.21, 9.0)).g * 0.5;
           float green = smoothstep(uGrass.x, uGrass.y, n + (townLayer == 9.0 ? uGrass.z : 0.0));
-          townTexel.rgb = mix(texture(uTown, vec3(w, 7.0)).rgb * vec3(0.98, 0.95, 0.92), texture(uTown, vec3(w * 1.4, 9.0)).rgb * vec3(0.94, 1.0, 0.72), green * 0.88);
+          townTexel.rgb = mix(texture(uTown, vec3(w, 7.0)).rgb * vec3(0.90, 0.92, 0.88), texture(uTown, vec3(w * 1.4, 9.0)).rgb * vec3(0.60, 0.92, 0.42), green * 0.9);
         }
         if (townLayer > 5.5 && townLayer < 10.5) {
+          if (townLayer == 8.0) townTexel.rgb *= vec3(0.78, 1.08, 0.72);
           // Large soft stains on the ground hide that the picture repeats.
           float stain = texture(uTown, vec3(vTownUv * 0.071, 7.0)).g;
           townTexel.rgb *= 0.62 + stain * 1.45;

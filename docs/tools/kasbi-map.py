@@ -588,6 +588,27 @@ for l, step, kd in hand.ALLEYS:
     for at in np.arange(step / 2, l.length, step):
         q = l.interpolate(float(at))
         if free(q.x, q.y, .8, 0): tree(q.x, q.y, kd, rnd.uniform(.8, 1.05), 3.5)
+# Yards, wall lines and empty plots: fruit trees and poplars, thicker here and thinner there
+rnd2 = random.Random(23)
+no_tree = unary_union([walk.buffer(1.2), unary_union(pitches).buffer(3), unary_union(fields), apron.buffer(1)]); shapely.prepare(no_tree)
+def thick(x, z):
+    return .5 + .25 * math.sin(x * .021 + 1.3 * math.sin(z * .013)) + .25 * math.sin(z * .027 + 1.7 * math.sin(x * .011 + 2))
+def more(x, z, kinds, size, gap, r):
+    if X0 + 4 < x < X1 - 4 and Z0 + 4 < z < Z1 - 4 and not no_tree.contains(Point(x, z)) and free(x, z, r, 3.2) and not yard_cut.contains(Point(x, z)):
+        q = rnd2.random(); tree(x, z, 2 if q < kinds[0] else 1 if q < kinds[1] else 0, rnd2.uniform(*size), gap)
+for w in W:
+    if w[5] == 1: continue
+    l = math.dist(w[:2], w[2:4])
+    for sd in (1, -1):
+        at = rnd2.uniform(2, 9)
+        while at < l - 1.5:
+            nx, nz = -(w[3] - w[1]) / l * sd, (w[2] - w[0]) / l * sd; x, z = w[0] + (w[2] - w[0]) * at / l + nx * 2, w[1] + (w[3] - w[1]) * at / l + nz * 2
+            if rnd2.random() < .15 + .4 * thick(x, z): more(x, z, (.6, .85), (.7, 1.1), 5, 1.6)
+            at += rnd2.uniform(5, 10)
+for x in np.arange(X0, X1, 13):
+    for z in np.arange(Z0, Z1, 13):
+        x_, z_ = float(x) + rnd2.uniform(-5, 5), float(z) + rnd2.uniform(-5, 5)
+        if rnd2.random() < .04 + .5 * thick(x_, z_) ** 2: more(x_, z_, (.35, .55), (.75, 1.2), 6, 2.2)
 print('trees', len(T), 'lamps', len(lamps), 'pole chains', len(Q), sum(map(len, Q)), 'signs', collections.Counter(s[3] for s in S), 'marks', collections.Counter(m[0] for m in M))
 
 # ---------------------------------------------------------------- write

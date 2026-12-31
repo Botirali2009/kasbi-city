@@ -1,0 +1,22 @@
+<script type="importmap">{"imports":{"three":"/three/build/three.module.js","three/addons/":"/three/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three'; import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+const W=1024,H=512,N=4;
+const R=new THREE.WebGLRenderer({antialias:false,alpha:true,preserveDrawingBuffer:true});R.setPixelRatio(1);R.setSize(W*N,H);R.setClearColor(0,0);R.outputColorSpace=THREE.SRGBColorSpace;R.autoClear=false;
+const T=new THREE.TextureLoader(),L=new GLTFLoader();
+const get=async a=>{const [d,al]=await Promise.all([T.loadAsync(`${a}/textures/${a}_diff_1k.jpg`),T.loadAsync(`${a}/textures/alpha.png`)]);const g=await L.loadAsync(`${a}/${a}_1k.gltf`);d.colorSpace=THREE.SRGBColorSpace;d.flipY=al.flipY=false;d.anisotropy=8;
+ const m=new THREE.MeshBasicMaterial({map:d,alphaMap:al,alphaTest:.35,side:2});m.onBeforeCompile=s=>{s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nvarying float vH;').replace('#include <project_vertex>','#include <project_vertex>\nvec4 q=vec4(transformed,1.);\n#ifdef USE_INSTANCING\nq=instanceMatrix*q;\n#endif\nvH=(modelMatrix*q).y;');s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nvarying float vH;').replace('#include <map_fragment>','#include <map_fragment>\ndiffuseColor.rgb*=mix(.55,1.12,smoothstep(0.,.35,vH));')};
+ const o={};g.scene.updateMatrixWorld(true);g.scene.traverse(x=>{if(x.isMesh){x.geometry.computeBoundingBox();o[x.name]=x;x.material=m}});return o};
+let r=7;const rnd=()=>(r=(r*16807)%2147483647)/2147483647;
+const A={};for(const a of ['grass_medium_01','grass_medium_02','grass_bermuda_01','shrub_02','shrub_04','weed_plant_02','dandelion_01','celandine_01'])A[a]=await get(a);
+window.INFO={};for(const a in A)INFO[a]=Object.entries(A[a]).map(([n,m])=>{const s=m.geometry.boundingBox.getSize(new THREE.Vector3());return n.replace(a,'')+':'+s.toArray().map(v=>v.toFixed(2))});
+const scatter=(names,n,wx,wz,size)=>{const g=new THREE.Group();for(let i=0;i<n;i++){const [a,re]=names[Math.floor(rnd()*names.length)];const c=Object.entries(A[a]).filter(([k])=>re.test(k));const m=c[Math.floor(rnd()*c.length)][1].clone();const b=m.geometry.boundingBox.getCenter(new THREE.Vector3());const h=new THREE.Object3D();m.position.set(-b.x,0,-b.z);m.rotation.set(0,0,0);h.add(m);h.rotation.y=rnd()*6.28;const s=size*(.75+rnd()*.5);h.scale.setScalar(s);const u=(rnd()*2-1)*(.55+.45*rnd());h.position.set(u*wx,0,(rnd()-.5)*wz);g.add(h)}return g};
+const S=[
+ [scatter([['grass_medium_01',/tall|mid|large/]],85,.42,.4,1.05),1.1],
+ [scatter([['grass_medium_02',/./],['grass_medium_01',/small|mid|tall/]],70,.42,.4,1),1.1],
+ [scatter([['grass_medium_01',/small|mid|large/],['dandelion_01',/_[cde]_/],['celandine_01',/_[ab]_/]],70,.42,.4,1.1),1.1],
+ [scatter([['weed_plant_02',/_[ab]_/],['grass_medium_01',/tall|large/],['grass_medium_02',/_[cde]/]],60,.42,.4,1),1.1]];
+R.setScissorTest(true);
+S.forEach(([g,w],i)=>{const sc=new THREE.Scene();sc.add(g);g.updateMatrixWorld(true);const b=new THREE.Box3().setFromObject(g);const s=b.getSize(new THREE.Vector3());const ww=w||Math.max(s.x*1.04,s.y*1.04*W/H);const cx=(b.min.x+b.max.x)/2;INFO['s'+i]=[s.x,s.y,ww].map(v=>+v.toFixed(2));const hh=ww*H/W;const c=new THREE.OrthographicCamera(cx-ww/2,cx+ww/2,hh,0,-20,20);R.setViewport(i*W,0,W,H);R.setScissor(i*W,0,W,H);R.render(sc,c)});
+window.OUT=R.domElement.toDataURL();window.DONE=1;
+</script>
