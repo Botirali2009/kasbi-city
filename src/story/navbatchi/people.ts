@@ -225,7 +225,12 @@ function attachAt(bone: THREE.Object3D | null, obj: THREE.Object3D, pos: THREE.V
 /** Ergash aka: night guard in a navy uniform vest and cap, a flashlight on his belt. */
 export async function createGuard(): Promise<{ person: Person; torch: THREE.SpotLight; key: THREE.Object3D; hand: THREE.Object3D | null }> {
   // Ergash aka: Microsoft Rocketbox "Male_Adult_05" (MIT), with a guard's cap, torch and key added here
-  const { scene, clips } = await loadPerson('guard.glb');
+  const none = () => null;
+  const [{ scene, clips }, cap, keys] = await Promise.all([
+    loadPerson('guard.glb'),
+    loadProp('../clothes/guard_cap.glb').catch(none),
+    loadProp('key_202.glb').catch(none),
+  ]);
   const model = SkeletonUtils.clone(scene);
   fitHeight(model, 1.76);
   let head: THREE.Object3D | null = null;
@@ -234,24 +239,6 @@ export async function createGuard(): Promise<{ person: Person; torch: THREE.Spot
     if (o.name === 'Bip01_Head') head = o;
     if (o.name === 'Bip01_R_Hand') wristR = o;
   });
-  const capMat = new THREE.MeshStandardMaterial({ color: 0x1a2332, roughness: 0.75 });
-  const peakMat = new THREE.MeshStandardMaterial({ color: 0x0c0f14, roughness: 0.35 });
-  const badgeMat = new THREE.MeshStandardMaterial({ color: 0xd8b45a, roughness: 0.3, metalness: 0.8 });
-  const cap = new THREE.Group();
-  const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.112, 0.085, 24), capMat);
-  crown.position.y = 0.0;
-  const top = new THREE.Mesh(new THREE.CylinderGeometry(0.135, 0.125, 0.022, 24), capMat);
-  top.position.y = 0.05;
-  top.scale.z = 1.08;
-  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.114, 0.114, 0.026, 24), peakMat);
-  band.position.y = -0.03;
-  const peak = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.012, 24, 1, false, -Math.PI / 2.6, Math.PI / 1.3), peakMat);
-  peak.position.set(0, -0.045, 0.045);
-  peak.rotation.x = 0.22;
-  const badge = new THREE.Mesh(new THREE.CircleGeometry(0.018, 16), badgeMat);
-  badge.position.set(0, 0.005, 0.117);
-  cap.add(crown, top, band, peak, badge);
-  cap.scale.setScalar(0.94);
   // torch: a proper police-style flashlight, worn on the belt (he is indoors, at his desk)
   const torchGroup = new THREE.Group();
   const alu = new THREE.MeshStandardMaterial({ color: 0x1b1c1f, roughness: 0.35, metalness: 0.7 });
@@ -293,9 +280,7 @@ export async function createGuard(): Promise<{ person: Person; torch: THREE.Spot
 
   // the key he hands you, held by its ring; shown only while giving it
   const keyGroup = new THREE.Group();
-  void loadProp('key_202.glb')
-    .then((keys) => keyGroup.add(keys))
-    .catch(() => undefined);
+  if (keys) keyGroup.add(keys);
   keyGroup.visible = false;
 
   const person = new Person(model, clips);
@@ -306,11 +291,10 @@ export async function createGuard(): Promise<{ person: Person; torch: THREE.Spot
   model.traverse((o) => {
     if (o.name === 'Bip01_Pelvis') hips = o;
   });
-  // cap sits on the crown of his head
-  const hb = new THREE.Box3().setFromObject(model);
+  // the cap's opening is at the brow, 13 cm above the head bone
   const hp = new THREE.Vector3();
   (head as THREE.Object3D | null)?.getWorldPosition(hp);
-  attachAt(head, cap, new THREE.Vector3(hp.x, hb.max.y - 0.062, hp.z + 0.005), new THREE.Euler(-0.08, 0, 0));
+  if (cap) attachAt(head, cap, new THREE.Vector3(hp.x, hp.y + 0.134, hp.z + 0.01), new THREE.Euler(0, 0, 0));
   // on the left hip (the side you see from the door), head down, tilted slightly forward
   attachAt(hips, torchGroup, new THREE.Vector3(0.2, 0.92, 0.06), new THREE.Euler(Math.PI + 0.15, 0, 0.12));
   // the key isn't parented to the hand: the game holds it at the palm each frame, so it is always in view
