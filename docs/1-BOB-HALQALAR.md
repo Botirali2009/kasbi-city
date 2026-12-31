@@ -250,7 +250,7 @@ Hozirgi 45 ta koridor anomaliyasi qoladi, lekin ular endi haqiqiy 2-qavat korido
 9. `o_bread` (O') — stolda bitta non
 10. `o_clock_back` (M) — soat orqaga yuradi
 11. `o_kitchen_light` (O') — oshxona ichkarisida chiroq yoniq
-12. `o_flour_steps` (O') — polda unli oyoq izlari
+12. `o_mud_steps` (O') — polda loyli oyoq izlari, xona o'rtasida uziladi (oq polda un ko'rinmaydi)
 
 **Hovli (12).** Normal holat (old hovli, `exteriorBuilder.ts`): oq ayvon va 4 ustun, bayroq ustunlari, skameykali soyabonlar, chiroq ustunlari, chinor va teraklar, gulzorlar, darvoza, maktabning 2-qavat derazalari. Hikoya uchun qo'shiladi: ertangi marosim sahnasi (yarim qurilgan) va skameykadagi mushuk.
 1. `h_flag_up` (O') — bayroq tunda ko'tarilgan
