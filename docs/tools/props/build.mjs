@@ -837,3 +837,60 @@ const pageMat = (m, doc) => m.setBaseColorTexture(doc.createTexture('page').setI
   }
   await write('bedroom_bed', 'bed', [['frame', 'bed', frame], ['bedding', 'bed', beds], ['quilt', 'bed', quilt]]);
 }
+
+// ================================================================ "paxta" tea set: every piece has its origin at its own bottom centre; tea is a child of piyola_1
+{
+  const N = 1024, BODY = [4, 4, 1016, 360], BOWL = [4, 372, 1016, 190], LID = [4, 570, 300, 300], WHITE = [312, 570, 200, 200], GOLD = [520, 570, 120, 120], BLUE = [312, 780, 200, 120], TEA = [520, 700, 120, 120], CLAY = [520, 830, 120, 60], TRAY = [648, 570, 372, 372];
+  const v3 = (a) => a.map((v) => new THREE.Vector3(...v));
+  /** Turned shape through smooth points; v runs from 0 at the first point to 1 at the last, by length. */
+  const turned = (pts, n, seg) => {
+    const c = new THREE.SplineCurve(pts.map((q) => new THREE.Vector2(...q))), g = new THREE.LatheGeometry(c.getSpacedPoints(n).map((q) => q.setX(Math.max(0, q.x))), seg);
+    return g;
+  };
+  /** Tube with its own radius at each place. */
+  const tube = (pts, rad, n, seg, flat = 1) => {
+    const c = new THREE.CatmullRomCurve3(v3(pts)), pos = [], uv = [], idx = [], z = new THREE.Vector3(0, 0, 1);
+    for (let j = 0; j <= n; j++) {
+      const q = c.getPointAt(j / n), t = c.getTangentAt(j / n), s = new THREE.Vector3().crossVectors(z, t).normalize(), r = rad(j / n);
+      for (let i = 0; i <= seg; i++) { const a = (i / seg) * Math.PI * 2; pos.push(q.x + s.x * Math.cos(a) * r, q.y + s.y * Math.cos(a) * r, Math.sin(a) * r * flat); uv.push(i / seg, j / n); }
+    }
+    for (let j = 0; j < n; j++) for (let i = 0; i < seg; i++) { const a = j * (seg + 1) + i, b = a + seg + 1; idx.push(a, a + 1, b, b, a + 1, b + 1); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+    // the seam: same normals on both sides
+    const M = g.attributes.normal; for (let j = 0; j <= n; j++) { const a = j * (seg + 1), b = a + seg, u = new THREE.Vector3().fromBufferAttribute(M, a).add(new THREE.Vector3().fromBufferAttribute(M, b)).normalize(); M.setXYZ(a, u.x, u.y, u.z); M.setXYZ(b, u.x, u.y, u.z); }
+    return g;
+  };
+  const pot = new Part(), lid = new Part();
+  pot.add(turned([[0.034, 0.002], [0.037, 0.006], [0.052, 0.015], [0.0675, 0.034], [0.0735, 0.058], [0.068, 0.083], [0.052, 0.102], [0.038, 0.1105], [0.0355, 0.116]], 13, 30), BODY, N, { keepUv: true, shade: (q) => 0.6 + 0.4 * Math.min(1, q.y / 0.03) });
+  pot.add(new THREE.LatheGeometry([[0.0355, 0.116], [0.032, 0.1165], [0.0315, 0.108]].map((q) => new THREE.Vector2(...q)), 24), WHITE, N, { shade: 0.8 });
+  pot.add(tube([[0.046, 0.046, 0], [0.079, 0.055, 0], [0.096, 0.085, 0], [0.112, 0.113, 0]], (t) => 0.0155 * (1 - t) ** 1.4 + 0.0075, 11, 12), BLUE, N, { keepUv: true });
+  pot.add(new THREE.TorusGeometry(0.0072, 0.0014, 6, 14).applyMatrix4(rot(0, Math.PI / 2, 0)).applyMatrix4(rot(0, 0, 1.05)), GOLD, N, { at: [0.112, 0.113, 0] });
+  pot.add(new THREE.CircleGeometry(0.0068, 12).applyMatrix4(rot(0, Math.PI / 2, 0)).applyMatrix4(rot(0, 0, 1.05)), BLUE, N, { at: [0.1116, 0.1125, 0], shade: 0.12 });
+  pot.add(tube([[-0.05, 0.1, 0], [-0.082, 0.109, 0], [-0.107, 0.092, 0], [-0.104, 0.06, 0], [-0.084, 0.041, 0], [-0.064, 0.034, 0]], (t) => 0.0062 + 0.0022 * (2 * t - 1) ** 4, 14, 9, 1.35), BLUE, N, { keepUv: true });
+  // lid: its texture is a disc seen from above
+  const dome = turned([[0.0365, 0], [0.037, 0.003], [0.031, 0.01], [0.018, 0.0165], [0.006, 0.019]], 6, 28), U = dome.attributes.uv, P = dome.attributes.position;
+  for (let i = 0; i < U.count; i++) { const a = Math.atan2(P.getZ(i), P.getX(i)), q = 0.495 * (1 - 0.84 * U.getY(i)); U.setXY(i, 0.5 + Math.cos(a) * q, 0.5 - Math.sin(a) * q); }
+  lid.add(dome, LID, N, { keepUv: true });
+  lid.add(turned([[0.0058, 0.0175], [0.0052, 0.021], [0.0095, 0.0265], [0.0085, 0.032], [0.0001, 0.035]], 7, 14), GOLD, N);
+  // bowls: the second one has a chipped rim
+  const cup = (chip) => {
+    const c = new Part(), seg = 24, knock = (g) => {
+      if (!chip) return g;
+      const A = g.attributes.position;
+      for (let i = 0; i < A.count; i++) { const a = Math.atan2(A.getZ(i), A.getX(i)) - 1.1, k = Math.max(0, 1 - Math.abs(a) / 0.24) * Math.max(0, (A.getY(i) - 0.041) / 0.009); A.setY(i, A.getY(i) - 0.0042 * k); }
+      return g;
+    };
+    c.add(knock(turned([[0.0195, 0.0015], [0.0205, 0.004], [0.0265, 0.011], [0.0365, 0.024], [0.0425, 0.038], [0.0452, 0.0495]], 8, seg)), BOWL, N, { keepUv: true, shade: (q) => 0.6 + 0.4 * Math.min(1, q.y / 0.012) });
+    // the gold line, with bare clay where the piece is missing
+    const lip = (n, from, len) => knock(new THREE.LatheGeometry([[0.0452, 0.0495], [0.0443, 0.0503], [0.0434, 0.0495]].map((q) => new THREE.Vector2(...q)), n, from, len));
+    if (chip) c.add(lip(8, 0.25, 0.44), CLAY, N, { ppm: 900 });
+    c.add(chip ? lip(seg, 0.69, 2 * Math.PI - 0.44) : lip(seg, 0, 2 * Math.PI), GOLD, N, { ppm: 900 });
+    c.add(knock(turned([[0.0434, 0.0495], [0.0402, 0.037], [0.034, 0.0245], [0.023, 0.0125], [0.0001, 0.0075]], 7, seg)), WHITE, N, { fit: true, axis: 1, shade: (q) => 0.72 + 0.28 * Math.min(1, q.y / 0.04) });
+    return c;
+  };
+  const tea = new Part();
+  tea.add(new THREE.CircleGeometry(0.0394, 28).rotateX(-Math.PI / 2), TEA, N, { fit: true, axis: 1 });
+  const tray = new Part(), rim = new THREE.LatheGeometry([[0.146, 0], [0.1475, 0.0005], [0.1495, 0.011], [0.1515, 0.0125], [0.1495, 0.0135], [0.1465, 0.0115], [0.138, 0.0025], [0.0001, 0.002]].map((q) => new THREE.Vector2(...q)), 44);
+  tray.add(rim, TRAY, N, { fit: true, axis: 1 });
+  await write('tea_set', 'tea', [['tray', 'tea', tray], ['teapot', 'tea', pot, [-0.005, 0.0025, -0.048]], ['lid', 'tea', lid, [0, 0.1155, 0], 'teapot'], ['piyola_1', 'tea', cup(false), [-0.055, 0.0025, 0.072]], ['tea', 'tea', tea, [0, 0.036, 0], 'piyola_1'], ['piyola_2', 'tea', cup(true), [0.058, 0.0025, 0.068]]]);
+}

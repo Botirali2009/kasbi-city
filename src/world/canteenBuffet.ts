@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { L1 } from '../engine/constants';
+import { getGltfLoader } from '../engine/assetLoaders';
 import type { GeometryBuilder } from '../engine/geometryBuilder';
 import { InteractionRegistry } from '../engine/interaction';
 import { gameClock } from '../sim/gameClock';
@@ -97,49 +98,6 @@ function createObiNonTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function createPaxtaPorcelainTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 128;
-  const g = c.getContext('2d')!;
-  g.fillStyle = '#f8fafc';
-  g.fillRect(0, 0, 256, 128);
-
-  // Traditional Uzbek cobalt blue & gold rim bands
-  g.fillStyle = '#1e40af';
-  g.fillRect(0, 8, 256, 8);
-  g.fillRect(0, 108, 256, 6);
-  g.fillStyle = '#d4a437';
-  g.fillRect(0, 18, 256, 3);
-  g.fillRect(0, 103, 256, 2);
-
-  // Stylized cobalt paxta (cotton blossom) motifs repeating around cylinder
-  for (let k = 0; k < 4; k++) {
-    const cx = 32 + k * 64;
-    const cy = 62;
-    g.fillStyle = '#1d4ed8';
-    for (let p = 0; p < 5; p++) {
-      const a = (p / 5) * Math.PI * 2 - Math.PI * 0.5;
-      g.beginPath();
-      g.arc(cx + Math.cos(a) * 10, cy + Math.sin(a) * 10, 8, 0, Math.PI * 2);
-      g.fill();
-    }
-    g.fillStyle = '#f8fafc';
-    g.beginPath();
-    g.arc(cx, cy, 4.5, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = '#d4a437';
-    g.beginPath();
-    g.arc(cx, cy, 2.2, 0, Math.PI * 2);
-    g.fill();
-  }
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  return tex;
-}
-
 /**
  * Builds:
  * 1. Detailed 3D Buffet display on 1F Canteen serving counter with 3 DIRECT per-food interactables
@@ -158,17 +116,12 @@ export function buildCanteenBuffetAndGate(
 
   const somsaTex = createSomsaTexture();
   const nonTex = createObiNonTexture();
-  const paxtaTex = createPaxtaPorcelainTexture();
 
   const steelMat = new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.22, metalness: 0.86 });
   const parchmentMat = new THREE.MeshStandardMaterial({ color: 0xf5efe0, roughness: 0.92, metalness: 0.0 });
   const woodBoardMat = new THREE.MeshStandardMaterial({ color: 0x8d5524, roughness: 0.65, metalness: 0.04 });
   const somsaCrustMat = new THREE.MeshStandardMaterial({ map: somsaTex, roughness: 0.62, metalness: 0.02 });
   const nonBreadMat = new THREE.MeshStandardMaterial({ map: nonTex, roughness: 0.72, metalness: 0.02 });
-  const porcelainMat = new THREE.MeshStandardMaterial({ map: paxtaTex, roughness: 0.16, metalness: 0.06 });
-  const porcelainPlainMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.16, metalness: 0.06 });
-  const goldRimMat = new THREE.MeshStandardMaterial({ color: 0xd4a437, roughness: 0.22, metalness: 0.85 });
-  const teaMat = new THREE.MeshStandardMaterial({ color: 0x9a3d0a, roughness: 0.12, metalness: 0.04 });
   const steamMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     roughness: 1.0,
@@ -189,16 +142,11 @@ export function buildCanteenBuffetAndGate(
   disposables.push(
     somsaTex,
     nonTex,
-    paxtaTex,
     steelMat,
     parchmentMat,
     woodBoardMat,
     somsaCrustMat,
     nonBreadMat,
-    porcelainMat,
-    porcelainPlainMat,
-    goldRimMat,
-    teaMat,
     steamMat,
     postMetalMat,
     statusDomeMat,
@@ -298,83 +246,53 @@ export function buildCanteenBuffetAndGate(
   const teaOffset = 1.65;
   const teaTrayGrp = makeTray(teaOffset, 0.78, 0.34, steelMat);
 
-  const potPts: THREE.Vector2[] = [
-    new THREE.Vector2(0.0, 0.0),
-    new THREE.Vector2(0.056, 0.0),
-    new THREE.Vector2(0.088, 0.055),
-    new THREE.Vector2(0.082, 0.112),
-    new THREE.Vector2(0.048, 0.155),
-    new THREE.Vector2(0.056, 0.165),
-    new THREE.Vector2(0.042, 0.172),
-    new THREE.Vector2(0.014, 0.182),
-    new THREE.Vector2(0.018, 0.198),
-    new THREE.Vector2(0.0, 0.204),
-  ];
-  const potGeo = new THREE.LatheGeometry(potPts, 20);
-  const spoutCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0.068, 0.072, 0),
-    new THREE.Vector3(0.115, 0.095, 0),
-    new THREE.Vector3(0.132, 0.145, 0),
-  ]);
-  const spoutGeo = new THREE.TubeGeometry(spoutCurve, 10, 0.013, 8, false);
-  const handleGeo = new THREE.TorusGeometry(0.044, 0.009, 8, 14, Math.PI);
-  const lidRingGeo = new THREE.TorusGeometry(0.045, 0.004, 6, 18);
-  lidRingGeo.rotateX(Math.PI * 0.5);
-
-  const teapot = new THREE.Group();
-  teapot.position.set(-0.18, 0.014, -0.02);
-  teapot.rotation.y = 0.25;
-  teapot.add(
-    new THREE.Mesh(potGeo, porcelainMat),
-    new THREE.Mesh(spoutGeo, porcelainPlainMat),
-    (() => {
-      const h = new THREE.Mesh(handleGeo, porcelainPlainMat);
-      h.position.set(-0.075, 0.095, 0);
-      h.rotation.z = Math.PI * 0.5;
-      return h;
-    })(),
-    (() => {
-      const r = new THREE.Mesh(lidRingGeo, goldRimMat);
-      r.position.y = 0.165;
-      return r;
-    })(),
-  );
-  teaTrayGrp.add(teapot);
-
-  const piyolaPts: THREE.Vector2[] = [
-    new THREE.Vector2(0.0, 0.0),
-    new THREE.Vector2(0.024, 0.0),
-    new THREE.Vector2(0.046, 0.028),
-    new THREE.Vector2(0.052, 0.054),
-    new THREE.Vector2(0.048, 0.054),
-    new THREE.Vector2(0.039, 0.024),
-    new THREE.Vector2(0.0, 0.011),
-  ];
-  const piyolaGeo = new THREE.LatheGeometry(piyolaPts, 16);
-  const teaFillGeo = new THREE.CircleGeometry(0.042, 16);
-  teaFillGeo.rotateX(-Math.PI * 0.5);
   const steamGeo = new THREE.SphereGeometry(0.015, 7, 5);
-  disposables.push(potGeo, spoutGeo, handleGeo, lidRingGeo, piyolaGeo, teaFillGeo, steamGeo);
+  disposables.push(steamGeo);
 
   const steamWisps: Array<{ mesh: THREE.Mesh; baseX: number; baseZ: number; phase: number }> = [];
-  [
+  const bowlSpots = [
     [0.08, -0.06],
     [0.24, -0.06],
     [0.08, 0.07],
     [0.24, 0.07],
-  ].forEach(([px, pz], idx) => {
-    const bowl = new THREE.Mesh(piyolaGeo, porcelainMat);
-    bowl.position.set(px, 0.014, pz);
-    const fill = new THREE.Mesh(teaFillGeo, teaMat);
-    fill.position.set(px, 0.055, pz);
-    teaTrayGrp.add(bowl, fill);
-    if (idx < 2) {
-      const wisp = new THREE.Mesh(steamGeo, steamMat);
-      wisp.position.set(px, 0.09, pz);
-      teaTrayGrp.add(wisp);
-      steamWisps.push({ mesh: wisp, baseX: px, baseZ: pz, phase: idx * 2.1 });
-    }
-  });
+  ];
+  for (const [i, [px, pz]] of bowlSpots.slice(0, 2).entries()) {
+    const wisp = new THREE.Mesh(steamGeo, steamMat);
+    wisp.position.set(px, 0.09, pz);
+    teaTrayGrp.add(wisp);
+    steamWisps.push({ mesh: wisp, baseX: px, baseZ: pz, phase: i * 2.1 });
+  }
+  let disposed = false;
+  void getGltfLoader()
+    .loadAsync('/models/shared/tea_set.glb')
+    .then(({ scene }) => {
+      const own: { dispose: () => void }[] = [];
+      scene.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (!m.isMesh) return;
+        const mat = m.material as THREE.MeshStandardMaterial;
+        own.push(m.geometry, mat, ...[mat.map, mat.normalMap, mat.roughnessMap, mat.metalnessMap].filter((t) => t !== null));
+      });
+      if (disposed) {
+        own.forEach((d) => d.dispose());
+        return;
+      }
+      disposables.push(...own);
+      const teapot = scene.getObjectByName('teapot')!;
+      const bowl = scene.getObjectByName('piyola_1')!;
+      teapot.position.set(-0.17, 0.012, 0);
+      teapot.rotation.y = 0.25;
+      teapot.scale.setScalar(1.3);
+      teaTrayGrp.add(teapot);
+      bowlSpots.forEach(([px, pz], i) => {
+        const b = bowl.clone();
+        b.position.set(px, 0.012, pz);
+        b.rotation.y = i * 1.7;
+        b.scale.setScalar(1.12);
+        teaTrayGrp.add(b);
+      });
+    })
+    .catch(() => undefined);
   displayGroup.add(teaTrayGrp);
 
   group.add(displayGroup);
@@ -516,6 +434,7 @@ export function buildCanteenBuffetAndGate(
     group,
     update,
     dispose() {
+      disposed = true;
       foodSpecs.forEach((fs) => registry.unregister(fs.id));
       registry.unregister('gate_go_home_post');
       disposables.forEach((d) => d.dispose());

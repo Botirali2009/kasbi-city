@@ -601,6 +601,7 @@ Technical rules, follow all of them:
 ### 19. Paxta gulli choynak va piyolalar
 
 - **Fayl:** `public/models/shared/tea_set.glb`
+- **Holat:** tayyor, kod bilan yasalgan, qorovul stoliga va ochiq o'yindagi oshxonaga ulangan (2026-12-31). Skriptlar: `docs/tools/props/`.
 - **Qayerda:** Qorovulxona stoli. Keyin oshxona va choyxonada ham.
 - **Kod:** `guardRoom.ts` (choynak bloki); `src/world/canteenBuffet.ts` (3-laganda).
 - **O'lcham (kenglik x balandlik x chuqurlik):** 0,42 x 0,16 x 0,30 m
