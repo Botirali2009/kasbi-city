@@ -4,11 +4,12 @@ import { createGuard, createPlayerBody, createShadowGirl, type Person, type Play
 import { CALL, lineDur, UNKNOWN_SMS, type Line, type PhoneState } from '../navbatchi/story';
 import { isVoiced, voiceId } from '../navbatchi/voice';
 import { ALL, pickChange, routeFor, type Change, type Room, type Route } from './anomalies';
+import { Dread } from './dread';
 import { Clocks } from './clocks';
 import { Things } from './things';
 import { wetFloorSign } from './dressing';
 import { checkpointFor, clearStory, loadStory, saveStory, TARGET, type StorySave } from './save';
-import { COUNT_LINES, HALL_BELLS, HALL_IN, HALL_SHUT, LIBRARY_IN, LIBRARY_LIST, WEST_SHUT, MARK_LINE, MISTAKE_LINES, START } from './script';
+import { COUNT_LINES, HALL_BELLS, HALL_IN, HALL_SHUT, HUMMING, LIBRARY_IN, LIBRARY_LIST, WEST_SHUT, MARK_LINE, MISTAKE_LINES, START } from './script';
 import { EAST, SHAFT_DX, STOREY, WEST } from './shaft';
 import { EYE, type Blocker } from './walker';
 import { F1, F2, NightSchool } from './world';
@@ -46,11 +47,17 @@ const TORCH = 1.5;
 /** Ergash aka's place beside the reception desk. */
 const GUARD = new THREE.Vector3(-4.75, F1, 5.75);
 
+/** Changes you find by ear. */
+const SOUNDS = new Set(['echo_steps', 'bell_rings', 'l_page_turn', 'z_mic_breath', 'z_applause']);
+/** Kept with the lines already told: the humming has been explained. */
+const HUM_TOLD = 100;
+
 export class MaktabGame {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(70, 1, 0.05, 140);
   readonly school: NightSchool;
   readonly audio = new NavbatchiAudio();
+  private dread = new Dread(this.audio);
   readonly pos = new THREE.Vector3(-1.5, F1, 4.0);
   readonly looseSign = wetFloorSign();
   readonly things = new Things();
@@ -288,6 +295,7 @@ export class MaktabGame {
     this.lineDone = null;
     this.sayToken++;
     this.audio.stopVoice();
+    this.dread.reset();
     this.audio.phoneRing(false);
     this.cb.onLine(null);
     this.setPhone(null);
@@ -529,9 +537,18 @@ export class MaktabGame {
   }
 
   private finish() {
+    this.dread.stop();
     clearStory();
     this.locked = true;
     this.setPhase('finished');
+  }
+
+  private updateDread(dt: number) {
+    // the noises of the house keep out of the way of speech and of a change that is itself a sound
+    const quiet = !!this.line || SOUNDS.has(this.change?.id ?? '');
+    if (!this.dread.update(dt, this.count, quiet) || this.told.includes(HUM_TOLD)) return;
+    this.told.push(HUM_TOLD);
+    this.after(5, () => !this.line && this.say([HUMMING]));
   }
 
   seconds(): number {
@@ -577,6 +594,7 @@ export class MaktabGame {
       this.updateRoute();
       this.updateStory(dt);
       this.change?.tick?.(this, dt);
+      this.updateDread(dt);
     }
     const night = this.school.night;
     if (this.blink > 0) this.blink -= dt;

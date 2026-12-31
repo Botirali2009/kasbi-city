@@ -23,6 +23,8 @@ export const COUNT_LINES: Record<number, Line[] | 'sms'> = {
 
 /** On the way to the library for the first time. */
 export const WEST_SHUT: Line = { who: 'me', via: 'thought', text: "Zina yopiq... Kutubxona tomondan aylanib o'taman." };
+/** The first time the humming is heard: it is not a change of the corridor. */
+export const HUMMING: Line = { who: 'me', via: 'thought', text: "Kimdir xirgoyi qilyaptimi?.. Yo'q, shamoldir. Raqamga aloqasi yo'q." };
 export const HALL_SHUT: Line = { who: 'me', via: 'thought', text: "Yana yopiq... Bu safar zal orqali o'taman." };
 export const HALL_IN: Line[] = [{ who: 'guard', via: 'intercom', text: "Zalga kirdingmi? Sharlarni yorib yuborma, direktor ertalab birma-bir sanaydi." }];
 export const HALL_BELLS: Line[] = [{ who: 'me', via: 'thought', text: "Bu qo'ng'iroqlarni Dilnoza bilan osgandik... nega buni endi esladim?" }];
