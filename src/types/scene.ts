@@ -29,7 +29,7 @@ export type RoomKind =
 export interface Spot {
   id: string;
   label: string;
-  group: 'tashqi' | 'asosiy' | 'bloklar';
+  group: 'tashqi' | 'asosiy' | 'bloklar' | 'tuman';
   x: number;
   y: number;
   z: number;
