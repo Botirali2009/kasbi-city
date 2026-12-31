@@ -1,34 +1,76 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { loadStory } from '../maktab/save';
-import tallA from './bg/koridor-tall-a.webp';
-import tallB from './bg/koridor-tall-b.webp';
-import wideA from './bg/koridor-wide-a.webp';
-import wideB from './bg/koridor-wide-b.webp';
-import { LeaveIcon, Led, LockIcon } from './icons';
-import { Item, Menu, SettingsPanel } from './Menu';
+import bell from './art/bell.webp';
+import chapter1 from './art/chapter1.webp';
+import chapter2 from './art/chapter2.webp';
+import chapter3 from './art/chapter3.webp';
+import logo from './art/logo.webp';
+import tallA from './art/tall-a.webp';
+import tallB from './art/tall-b.webp';
+import wideA from './art/wide-a.webp';
+import wideB from './art/wide-b.webp';
+import { Icon } from './icons';
+import { click, Item, Journal, Menu, Settings } from './Menu';
 import type { StorySettings } from './settings';
 
-const CHAPTERS = ['Kechki navbatchi', 'Halqa', 'Yo\u2018qolgan sinfdosh'];
+const CHAPTERS = [
+  { name: 'Kechki navbatchi', art: chapter1 },
+  { name: 'Halqa', art: chapter2 },
+  { name: 'Yo\u2018qolgan sinfdosh', art: chapter3 },
+];
 
-function useTall() {
-  const q = '(orientation: portrait)';
-  const [tall, set] = useState(() => window.matchMedia(q).matches);
+/** Dust turning in the lamp light. */
+function Dust() {
+  const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
-    const m = window.matchMedia(q);
-    const f = () => set(m.matches);
-    m.addEventListener('change', f);
-    return () => m.removeEventListener('change', f);
+    const c = ref.current;
+    const g = c?.getContext('2d');
+    if (!c || !g || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const size = () => {
+      c.width = c.clientWidth;
+      c.height = c.clientHeight;
+    };
+    size();
+    window.addEventListener('resize', size);
+    const dots = Array.from({ length: 46 }, () => ({ x: Math.random(), y: Math.random(), r: 0.5 + Math.random() * 1.5, s: 0.3 + Math.random(), p: Math.random() * 6.3 }));
+    let raf = 0;
+    const draw = (ms: number) => {
+      const t = ms / 1000;
+      g.clearRect(0, 0, c.width, c.height);
+      for (const d of dots) {
+        const x = (d.x + Math.sin(t * 0.11 * d.s + d.p) * 0.03 + t * 0.002 * d.s) % 1;
+        const y = (d.y + t * 0.006 * d.s) % 1;
+        g.globalAlpha = (0.14 + 0.3 * Math.max(0, Math.sin(t * 0.5 * d.s + d.p))) * (0.25 + 0.75 * x);
+        g.fillStyle = '#ffe0ac';
+        g.beginPath();
+        g.arc(x * c.width, y * c.height, d.r, 0, 6.3);
+        g.fill();
+      }
+      raf = requestAnimationFrame(draw);
+    };
+    raf = requestAnimationFrame(draw);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', size);
+    };
   }, []);
-  return tall;
+  return <canvas ref={ref} className="st-dust" />;
 }
 
-/** The corridor behind the menus. Now and then a lamp goes out, and somebody stands at the far end. */
+/** The painted corridor behind the menus. Now and then the lamp goes out, and whoever stood at the far end is gone. */
 export function Backdrop({ still }: { still?: boolean }) {
-  const tall = useTall();
   return (
     <>
-      <div className="st-bg" style={{ backgroundImage: `url(${tall ? tallA : wideA})` }} />
-      {!still && <div className="st-bg st-bg-b" style={{ backgroundImage: `url(${tall ? tallB : wideB})` }} />}
+      <picture className="st-bg">
+        <source media="(orientation: portrait)" srcSet={tallA} />
+        <img src={wideA} alt="" draggable={false} />
+      </picture>
+      {!still && (
+        <picture className="st-bg st-bg-b">
+          <source media="(orientation: portrait)" srcSet={tallB} />
+          <img src={wideB} alt="" draggable={false} />
+        </picture>
+      )}
       <div className="st-shade" />
     </>
   );
@@ -47,61 +89,74 @@ export default function Home({
 }) {
   const [save] = useState(loadStory);
   const [view, setView] = useState<'menu' | 'settings' | 'sure'>('menu');
+  const root = useRef<HTMLDivElement>(null);
+  const go = (f: () => void) => () => {
+    click(settings.volume);
+    f();
+  };
+  const back = go(() => setView('menu'));
   return (
-    <div className="st">
+    <div
+      ref={root}
+      className="st"
+      onPointerMove={(e) => {
+        if (e.pointerType !== 'mouse') return;
+        root.current?.style.setProperty('--mx', String(e.clientX / window.innerWidth - 0.5));
+        root.current?.style.setProperty('--my', String(e.clientY / window.innerHeight - 0.5));
+      }}
+    >
       <Backdrop />
-      <main className="st-home">
-        <div>
-          <h1 className="st-head st-title">
-            Oxirgi
-            <br />
-            qo‘ng‘iroq
-          </h1>
-          {view === 'menu' && (
-            <Menu key="menu">
-              {save ? (
-                <>
-                  <Item main onClick={() => onStart(false)}>
-                    Davom etish <Led n={save.checkpoint} size={30} />
-                  </Item>
-                  <Item onClick={() => setView('sure')}>Yangidan boshlash</Item>
-                </>
-              ) : (
-                <Item main onClick={() => onStart(true)}>
-                  Boshlash
-                </Item>
-              )}
-              <Item onClick={() => setView('settings')}>Sozlamalar</Item>
-            </Menu>
+      <Dust />
+      <img src={bell} alt="" draggable={false} className="st-bell" />
+      <main className="st-home" inert={view !== 'menu'}>
+        <h1 className="st-logo">
+          <img src={logo} alt="Oxirgi qo‘ng‘iroq" draggable={false} />
+        </h1>
+        <Menu>
+          {save ? (
+            <>
+              <Item main onClick={go(() => onStart(false))}>Davom etish</Item>
+              <Item onClick={go(() => setView('sure'))}>Yangidan boshlash</Item>
+            </>
+          ) : (
+            <Item main onClick={go(() => onStart(true))}>Boshlash</Item>
           )}
-          {view === 'sure' && (
-            <div className="st-in">
-              <p className="mb-2 text-[16px]" style={{ color: 'var(--dim)' }}>
-                Saqlangan joy o‘chadi.
-              </p>
-              <Menu key="sure" focusFirst>
-                <Item main onClick={() => setView('menu')}>
-                  Bekor qilish
-                </Item>
-                <Item onClick={() => onStart(true)}>Yangidan boshlash</Item>
-              </Menu>
-            </div>
-          )}
-          {view === 'settings' && <SettingsPanel value={settings} onChange={onSettings} onBack={() => setView('menu')} />}
-        </div>
-        <div className="st-plates st-head">
-          {CHAPTERS.map((name, i) => (
-            <div key={name} className={`st-plate ${i ? 'is-shut' : ''}`}>
-              <b>{i + 1}</b>
+          <Item onClick={go(() => setView('settings'))}>Sozlamalar</Item>
+        </Menu>
+        <ol className="st-cards">
+          {CHAPTERS.map(({ name, art }, i) => (
+            <li key={name} className={`st-card ${i ? 'is-shut' : ''}`}>
+              <img src={art} alt="" draggable={false} />
+              {i > 0 && <Icon name="lock" size={30} className="st-card-lock" />}
               <span>{name}</span>
-              {i > 0 && <LockIcon />}
-            </div>
+            </li>
           ))}
-        </div>
+        </ol>
       </main>
       <button type="button" aria-label="Chiqish" onClick={onLeave} className="st-round absolute right-4 top-4">
-        <LeaveIcon />
+        <Icon name="leave" />
       </button>
+      {view === 'settings' && (
+        <Journal
+          left={<Settings value={settings} onChange={onSettings} />}
+          right={
+            <Menu focusFirst>
+              <Item onClick={back}>Orqaga</Item>
+            </Menu>
+          }
+        />
+      )}
+      {view === 'sure' && (
+        <Journal
+          left={<p>Saqlangan joy o‘chadi.</p>}
+          right={
+            <Menu focusFirst>
+              <Item onClick={back}>Bekor qilish</Item>
+              <Item onClick={go(() => onStart(true))}>Yangidan boshlash</Item>
+            </Menu>
+          }
+        />
+      )}
     </div>
   );
 }

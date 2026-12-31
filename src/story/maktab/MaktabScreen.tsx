@@ -4,16 +4,15 @@ import type { Line, PhoneState } from '../navbatchi/story';
 import PhoneOverlay from '../PhoneOverlay';
 import Caption from '../ui/Caption';
 import { Backdrop } from '../ui/Home';
-import { ClockIcon, DragIcon, HeadphonesIcon, KeyIcon, Led, MarkIcon, PauseIcon, StairsIcon, StickIcon, TorchIcon } from '../ui/icons';
-import { Item, Menu, SettingsPanel } from '../ui/Menu';
+import chapterArt from '../ui/art/chapter1.webp';
+import { DragIcon, Icon, StickIcon } from '../ui/icons';
+import { click, Item, Journal, Menu, Settings } from '../ui/Menu';
 import type { StorySettings } from '../ui/settings';
 import { IS_TOUCH, MaktabGame, type Joystick, type Phase } from './MaktabGame';
 
 const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 
-const Key = ({ children, wide }: { children: string; wide?: boolean }) => (
-  <kbd className={`st-head flex h-8 items-center justify-center rounded-[4px] bg-[#eceae4] text-[17px] text-[#14181f] ${wide ? 'px-3' : 'w-8'}`}>{children}</kbd>
-);
+const Key = ({ children }: { children: string }) => <kbd className="st-cap">{children}</kbd>;
 
 /** How to move, once, at the start of a new run. */
 function Controls() {
@@ -26,7 +25,7 @@ function Controls() {
     );
   return (
     <div className="st-in pointer-events-none absolute left-7 top-1/2 flex -translate-y-1/2 flex-col gap-4">
-      <div className="grid w-[104px] grid-cols-3 gap-1">
+      <div className="grid w-[120px] grid-cols-3 gap-[6px]">
         <span />
         <Key>W</Key>
         <span />
@@ -34,10 +33,10 @@ function Controls() {
         <Key>S</Key>
         <Key>D</Key>
       </div>
-      <div className="flex items-center gap-3 text-[15px]">
-        <Key wide>Shift</Key> yugurish
+      <div className="flex items-center gap-3 text-[21px]">
+        <Key>Shift</Key> yugurish
       </div>
-      <div className="flex items-center gap-3 text-[15px]">
+      <div className="flex items-center gap-3 text-[21px]">
         <Key>F</Key> fonar
       </div>
     </div>
@@ -70,7 +69,6 @@ export default function MaktabScreen({
   const [guide, setGuide] = useState(false);
   const [saved, setSaved] = useState(0);
   const [controls, setControls] = useState(false);
-  const [inSettings, setInSettings] = useState(false);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -127,6 +125,10 @@ export default function MaktabScreen({
   }, [saved]);
 
   const loading = phase === 'loading' || phase === 'ready';
+  const go = (f: () => void) => () => {
+    click(settings.volume);
+    f();
+  };
   const stats = phase === 'finished' ? game.current?.stats : null;
 
   return (
@@ -137,36 +139,43 @@ export default function MaktabScreen({
         <>
           <div className="pointer-events-none absolute left-1/2 top-1/2 h-1 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/55" />
           {joy && (
-            <div className="pointer-events-none absolute h-[124px] w-[124px] rounded-full border border-white/30" style={{ left: joy.ox - 62, top: joy.oy - 62 }}>
-              <div className="absolute left-1/2 top-1/2 h-11 w-11 rounded-full bg-white/60" style={{ transform: `translate(calc(-50% + ${joy.dx}px), calc(-50% + ${joy.dy}px))` }} />
-            </div>
+            <>
+              <div className="st-stick" style={{ left: joy.ox, top: joy.oy }} />
+              <div className="st-knob" style={{ left: joy.ox + joy.dx, top: joy.oy + joy.dy }} />
+            </>
           )}
           {controls && <Controls />}
           {guide && (
-            <div className="st-in pointer-events-none absolute left-1/2 top-[14%] z-20 flex -translate-x-1/2 gap-9 whitespace-nowrap rounded-[4px] bg-[#06080b]/70 px-6 py-3">
-              <div className="st-head flex items-center gap-3 text-[20px]">
-                <StairsIcon /> Hammasi joyida
-              </div>
-              <div className="st-head flex items-center gap-3 text-[20px]">
-                <StairsIcon up /> Nimadir o‘zgargan
+            <div className="st-in pointer-events-none absolute left-1/2 top-[12%] z-20 -translate-x-1/2">
+              <div className="st-note">
+                <div>
+                  <Icon name="down" size={38} /> Hammasi joyida
+                </div>
+                <div>
+                  <Icon name="up" size={38} /> Nimadir o‘zgargan
+                </div>
               </div>
             </div>
           )}
           {saved > 0 && (
-            <div key={saved} className="st-in st-head pointer-events-none absolute left-1/2 top-[14%] z-20 flex -translate-x-1/2 items-center gap-2 text-[22px]">
-              <MarkIcon /> Saqlandi
+            <div key={saved} className="st-in pointer-events-none absolute left-1/2 top-[12%] z-20 -translate-x-1/2">
+              <div className="st-note">
+                <div className="st-head text-[25px]">
+                  <Icon name="bell" size={38} className="st-ring" /> Saqlandi
+                </div>
+              </div>
             </div>
           )}
           <PhoneOverlay state={hand && !rect ? null : phone} portrait={portrait} onAnswer={() => game.current?.answerPhone()} screenRect={hand ? rect : null} keysHint={!IS_TOUCH} />
           <Caption line={line} onSkip={() => game.current?.skipLine()} />
-          {key && <KeyIcon className="st-in pointer-events-none absolute left-5 top-6" />}
+          {key && <Icon name="key" size={52} className="st-in pointer-events-none absolute left-6 top-5" />}
           {IS_TOUCH && (
             <div className="absolute right-4 top-4 z-30 flex gap-3">
               <button type="button" aria-label="Fonar" className={`st-round ${torch ? '' : 'is-off'}`} onClick={() => game.current?.toggleTorch()}>
-                <TorchIcon on={torch} />
+                <Icon name="torch" />
               </button>
               <button type="button" aria-label="Pauza" className="st-round" onClick={() => game.current?.pause()}>
-                <PauseIcon />
+                <Icon name="pause" size={22} />
               </button>
             </div>
           )}
@@ -174,31 +183,33 @@ export default function MaktabScreen({
       )}
 
       {phase === 'paused' && (
-        <div className="st-panel st-fade z-40">
-          {inSettings ? (
-            <SettingsPanel value={settings} onChange={onSettings} onBack={() => setInSettings(false)} />
-          ) : (
+        <Journal
+          left={
             <Menu focusFirst>
-              <Item main onClick={() => game.current?.resume()}>
-                Davom etish
-              </Item>
-              <Item onClick={() => setInSettings(true)}>Sozlamalar</Item>
-              <Item onClick={onExit}>Bosh sahifa</Item>
+              <Item onClick={go(() => game.current?.resume())}>Davom etish</Item>
+              <Item onClick={go(onExit)}>Bosh sahifa</Item>
             </Menu>
-          )}
-        </div>
+          }
+          right={<Settings value={settings} onChange={onSettings} />}
+        />
       )}
 
       {loading && !failed && (
-        <div className="absolute inset-0 z-50 bg-[#06080b]">
+        <div className="absolute inset-0 z-50 bg-[#05080c]">
           <Backdrop still />
-          <div className="absolute inset-0 bg-[#06080b]/45" />
-          <div className="absolute bottom-[9%] left-[max(28px,6vw)] flex items-end gap-6">
-            <Led n={Math.min(99, ratio * 100)} size={64} />
+          <div className="absolute inset-0 bg-[#05080c]/55" />
+          <div className="st-load">
+            <div className="st-card">
+              <img src={chapterArt} alt="" draggable={false} />
+            </div>
             <div>
-              <div className="st-head text-[34px] leading-none">Kechki navbatchi</div>
-              <div className="mt-2 flex items-center gap-2 text-[15px]" style={{ color: 'var(--dim)' }}>
-                <HeadphonesIcon /> Quloqchin bilan yaxshiroq
+              <h2 className="st-head st-brass">Kechki navbatchi</h2>
+              <div className="st-rail" role="progressbar" aria-valuenow={Math.round(ratio * 100)}>
+                <i style={{ transform: `scaleX(${ratio})` }} />
+                <Icon name="bell" size={36} style={{ left: `${ratio * 100}%` }} />
+              </div>
+              <div className="st-hint">
+                <Icon name="phones" size={26} /> Quloqchin bilan yaxshiroq
               </div>
             </div>
           </div>
@@ -206,29 +217,34 @@ export default function MaktabScreen({
       )}
 
       {failed && (
-        <div className="st-panel z-50">
-          <p className="mb-4 max-w-sm text-[17px]">Bu qurilmada 3D ochilmadi. Brauzerni yangilab ko‘ring.</p>
-          <Menu focusFirst>
-            <Item main onClick={onExit}>Bosh sahifa</Item>
-          </Menu>
-        </div>
+        <Journal
+          left={<p>Bu qurilmada 3D ochilmadi. Brauzerni yangilab ko‘ring.</p>}
+          right={
+            <Menu focusFirst>
+              <Item onClick={onExit}>Bosh sahifa</Item>
+            </Menu>
+          }
+        />
       )}
 
       {stats && (
-        <div className="st-fade absolute inset-0 z-50 bg-[#06080b]">
+        <div className="st-fade absolute inset-0 z-50 bg-[#05080c]">
           <Backdrop still />
-          <div className="st-panel">
-            <h2 className="st-head text-[clamp(40px,9vh,76px)] leading-none">Kechki navbatchi</h2>
-            <div className="st-head mb-7 mt-4 flex items-center gap-4 text-[24px]" style={{ color: 'var(--dim)' }}>
-              <Led n={20} size={34} />
-              <ClockIcon /> {mmss(stats.seconds)}
-            </div>
-            <Menu focusFirst>
-              <Item main onClick={onExit}>
-                Bosh sahifa
-              </Item>
-            </Menu>
-          </div>
+          <Journal
+            left={
+              <>
+                <p>Kechki navbatchi</p>
+                <p className="mt-[0.6em] flex items-center gap-3">
+                  <Icon name="clock" size={34} style={{ filter: 'brightness(0.45)' }} /> {mmss(stats.seconds)}
+                </p>
+              </>
+            }
+            right={
+              <Menu focusFirst>
+                <Item onClick={onExit}>Bosh sahifa</Item>
+              </Menu>
+            }
+          />
         </div>
       )}
     </div>

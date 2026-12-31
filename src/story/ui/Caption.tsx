@@ -1,5 +1,6 @@
 import type { Line } from '../navbatchi/story';
 import { NAMES } from '../navbatchi/story';
+import { Icon } from './icons';
 
 const COLORS: Partial<Record<Line['who'], string>> = { guard: '#f0c674', friend: '#8ad4ad', unknown: '#ff8a78' };
 
@@ -18,9 +19,7 @@ export default function Caption({ line, onSkip }: { line: Line | null; onSkip: (
         {line.text}
       </p>
       <button type="button" aria-label="Keyingisi" onClick={onSkip}>
-        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
-          <path d="m6 6 6 6-6 6M13 6l6 6-6 6" />
-        </svg>
+        <Icon name="back" size={22} style={{ rotate: '180deg', opacity: 0.8 }} />
       </button>
     </div>
   );
