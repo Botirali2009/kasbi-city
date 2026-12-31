@@ -1068,7 +1068,9 @@ export default function SchoolWalkthrough() {
       {/* Stage 10 Active Vehicle Speedometer & Exit Pill */}
       {started && hud.vehicle && !hud.paused && !pcSession && !hud.phoneOpen && (
         <div
-          className={`fixed left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 whitespace-nowrap rounded-xl bg-[#0d141f]/85 border border-sky-400/40 pl-4 pr-2 py-1.5 text-white shadow-2xl ${
+          className={`fixed z-30 flex items-center gap-3 whitespace-nowrap rounded-xl bg-[#0d141f]/85 border border-sky-400/40 pl-4 pr-2 py-1.5 text-white shadow-2xl ${
+            hud.vehicle.kind === 'bike' && !isTouchDevice ? 'left-4' : 'left-1/2 -translate-x-1/2'
+          } ${
             isTouchDevice ? 'bottom-4 portrait:bottom-auto portrait:top-32' : 'bottom-4'
           }`}
         >

@@ -109,6 +109,8 @@ export interface TransportHandle {
     follow: number;
     /** Extra field of view, in degrees. */
     fov: number;
+    /** The camera is in the rider's head, tilted by this much: the player looks around freely. */
+    headRoll?: number;
   } | null;
   dispose: () => void;
 }
@@ -1253,6 +1255,7 @@ export function buildTransportSystem(
     input: VehicleInput,
   ) => {
     lastLightState = trafficLight;
+    if (bike.root.visible && playerPos.distanceToSquared(bike.root.position) < 200) bike.rider.prepare();
     const clampedDt = Math.min(0.05, Math.max(0.001, dt));
     if (crashToastCooldown > 0) crashToastCooldown -= clampedDt;
     if (!input.paused) {
@@ -1541,10 +1544,21 @@ export function buildTransportSystem(
       bike.root.rotation.z = clamp(-input.steer * Math.min(1, Math.abs(bikeSpeed) / 6) * 0.16, -0.18, 0.18);
       bike.ride(clampedDt, bikeSpeed, bikeSteerVis, input.throttle > 0);
 
-      camPos.set(bike.root.position.x - Math.sin(bikeYaw) * 3.2, bike.root.position.y + 1.85, bike.root.position.z - Math.cos(bikeYaw) * 3.2);
-      camLook.set(bike.root.position.x + Math.sin(bikeYaw) * 2.5, bike.root.position.y + 1.15, bike.root.position.z + Math.cos(bikeYaw) * 2.5);
+      const sway = Math.sin(bike.pedal) * 0.008;
+      camPos.copy(bike.rider.eye);
+      camPos.x += sway;
+      camPos.y += Math.abs(sway) * 0.5;
+      bike.root.localToWorld(camPos);
       vehiclePosOut.copy(bike.root.position);
-      return { cameraPos: camPos, cameraLookAt: camLook, vehiclePos: vehiclePosOut, vehicleYaw: bikeYaw, follow: 9, fov: 0 };
+      return {
+        cameraPos: camPos,
+        cameraLookAt: camLook,
+        vehiclePos: vehiclePosOut,
+        vehicleYaw: bikeYaw,
+        follow: 9,
+        fov: 8,
+        headRoll: bike.root.rotation.z * -0.5,
+      };
     }
 
     // --- 4) Active Car Driving ---

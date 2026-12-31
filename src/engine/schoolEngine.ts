@@ -244,6 +244,9 @@ declare global {
 
 type MapMode = 'school' | 'highway' | 'kasbi';
 
+/** From the bicycle the eyes rest on the road a little ahead, with the handlebar at the bottom of the picture. */
+const RIDER_PITCH = -0.47;
+
 export class SchoolEngine {
   private container: HTMLElement;
   private callbacks: EngineCallbacks;
@@ -433,6 +436,8 @@ export class SchoolEngine {
   private pitch = 0.08;
   private targetYaw = 0;
   private targetPitch = 0.08;
+  /** Riding a bicycle: how far the head is turned from straight ahead, and where the look input stood last frame. */
+  private riderHead = { turn: 0, seenYaw: 0, seenPitch: 0, still: 0 };
 
   // Modes & focused 3D interaction sequences
   private fly = false;
@@ -780,6 +785,8 @@ export class SchoolEngine {
     this.transport = buildTransportSystem(this.col, this.interactionRegistry, {
       hasOwnedBicycle: () => this.economy.hasItem('bicycle'),
       onEnterVehicle: () => {
+        this.riderHead = { turn: 0, seenYaw: this.targetYaw, seenPitch: RIDER_PITCH, still: 0 };
+        if (this.transport?.getActiveVehicle()?.kind === 'bike') this.targetPitch = RIDER_PITCH;
         this.keys.clear();
         this.velX = 0;
         this.velZ = 0;
@@ -3160,6 +3167,25 @@ export class SchoolEngine {
     }
   };
 
+  /** Looking around from the bicycle: the head turns with the bicycle and eases back to the road when left alone. */
+  private turnRiderHead(dt: number, ahead: number): void {
+    const h = this.riderHead;
+    const moved = this.targetYaw - h.seenYaw;
+    h.still = Math.abs(moved) > 1e-5 || Math.abs(this.targetPitch - h.seenPitch) > 1e-5 ? 0 : h.still + dt;
+    h.turn = clamp(h.turn + moved, -2.1, 2.1);
+    const speed = this.transport?.getActiveVehicle()?.speedKmh ?? 0;
+    if (h.still > 1.2 && speed > 4) {
+      const back = 1 - Math.exp(-2.2 * dt);
+      h.turn -= h.turn * back;
+      this.targetPitch += (RIDER_PITCH - this.targetPitch) * back;
+    }
+    this.targetPitch = clamp(this.targetPitch, -1.25, 1);
+    this.pitch += (this.targetPitch - this.pitch) * (1 - Math.exp(-20 * dt));
+    this.yaw = ahead + h.turn;
+    h.seenYaw = this.targetYaw = this.yaw;
+    h.seenPitch = this.targetPitch;
+  }
+
   private onMouseMove = (e: MouseEvent): void => {
     if (!this.started || this.paused) return;
     const ySign = this.settings.invertY ? -1 : 1;
@@ -4213,7 +4239,9 @@ export class SchoolEngine {
               this.transport.slowCar(0.18);
             }
           }
-          this.yaw = rideCam.vehicleYaw + Math.PI;
+          const ahead = rideCam.vehicleYaw + Math.PI;
+          if (rideCam.headRoll !== undefined) this.turnRiderHead(dt, ahead);
+          else this.yaw = ahead;
           this.smoothEyeY = rideCam.vehiclePos.y;
           const lerpAmt = 1 - Math.exp(-rideCam.follow * dt);
           const rideFov = this.settings.fov + rideCam.fov;
@@ -4222,8 +4250,17 @@ export class SchoolEngine {
             this.camera.fov = this.currentFov;
             this.camera.updateProjectionMatrix();
           }
-          this.camera.position.lerp(rideCam.cameraPos, lerpAmt);
-          this.camera.lookAt(rideCam.cameraLookAt);
+          if (rideCam.headRoll !== undefined) {
+            // Looking down or aside brings the face forward, clear of the collar and shoulders.
+            const nod = Math.max(0, -this.pitch - 0.5) * 0.16 + Math.min(1, Math.abs(this.riderHead.turn)) * 0.11;
+            this.camera.position.copy(rideCam.cameraPos);
+            this.camera.position.x += Math.sin(rideCam.vehicleYaw) * nod;
+            this.camera.position.z += Math.cos(rideCam.vehicleYaw) * nod;
+            this.camera.rotation.set(this.pitch, this.yaw, rideCam.headRoll);
+          } else {
+            this.camera.position.lerp(rideCam.cameraPos, lerpAmt);
+            this.camera.lookAt(rideCam.cameraLookAt);
+          }
         }
       }
       if (this.schoolShown) {

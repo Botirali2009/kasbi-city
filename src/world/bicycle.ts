@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { getGltfLoader } from '../engine/assetLoaders';
+import { BikeRider } from './bikeRider';
 
 /** Built by docs/tools/bicycle-pipeline.mjs: "frame" is the full model, "lo_frame" the far one. Raise v when the file changes. */
 const URL = `${import.meta.env.BASE_URL || '/'}models/street/bicycle.glb?v=1`;
@@ -51,6 +52,9 @@ export class Bicycle {
     crank: [],
     kickstand: [],
   };
+  public readonly rider = new BikeRider(this.root);
+  /** How far the pedals have turned, for the slight sway of the rider. */
+  public pedal = 0;
   private stand = 0;
   private disposed = false;
 
@@ -98,7 +102,10 @@ export class Bicycle {
     for (const o of this.parts.steer) o.rotation.y = steer;
     for (const o of this.parts.wheel_front) o.rotation.x += turn;
     for (const o of this.parts.wheel_rear) o.rotation.x += turn;
-    if (pedalling) for (const o of this.parts.crank) o.rotation.x += turn / GEAR;
+    if (pedalling) this.pedal += turn / GEAR;
+    for (const o of this.parts.crank) o.rotation.x = this.pedal;
+    this.rider.setRiding(true);
+    this.rider.update(this.parts.steer[0], this.parts.crank[0]);
     if (this.stand < 1) {
       this.stand = Math.min(1, this.stand + dt * 4);
       this.pose();
@@ -108,6 +115,7 @@ export class Bicycle {
   /** Back on the kickstand, upright. */
   public park(): void {
     this.stand = 0;
+    this.rider.setRiding(false);
     this.root.rotation.z = 0;
     for (const o of this.parts.steer) o.rotation.y = 0;
     this.pose();
@@ -116,6 +124,7 @@ export class Bicycle {
   public dispose(): void {
     this.disposed = true;
     this.root.removeFromParent();
+    this.rider.dispose();
     this.paint.forEach((m) => m.dispose());
   }
 }
