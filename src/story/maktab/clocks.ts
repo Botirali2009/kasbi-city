@@ -8,6 +8,7 @@ export class Clocks {
   readonly west: THREE.Group;
   /** One clock too many. */
   readonly second: THREE.Group;
+  readonly library: THREE.Group;
   /** Seconds the hands move in a second. */
   rate = 1;
   /** Seconds the clocks are ahead of the time. */
@@ -23,11 +24,15 @@ export class Clocks {
     this.base = new THREE.Matrix4();
     (this.east.children[0] as THREE.InstancedMesh).getMatrixAt(0, this.base);
     this.second = this.east.clone();
-    scene.add(this.second);
+    this.library = this.east.clone();
+    this.library.position.set(-49.1, F2 + 2.4, -14.9);
+    this.library.rotation.set(0, -Math.PI / 2, 0);
+    scene.add(this.second, this.library);
     this.reset();
   }
 
   reset(): void {
+    this.library.visible = true;
     this.rate = 1;
     this.ahead = 0;
     for (const [g, x] of [[this.east, 15.6], [this.west, -15.6], [this.second, 14.86]] as const) {
@@ -43,7 +48,7 @@ export class Clocks {
     else this.t += dt * this.rate;
     const t = this.t + this.ahead;
     const turn = [t / 43200, t / 3600, Math.floor(t) / 60];
-    for (const g of [this.east, this.west, this.second]) {
+    for (const g of [this.east, this.west, this.second, this.library]) {
       if (!g.visible) continue;
       // rim, back, dial, pin, then the three hands
       turn.forEach((k, i) => {

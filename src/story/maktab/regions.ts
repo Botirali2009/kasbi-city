@@ -44,6 +44,14 @@ export const REGIONS = {
   plate204: plate(7.1, 1),
   plate205: plate(13.85, 1),
   frame205: { x: [13.1, 14.6], y: [0, 2.25], z: [1.42, 1.72], mats: ['white', 'plates'] },
+  // ---- library
+  chair1: { x: [-54.20, -53.60], y: [0, 1.2], z: [-19.1, -18.2], inst: 'furn-leftwing-f2' },
+  chair2: { x: [-53.50, -52.90], y: [0, 1.2], z: [-19.1, -18.2], inst: 'furn-leftwing-f2' },
+  chair3: { x: [-52.80, -52.20], y: [0, 1.2], z: [-19.1, -18.2], inst: 'furn-leftwing-f2' },
+  chair4: { x: [-51.32, -50.72], y: [0, 1.2], z: [-19.1, -18.2], inst: 'furn-leftwing-f2' },
+  chair5: { x: [-50.58, -49.98], y: [0, 1.2], z: [-19.1, -18.2], inst: 'furn-leftwing-f2' },
+  bookRow: { x: [-56.8, -56.4], y: [1.15, 1.56], z: [-20, -13.7], inst: 'stage3_library' },
+  bookGap: { x: [-56.8, -56.4], y: [0.8, 1.15], z: [-16.9, -16.35], inst: 'stage3_library' },
 } satisfies Record<string, Region>;
 
 export type Piece = keyof typeof REGIONS;

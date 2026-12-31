@@ -3,12 +3,12 @@ import { NavbatchiAudio } from '../navbatchi/audio';
 import { createGuard, createPlayerBody, createShadowGirl, type Person, type PlayerBody } from '../navbatchi/people';
 import { CALL, lineDur, UNKNOWN_SMS, type Line, type PhoneState } from '../navbatchi/story';
 import { isVoiced, voiceId } from '../navbatchi/voice';
-import { CORRIDOR, pickChange, type Change } from './anomalies';
+import { ALL, pickChange, routeFor, type Change, type Room, type Route } from './anomalies';
 import { Clocks } from './clocks';
 import { Things } from './things';
 import { wetFloorSign } from './dressing';
 import { checkpointFor, clearStory, loadStory, saveStory, TARGET, type StorySave } from './save';
-import { COUNT_LINES, MARK_LINE, MISTAKE_LINES, START } from './script';
+import { COUNT_LINES, LIBRARY_IN, LIBRARY_LIST, WEST_SHUT, MARK_LINE, MISTAKE_LINES, START } from './script';
 import { EAST, SHAFT_DX, STOREY, WEST } from './shaft';
 import { EYE, type Blocker } from './walker';
 import { F1, F2, NightSchool } from './world';
@@ -58,6 +58,13 @@ export class MaktabGame {
   /** Copies that live as long as one change. */
   readonly extra = new THREE.Group();
   private blocks: Blocker[] = [];
+  private route: Route = 'K';
+  private rooms: Room[] = [];
+  /** The room of this loop has been entered. */
+  private through = false;
+  private hinted = false;
+  /** The librarian's list is still to be noticed. */
+  private listDue = false;
   readonly redLed = new THREE.MeshStandardMaterial({ color: 0x200000, emissive: 0xff1a08, emissiveIntensity: 3 });
   time = 0;
   private renderer: THREE.WebGLRenderer;
@@ -298,6 +305,8 @@ export class MaktabGame {
     this.seen = [];
     this.told = [];
     this.mistakes = 0;
+    this.rooms = [];
+    this.setRoute('K');
     this.playedBefore = 0;
     this.hasKey = false;
     this.cb.onKey(false);
@@ -322,6 +331,8 @@ export class MaktabGame {
     this.seen = s.seen.slice();
     this.told = s.told.slice();
     this.mistakes = s.mistakes;
+    this.rooms = s.rooms.slice();
+    this.setRoute(routeFor(this.count, this.rooms));
     this.playedBefore = s.seconds;
     this.hasKey = true;
     this.cb.onKey(true);
@@ -344,7 +355,7 @@ export class MaktabGame {
     this.armed = false;
     this.farX = Infinity;
     const b = this.school.barriers;
-    b.bridge.set(true);
+    b.bridge.set(this.route === 'K');
     b.eastDown.set(true);
     b.centralUp.set(true);
     b.centralDown.set(true);
@@ -420,7 +431,10 @@ export class MaktabGame {
         this.told.push(c);
         this.after(3.2, () => this.tell(COUNT_LINES[c]));
       }
-      const next = pickChange(this.seen, this.count, this.plain, this);
+      this.setRoute(routeFor(this.count, this.rooms));
+      // a room is always as it should be the first time
+      const met = this.route === 'K' || this.rooms.includes(this.route);
+      const next = met ? pickChange(this.seen, this.count, this.plain, this.route, this) : null;
       this.plain = next ? 0 : this.plain + 1;
       this.setChange(next);
     } else {
@@ -428,6 +442,7 @@ export class MaktabGame {
       this.count = checkpointFor(this.count);
       // after a mistake the first corridor is always the plain one, to look at again
       this.setChange(null);
+      this.setRoute(routeFor(this.count, this.rooms));
       this.plain = 1;
       this.audio.eerie(0.35);
       this.after(6, () => this.audio.eerie(0));
@@ -435,7 +450,7 @@ export class MaktabGame {
       this.after(2.4, () => this.say(l));
     }
     const cp = checkpointFor(this.count);
-    if (cp > 0) saveStory({ checkpoint: cp, seen: this.seen, told: this.told, mistakes: this.mistakes, seconds: this.seconds() });
+    if (cp > 0) saveStory({ checkpoint: cp, seen: this.seen, told: this.told, mistakes: this.mistakes, seconds: this.seconds(), rooms: this.rooms });
   }
 
   private tell(l: Line[] | 'sms') {
@@ -451,6 +466,48 @@ export class MaktabGame {
     const b: Blocker = [x0, z0, x1, z1, F2, F2 + 0.9];
     this.blocks.push(b);
     this.school.walker.blockers.push(b);
+  }
+
+  get library() {
+    return this.school.library;
+  }
+
+  /** Lay out the way of a new loop; the player is on the far stairs and sees none of it. */
+  private setRoute(r: Route) {
+    this.route = r;
+    this.through = false;
+    const b = this.school.barriers;
+    const room = r !== 'K';
+    b.bridge.set(!room);
+    b.westDown.set(room);
+    b.westUp.set(room);
+    this.school.libraryOpen = r === 'L';
+    const door = this.school.shell.interactables.doorAt(-49, F2, -16.9);
+    if (door) door.open = r === 'L';
+  }
+
+  private updateRoute() {
+    if (this.route === 'K' || !this.inLoopArea()) return;
+    const first = !this.rooms.includes(this.route);
+    if (first && !this.hinted && this.pos.x < -24 && this.pos.x > -33 && !this.line) {
+      this.hinted = true;
+      this.say([WEST_SHUT]);
+    }
+    if (!this.through && this.pos.x < -50.2) {
+      this.through = true;
+      // the stairs are free again when you come back
+      this.school.barriers.westDown.set(false);
+      this.school.barriers.westUp.set(false);
+      if (first) {
+        this.after(1, () => this.say(LIBRARY_IN));
+        this.listDue = true;
+      }
+      if (first) this.rooms.push(this.route);
+    }
+    if (this.listDue && !this.line && this.pos.x < -50.2 && Math.hypot(this.pos.x + 51.4, this.pos.z + 13.5) < 1.7) {
+      this.listDue = false;
+      this.say(LIBRARY_LIST);
+    }
   }
 
   private setChange(c: Change | null) {
@@ -508,6 +565,7 @@ export class MaktabGame {
       this.move(dt);
       this.stairLoop();
       this.updateGuide();
+      this.updateRoute();
       this.updateStory(dt);
       this.change?.tick?.(this, dt);
     }
@@ -968,11 +1026,11 @@ export class MaktabGame {
     this.requestLock();
     this.startedAt = performance.now();
     this.setPhase('playing');
-    this.resumeRun({ checkpoint: count, seen: [], told: [0], mistakes: 0, seconds: 0 });
+    this.resumeRun({ checkpoint: count, seen: [], told: [0], mistakes: 0, seconds: 0, rooms: [] });
   }
 
   force(id: string | null): void {
-    this.setChange(CORRIDOR.find((c) => c.id === id) ?? null);
+    this.setChange(ALL.find((c) => c.id === id) ?? null);
   }
 
   get drawInfo() {

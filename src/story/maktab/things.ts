@@ -3,18 +3,8 @@ import { makePaper, makePrints } from '../navbatchi/canvasArt';
 import { loadProp } from '../navbatchi/models';
 import { buildPlant, createPropMaterials } from '../navbatchi/props';
 import { F2 } from './levels';
+import { canvasTex as tex, std } from './paint';
 
-const tex = (w: number, h: number, draw: (c: CanvasRenderingContext2D) => void) => {
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  draw(c.getContext('2d')!);
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
-  return t;
-};
-const std = (p: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial(p);
 const flat = (map: THREE.Texture, p: THREE.MeshStandardMaterialParameters = {}) => std({ map, transparent: true, depthWrite: false, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, ...p });
 
 /** The poster of the farewell bell, printed for the school. */

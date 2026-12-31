@@ -10,6 +10,24 @@ export const lampX = (i: number) => -30 + 6 * i;
 /** Night duty: every other tube is on. */
 export const NIGHT_LAMPS: number[] = Array.from({ length: LAMPS }, (_, i) => (i % 2 === 0 ? 1 : 0));
 
+/**
+ * Lamps of the left block, 2nd floor: the bridge, the way to the library, then the library itself.
+ * Position, colour, strength.
+ */
+const WAY = 4;
+const ROOM_LAMPS: [number, number, number, number, number][] = [
+  [-38.1, 7.35, 0, 0xffe9c4, 1],
+  [-43.2, 8.1, 0, 0xffe9c4, 1.1],
+  [-47.8, 8.1, -5.5, 0xffe9c4, 1.1],
+  [-47.8, 8.1, -16.5, 0xffe9c4, 1.1],
+  [-52.5, 8.1, -16.8, 0xffdfb0, 1.25],
+  [-61.8, 8.1, -16.8, 0xffdfb0, 0.55],
+  [-53.7, 5.42, -19.5, 0xffc27a, 0.13],
+  [-50.6, 5.42, -19.5, 0xffc27a, 0.13],
+  [-50.55, 5.5, -15.2, 0xd8f0b0, 0],
+];
+export const BANKER = 8;
+
 const PARS = /* glsl */ `
 varying vec3 vNightW;
 uniform float uLamp[${LAMPS}];
@@ -19,6 +37,9 @@ uniform float uSconce;
 uniform float uAtrium;
 uniform float uPower;
 uniform vec3 uMoon;
+uniform vec3 uRoomP[${ROOM_LAMPS.length}];
+uniform vec3 uRoomC[${ROOM_LAMPS.length}];
+float nLib(vec3 q) { return q.x < -49.0 && q.z < -11.95 && q.z > -21.55 ? 1.0 : 0.0; }
 float nStair(vec3 q) {
   float ax = abs(q.x);
   return q.z < -1.5 && q.z > -7.6 && ((ax > 26.95 && ax < 32.8) || (q.x > 1.55 && q.x < 6.45)) ? 1.0 : 0.0;
@@ -37,6 +58,13 @@ float nGlow(vec3 q) {
   }
   if (nStair(q) > 0.5) return uSconce * uPower;
   if (nAtrium(q) > 0.5) return 0.0;
+  if (q.x < -33.0 && q.z < 7.0) {
+    for (int i = 0; i < ${WAY + 2}; i++) {
+      vec3 d = abs(q - uRoomP[i]);
+      if (max(d.x, d.z) < 0.8 && d.y < 0.6) return step(0.01, uRoomC[i].r) * uPower;
+    }
+    return 0.0;
+  }
   return q.z > 7.45 || abs(q.x) > 72.0 ? 1.0 : 0.0;
 }
 // the tube itself takes the colour of its light
@@ -99,6 +127,24 @@ const LIGHT = /* glsl */ `
       bounce += col * 0.35 / (1.0 + d2 * 0.12);
     }
   }
+  if (q.x < -33.0 && q.y > 4.0 && q.y < 8.7) {
+    bool lib = nLib(q) > 0.5;
+    for (int k = 0; k < ${ROOM_LAMPS.length - WAY}; k++) {
+      int i = lib ? k + ${WAY} : k;
+      if (!lib && k >= ${WAY}) break;
+      vec3 c = uRoomC[i] * uPower;
+      if (c.r <= 0.001) continue;
+      vec3 to = uRoomP[i] - q;
+      float d2 = dot(to, to);
+      vec3 L = to / sqrt(d2);
+      IncidentLight nl;
+      nl.color = c * 7.4 * pow(clamp(L.y * 0.85 + 0.15, 0.0, 1.0), 0.6) / (d2 + 0.7);
+      nl.direction = (viewMatrix * vec4(L, 0.0)).xyz;
+      nl.visible = true;
+      RE_Direct(nl, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+      bounce += c * 0.5 / (1.0 + (to.x * to.x + to.z * to.z) * 0.16);
+    }
+  }
   if (nAtrium(q) > 0.5 && q.y < 10.8) {
     // one lamp left on over the desk, the rest of the lobby is dark
     vec3 to = vec3(-4.4, 3.55, 5.0) - q;
@@ -136,6 +182,8 @@ export class NightLight {
   readonly lamp = { value: NIGHT_LAMPS.slice() };
   readonly tint = { value: Array.from({ length: LAMPS }, () => new THREE.Vector3(1, 1, 1)) };
   readonly floor = { value: [0.55, 1, 0.5] };
+  readonly roomAt = { value: ROOM_LAMPS.map(([x, y, z]) => new THREE.Vector3(x, y, z)) };
+  readonly room = { value: ROOM_LAMPS.map(() => new THREE.Vector3()) };
   readonly sconce = { value: 1 };
   readonly atrium = { value: 1 };
   readonly power = { value: 1 };
@@ -169,6 +217,8 @@ export class NightLight {
         uAtrium: this.atrium,
         uPower: this.power,
         uMoon: this.moon,
+        uRoomP: this.roomAt,
+        uRoomC: this.room,
       });
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vNightW;')
@@ -193,7 +243,14 @@ export class NightLight {
     mat.needsUpdate = true;
   }
 
+  /** Lamp `i` of the left block; its usual strength when `level` is left out. */
+  setRoom(i: number, level = ROOM_LAMPS[i][4]): void {
+    const c = new THREE.Color(ROOM_LAMPS[i][3]);
+    this.room.value[i].set(c.r, c.g, c.b).multiplyScalar(level);
+  }
+
   reset(): void {
+    ROOM_LAMPS.forEach((_, i) => this.setRoom(i));
     this.lamp.value.splice(0, LAMPS, ...NIGHT_LAMPS);
     this.tint.value.forEach((v) => v.set(1, 1, 1));
     this.sconce.value = 1;

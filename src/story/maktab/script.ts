@@ -21,5 +21,10 @@ export const COUNT_LINES: Record<number, Line[] | 'sms'> = {
   19: BY_COUNT[7],
 };
 
+/** On the way to the library for the first time. */
+export const WEST_SHUT: Line = { who: 'me', via: 'thought', text: "Zina yopiq... Kutubxona tomondan aylanib o'taman." };
+export const LIBRARY_IN: Line[] = [{ who: 'guard', via: 'intercom', text: "Kutubxonaga kirdingmi? Kitoblarga tegma, kutubxonachi opa ertalab sanaydi." }];
+export const LIBRARY_LIST: Line[] = [{ who: 'me', via: 'thought', text: "\"Dilnoza K. — O'tkan kunlar\". Kitobni qaytarmabdi... ertaga ham kelmaydimi?" }];
+
 export const MISTAKE_LINES: Line[] = ON_MISTAKE;
 export const MARK_LINE: Line = { who: 'me', via: 'thought', text: "Belgim joyida... raqam nolga emas, belgimga qaytdi." };
