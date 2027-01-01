@@ -352,9 +352,12 @@ export class NightSchool {
     const lab = f === 2 && roomsShut && p.x > -1 && p.x < 15;
     const inLab = f === 2 && p.x > 6.1 && p.x < 12.7 && p.z > 1.6;
     const inShaft = Math.abs(p.x) > 26.9 && p.z < -1.7;
+    // The walls round the open lobby and the front hall of the ground floor count as rooms: from the lobby, its
+    // stairs and the balcony over it they are in sight on every floor, and on the ground floor they are the hall itself.
+    const atrium = Math.abs(p.x) < 16;
     for (const c of this.parts) {
       let hide = false;
-      if (c.part === 'MR') hide = (roomsShut && !lab) || ((lab || inLab) && c.floor !== 2);
+      if (c.part === 'MR') hide = !atrium && !(f === 1 && c.floor === 1) && ((roomsShut && !lab) || ((lab || inLab) && c.floor !== 2));
       else if (c.part === 'MW') hide = p.x > (c.floor === f ? 40 : -18);
       else if (c.part === 'ME') hide = p.x < (c.floor === f ? -40 : 18);
       // other floors are seen through the open lobby, and from the stairs
@@ -421,7 +424,7 @@ export class NightSchool {
     const porch = Math.abs(p.x) < 9 && p.z < 26;
     const nook = p.x < -28 && p.z < 16;
     for (const c of this.parts) {
-      const see = this.shellParts.has(c.mesh) || (porch && c.part === 'MA' && c.floor === 1) || (nook && c.part === 'L' && c.floor === 1);
+      const see = this.shellParts.has(c.mesh) || (porch && (c.part === 'MA' || c.part === 'MR') && c.floor === 1) || (nook && c.part === 'L' && c.floor === 1);
       if (!see) c.mesh.visible = false;
       else if (c.mesh.userData.baked) c.mesh.visible = true;
     }

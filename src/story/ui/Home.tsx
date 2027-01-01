@@ -10,7 +10,7 @@ import tallB from './art/tall-b.webp';
 import wideA from './art/wide-a.webp';
 import wideB from './art/wide-b.webp';
 import { Icon } from './icons';
-import { click, HowTo, Item, Journal, Menu, Settings } from './Menu';
+import { click, HowTo, Item, Journal, Menu, Settings, useHoverTick } from './Menu';
 import type { StorySettings } from './settings';
 
 const CHAPTERS = [
@@ -95,6 +95,7 @@ export default function Home({
     f();
   };
   const back = go(() => setView('menu'));
+  const hover = useHoverTick(settings.volume);
   useEffect(() => {
     const key = (e: KeyboardEvent) => e.code === 'Escape' && setView('menu');
     window.addEventListener('keydown', key);
@@ -104,6 +105,7 @@ export default function Home({
     <div
       ref={root}
       className="st"
+      onPointerOver={hover}
       onPointerMove={(e) => {
         if (e.pointerType !== 'mouse') return;
         root.current?.style.setProperty('--mx', String(e.clientX / window.innerWidth - 0.5));
@@ -145,7 +147,7 @@ export default function Home({
                 <img src={art} alt="" draggable={false} />
                 {i > 0 && <Icon name="lock" size={30} className="st-card-lock" />}
                 <span>{name}</span>
-                {!i && save && <i className="st-way" style={{ width: `${(save.checkpoint / TARGET) * 100}%` }} />}
+                {!i && save && <i className="st-way" style={{ width: `${(save.loop / TARGET) * 100}%` }} />}
               </button>
             </li>
           ))}

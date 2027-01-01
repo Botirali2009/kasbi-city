@@ -406,7 +406,7 @@ export class MaktabGame {
 
   private resumeRun(s: StorySave) {
     this.resetRun();
-    this.count = s.checkpoint;
+    this.count = s.loop;
     this.seen = s.seen.slice();
     this.told = s.told.slice();
     this.mistakes = s.mistakes;
@@ -573,9 +573,15 @@ export class MaktabGame {
     this.keep();
   }
 
+  /** Kept all the time once the key is in hand, so leaving the game never loses the way made. */
   private keep() {
-    const cp = checkpointFor(this.count);
-    if (cp > 0) saveStory({ checkpoint: cp, seen: this.seen, told: this.told, mistakes: this.mistakes, seconds: this.seconds(), rooms: this.rooms, photos: this.traces.found });
+    if (!this.hasKey || this.phase === 'finished' || this.count >= TARGET) return;
+    saveStory({ checkpoint: checkpointFor(this.count), loop: this.count, seen: this.seen, told: this.told, mistakes: this.mistakes, seconds: this.seconds(), rooms: this.rooms, photos: this.traces.found });
+  }
+
+  /** Before going back to the home page. */
+  save(): void {
+    this.keep();
   }
 
   /** A close picture of the trace from where you stand, lit by the flash of the telephone. */
@@ -1138,6 +1144,7 @@ export class MaktabGame {
       this.keyT = -1;
       this.hasKey = true;
       this.cb.onKey(true);
+      this.keep();
       this.audio.play('intercom_click', { vol: 0.35, rate: 2.2 });
     }
   }
@@ -1432,7 +1439,7 @@ export class MaktabGame {
     this.requestLock();
     this.startedAt = performance.now();
     this.setPhase('playing');
-    this.resumeRun({ checkpoint: count, seen: [], told: [0], mistakes: 0, seconds: 0, rooms: [], photos: {} });
+    this.resumeRun({ checkpoint: checkpointFor(count), loop: count, seen: [], told: [0], mistakes: 0, seconds: 0, rooms: [], photos: {} });
   }
 
   force(id: string | null): void {

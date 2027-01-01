@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ComponentProps, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, type ComponentProps, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
 import { DragIcon, Icon, StickIcon } from './icons';
 import { keepSettings, type StorySettings } from './settings';
 
@@ -13,6 +13,42 @@ export function click(volume: number) {
   } catch {
     /* no sound here */
   }
+}
+
+/** A lighter, shorter tick of the same recording when the mouse comes onto a choice. */
+const ticks: HTMLAudioElement[] = [];
+let nextTick = 0;
+function tickOver(volume: number) {
+  try {
+    if (!ticks.length)
+      for (let i = 0; i < 3; i++) {
+        const a = new Audio(`${import.meta.env.BASE_URL || '/'}audio/story/switch_off.mp3`);
+        a.preservesPitch = false;
+        a.playbackRate = 1.7;
+        ticks.push(a);
+      }
+    const a = ticks[nextTick++ % ticks.length];
+    a.volume = Math.min(1, (volume / 100) * 0.16);
+    a.currentTime = 0;
+    void a.play().catch(() => undefined);
+  } catch {
+    /* no sound here */
+  }
+}
+
+/**
+ * Put on the root of a screen: a tick each time the mouse comes onto a button, a chapter or a slider.
+ * Touch and pen are left out, as they have no "over".
+ */
+export function useHoverTick(volume: number) {
+  const over = useRef<Element | null>(null);
+  return (e: PointerEvent<HTMLElement>) => {
+    if (e.pointerType !== 'mouse') return;
+    const el = (e.target as Element).closest('button:not(:disabled), input[type=range]');
+    if (el === over.current) return;
+    over.current = el;
+    if (el) tickOver(volume);
+  };
 }
 
 /** A list of choices, moved through with the arrow keys as well. */

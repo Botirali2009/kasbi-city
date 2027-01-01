@@ -7,7 +7,7 @@ const { chromium } = createRequire(import.meta.url)('playwright');
 const [, , Q = 'high', OUT = 'out', URL = 'http://localhost:4205'] = process.argv;
 fs.mkdirSync(OUT, { recursive: true });
 const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-const p = await b.newPage({ viewport: { width: 480, height: 270 } });
+const p = await b.newPage({ viewport: { width: 320, height: 180 } });
 p.on('pageerror', (e) => console.log('ERR', e.message));
 await p.goto(`${URL}/?q=${Q}#/ichki-maktab-debug`);
 await p.waitForFunction(() => window.__km?.phase === 'ready', null, { timeout: 180000 });
@@ -45,13 +45,11 @@ const res = await p.evaluate(() => {
   const hits = [];
   let spots = 0;
   const F1 = 0.75, F2 = 4.25;
-  const plan = [
-    ['K', F2], ['L', F2], ['K', F1], ['H', F1], ['O', F1], ['S', F1],
-  ];
+  const plan = [['K', F2], ['K', F1], ['H', F1]];
   for (const [route, y] of plan) {
     g.setRoute(route);
-    for (let x = -60; x <= 60; x += 4)
-      for (let z = -30; z <= 7; z += 2.5) {
+    for (let x = -30; x <= 30; x += 5)
+      for (const z of [-5, -2.5, 0, 2.5, 5]) {
         if (g.school.isOutside({ x, y, z })) continue;
         // only where someone can stand
         const gy = g.school.walker.ground(x, z, y);

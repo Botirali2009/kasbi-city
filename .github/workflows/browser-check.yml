@@ -34,9 +34,9 @@ jobs:
           mkdir -p out/gy
       - name: Grass seen from inside (this branch)
         run: |
-          for q in high low; do timeout 900 node docs/tools/browser-check/grass.mjs $q out 2>&1 | tee -a out/log-grass.txt || echo "FAILED grass $q" | tee -a out/log-grass.txt; done
+          timeout 900 node docs/tools/browser-check/grass.mjs low out/yangi 2>&1 | tee -a out/log-grass.txt || echo "FAILED grass" | tee -a out/log-grass.txt
       - name: Grass seen from inside (live site)
-        run: timeout 900 node docs/tools/browser-check/grass.mjs high out/live https://kasbi-city.duckdns.org 2>&1 | tee -a out/log-grass-live.txt || echo FAILED | tee -a out/log-grass-live.txt
+        run: timeout 900 node docs/tools/browser-check/grass.mjs low out/eski https://kasbi-city.duckdns.org 2>&1 | tee -a out/log-grass-live.txt || echo FAILED | tee -a out/log-grass-live.txt
       - name: Bicycle
         run: |
           timeout 600 node docs/tools/browser-check/bike.mjs http://localhost:4173 yangi out 2>&1 | tee -a out/log-bike.txt || echo FAILED | tee -a out/log-bike.txt

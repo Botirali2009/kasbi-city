@@ -567,7 +567,7 @@ export function buildMainBuilding(gb: GeometryBuilder): void {
   const y2 = floorY(2);
   const yc = floorY(3) - 0.25;
   // Dark speckled granite-terrazzo radial inlay on atrium floor (clean vertical clearance above slab)
-  gb.quad('atriumFloor', [-4.6, L1 + 0.014, 6.8], [4.6, L1 + 0.014, 6.8], [4.6, L1 + 0.014, 2.0], [-4.6, L1 + 0.014, 2.0], 0, 1, 0, [0, 0], [1, 0], [1, 1], [0, 1]);
+  gb.quad('atriumFloor', [-4.6, L1 + 0.014, 6.8], [4.6, L1 + 0.014, 6.8], [4.6, L1 + 0.014, 2.0], [-4.6, L1 + 0.014, 2.0], 0, 1, 0, [-4.6, -6.8], [4.6, -6.8], [4.6, -2.0], [-4.6, -2.0]);
   // Crisp white 2nd-floor balcony fascia with centered live working 3D wall clock & flanking gold quotes
   gb.box(-6, y2 - 0.86, 1.5, 6, y2, 1.72, 'white');
   gb.picX('atriumFascia', 1.72, -5.85, -3.12, y2 - 0.82, y2 - 0.06, 1, 0.012);

@@ -7,7 +7,7 @@ import sardor from '../ui/art/sardor.webp';
 import sardorFace from '../ui/art/sardor-s.webp';
 import chapterArt from '../ui/art/chapter1.webp';
 import { DragIcon, Icon, StickIcon } from '../ui/icons';
-import { click, Item, Journal, Menu, Settings } from '../ui/Menu';
+import { click, Item, Journal, Menu, Settings, useHoverTick } from '../ui/Menu';
 import { Album, Print } from '../ui/Photos';
 import type { StorySettings } from '../ui/settings';
 import { IS_TOUCH, MaktabGame, type Joystick, type Phase } from './MaktabGame';
@@ -76,6 +76,7 @@ export default function MaktabScreen({
   const [photos, setPhotos] = useState<Record<string, string>>({});
   const [shot, setShot] = useState<string | null>(null);
   const [album, setAlbum] = useState(false);
+  const [leaving, setLeaving] = useState(false);
 
   useEffect(() => {
     if (!host.current) return;
@@ -113,6 +114,9 @@ export default function MaktabScreen({
   }, []);
 
   useEffect(() => game.current?.applySettings(settings), [settings]);
+  useEffect(() => {
+    if (phase !== 'paused') setLeaving(false);
+  }, [phase]);
 
   useEffect(() => {
     if (phase !== 'ready' || window.location.hash.includes('debug')) return;
@@ -144,9 +148,10 @@ export default function MaktabScreen({
     f();
   };
   const stats = phase === 'finished' ? game.current?.stats : null;
+  const hover = useHoverTick(settings.volume);
 
   return (
-    <div className="st">
+    <div className="st" onPointerOver={hover}>
       <div ref={host} className="absolute inset-0" />
 
       {phase === 'playing' && (
@@ -213,14 +218,32 @@ export default function MaktabScreen({
       )}
 
       {phase === 'paused' && album && <Album photos={photos} total={TRACES} onBack={() => setAlbum(false)} />}
-      {phase === 'paused' && !album && (
+      {phase === 'paused' && leaving && (
+        <Journal
+          left={<p>Bosh sahifaga chiqasanmi? O‘yin saqlanadi.</p>}
+          right={
+            <Menu focusFirst>
+              <Item onClick={go(() => setLeaving(false))}>Qolish</Item>
+              <Item
+                onClick={go(() => {
+                  game.current?.save();
+                  onExit();
+                })}
+              >
+                Chiqish
+              </Item>
+            </Menu>
+          }
+        />
+      )}
+      {phase === 'paused' && !album && !leaving && (
         <Journal
           left={
             <>
               <Menu focusFirst>
                 <Item onClick={go(() => game.current?.resume())}>Davom etish</Item>
                 {Object.keys(photos).length > 0 && <Item onClick={go(() => setAlbum(true))}>Suratlar</Item>}
-                <Item onClick={go(onExit)}>Bosh sahifa</Item>
+                <Item onClick={go(() => setLeaving(true))}>Bosh sahifa</Item>
               </Menu>
               {/* the latest photographs lie on the page */}
               <div className="st-few">

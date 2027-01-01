@@ -8,8 +8,10 @@ export const CHECKPOINTS = [7, 14];
 export const checkpointFor = (count: number) => CHECKPOINTS.filter((c) => c <= count).pop() ?? 0;
 
 export interface StorySave {
-  /** Reached save point: 0, 7 or 14. */
+  /** Reached save point: 0, 7 or 14. A mistake goes back to it. */
   checkpoint: number;
+  /** The number on the wall when the game was left: play goes on from here. */
+  loop: number;
   /** Changes already shown in this run: they never come back. */
   seen: string[];
   /** Story lines already told, by count. */
@@ -25,8 +27,9 @@ export interface StorySave {
 export function loadStory(): StorySave | null {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? 'null') as StorySave | null;
-    if (!s || !CHECKPOINTS.includes(s.checkpoint) || !Array.isArray(s.seen) || !Array.isArray(s.told)) return null;
-    return { checkpoint: s.checkpoint, seen: s.seen, told: s.told, seconds: Number(s.seconds) || 0, mistakes: Number(s.mistakes) || 0, rooms: Array.isArray(s.rooms) ? s.rooms : [], photos: s.photos && typeof s.photos === 'object' ? s.photos : {} };
+    if (!s || ![0, ...CHECKPOINTS].includes(s.checkpoint) || !Array.isArray(s.seen) || !Array.isArray(s.told)) return null;
+    const loop = Number.isInteger(s.loop) && s.loop >= s.checkpoint && s.loop < TARGET ? s.loop : s.checkpoint;
+    return { checkpoint: s.checkpoint, loop, seen: s.seen, told: s.told, seconds: Number(s.seconds) || 0, mistakes: Number(s.mistakes) || 0, rooms: Array.isArray(s.rooms) ? s.rooms : [], photos: s.photos && typeof s.photos === 'object' ? s.photos : {} };
   } catch {
     return null;
   }
