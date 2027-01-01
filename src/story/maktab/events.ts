@@ -103,23 +103,23 @@ const GLYPHS: Record<string, { w: number; s: number[][][] }> = {
   N: { w: 0.7, s: [[[0, 1], [0.01, 0], [0.68, 1], [0.7, 0]]] },
 };
 
-/** Strokes of the whole sentence on a 1024 x 512 board, with the hand's wobble in them; long strokes take longer. */
+/** Strokes of the whole sentence on a 1024 x 608 screen, with the hand's wobble in them; long strokes take longer. */
 function sentence(lines: string[]): { pts: [number, number][]; len: number }[] {
   const out: { pts: [number, number][]; len: number }[] = [];
-  const H = 150;
-  const jit = () => (Math.random() - 0.5) * 7;
+  const H = 125;
+  const jit = () => (Math.random() - 0.5) * 6;
   lines.forEach((word, row) => {
     const gap = 0.24;
     const width = [...word].reduce((n, ch) => n + (GLYPHS[ch]?.w ?? 0.5) + gap, -gap) * H;
-    let x = (1024 - width) / 2 + (row ? 30 : -20);
+    let x = (1024 - width) / 2 + (row ? 24 : -30);
     // the line climbs a little, as a hand writes when nobody holds it
-    const y0 = 70 + row * 215;
+    const y0 = 118 + row * 215;
     for (const ch of word) {
       const gl = GLYPHS[ch];
       if (!gl) continue;
       const k = 0.94 + Math.random() * 0.12;
       for (const s of gl.s) {
-        const pts = s.map(([u, v]) => [x + u * H * k + jit() + v * 12, y0 + v * H * k + jit() - (x / 1024) * 22] as [number, number]);
+        const pts = s.map(([u, v]) => [x + u * H * k + jit() + v * 10, y0 + v * H * k + jit() - (x / 1024) * 20] as [number, number]);
         let len = 0;
         for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
         out.push({ pts, len });
@@ -130,11 +130,16 @@ function sentence(lines: string[]): { pts: [number, number][]; len: number }[] {
   return out;
 }
 
-/** Marker on the whiteboard of 203, drawn stroke by stroke. */
+/**
+ * The interactive board of 203 wakes up by itself in the dark: the blank page of its pen programme, and then a hand
+ * nobody holds writes on it, stroke by stroke. It glows, so the room and the doorway take its cold light.
+ */
 class BoardWriting {
-  readonly mesh: THREE.Mesh;
+  readonly group = new THREE.Group();
   private ctx: CanvasRenderingContext2D;
   private map: THREE.CanvasTexture;
+  private screen: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  private spill: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private strokes = sentence(['ERTAGA', 'KELMASIN']);
   private total = this.strokes.reduce((n, s) => n + s.len, 0);
   /** 0..1 of the ink laid so far. */
@@ -143,40 +148,71 @@ class BoardWriting {
   constructor() {
     const c = document.createElement('canvas');
     c.width = 1024;
-    c.height = 512;
+    c.height = 608;
     this.ctx = c.getContext('2d')!;
     this.map = new THREE.CanvasTexture(c);
     this.map.colorSpace = THREE.SRGBColorSpace;
     this.map.anisotropy = 4;
-    this.mesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.3, 1.15),
-      new THREE.MeshStandardMaterial({ map: this.map, transparent: true, depthWrite: false, roughness: 0.55, polygonOffset: true, polygonOffsetFactor: -2 }),
+    // over the screen of the smartboard on the front wall of 203 (x0 of the room, facing the desks)
+    this.screen = new THREE.Mesh(new THREE.PlaneGeometry(1.72, 1.02), new THREE.MeshBasicMaterial({ map: this.map, color: 0x000000, polygonOffset: true, polygonOffsetFactor: -2 }));
+    this.screen.position.set(-12.562, F2 + 1.5, 5.77);
+    this.screen.rotation.y = Math.PI / 2;
+    // its light on the floor and on the wall by the door, where you can see it from the corridor
+    const glow = tex(128, 128, (g) => {
+      const gr = g.createRadialGradient(64, 64, 2, 64, 64, 64);
+      gr.addColorStop(0, 'rgba(255,255,255,0.85)');
+      gr.addColorStop(0.5, 'rgba(255,255,255,0.28)');
+      gr.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = gr;
+      g.fillRect(0, 0, 128, 128);
+    });
+    this.spill = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.4, 3.0),
+      new THREE.MeshBasicMaterial({ map: glow, color: 0xbfd6ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }),
     );
-    // the marker board on the front wall of 203 (x0 of the room, facing the desks)
-    this.mesh.position.set(-12.58, F2 + 1.5, 3.44);
-    this.mesh.rotation.y = Math.PI / 2;
-    this.mesh.visible = false;
+    this.spill.rotation.x = -Math.PI / 2;
+    this.spill.position.set(-11.2, F2 + 0.012, 5.2);
+    this.group.add(this.screen, this.spill);
+    this.group.visible = false;
   }
 
   reset(): void {
     this.done = 0;
-    this.ctx.clearRect(0, 0, 1024, 512);
+    this.light(0);
+    this.page();
+  }
+
+  /** How bright the screen is, 0..1. */
+  light(k: number): void {
+    this.screen.material.color.setScalar(0.78 * k);
+    this.spill.material.opacity = 0.2 * k;
+  }
+
+  /** The blank page of the pen programme, with its faint grid. */
+  private page() {
+    const c = this.ctx;
+    c.fillStyle = '#eef2f6';
+    c.fillRect(0, 0, 1024, 608);
+    c.strokeStyle = 'rgba(70,110,160,0.08)';
+    c.lineWidth = 2;
+    for (let x = 32; x < 1024; x += 64) c.strokeRect(x, -2, 0, 612);
+    for (let y = 32; y < 608; y += 64) c.strokeRect(-2, y, 1028, 0);
     this.map.needsUpdate = true;
   }
 
   /** Lay ink up to `k` of the whole; returns how many strokes have been started. */
   draw(k: number): number {
     this.done = k;
+    this.page();
     const c = this.ctx;
-    c.clearRect(0, 0, 1024, 512);
     c.lineCap = c.lineJoin = 'round';
     let left = k * this.total;
     let started = 0;
     for (const s of this.strokes) {
       if (left <= 0) break;
       started++;
-      // a tired marker: a darker core over a thinner, paler edge
-      for (const [w, col] of [[15, 'rgba(32,44,78,0.55)'], [10, 'rgba(16,22,40,0.92)']] as const) {
+      // the pen of the board: a soft edge under a sharp dark line
+      for (const [w, col] of [[15, 'rgba(30,38,60,0.35)'], [10, 'rgba(12,16,28,0.95)']] as const) {
         c.lineWidth = w;
         c.strokeStyle = col;
         c.beginPath();
@@ -196,10 +232,6 @@ class BoardWriting {
     }
     this.map.needsUpdate = true;
     return started;
-  }
-
-  get strokeCount() {
-    return this.strokes.length;
   }
 }
 
@@ -232,6 +264,8 @@ export class Events {
 
   // C
   private cT = -1;
+  /** Seconds since the board woke up. */
+  private cWake = -1;
   private cStroke = 0;
 
   // D
@@ -242,7 +276,7 @@ export class Events {
   smsAt = '';
 
   constructor() {
-    this.group.add(this.writing.mesh);
+    this.group.add(this.writing.group);
   }
 
   /** The guard is being walked by an event, not sitting at his desk. */
@@ -276,7 +310,7 @@ export class Events {
     this.girlOn = 0;
     if (this.dark || this.lightsT >= 0) this.lightsOn(game, false);
     this.cT = -1;
-    this.writing.mesh.visible = false;
+    this.writing.group.visible = false;
     this.dT = -1;
   }
 
@@ -338,15 +372,16 @@ export class Events {
       if (d) d.open = true;
       g.school.openRoom = 203;
       this.writing.reset();
-      this.writing.mesh.visible = true;
+      this.writing.group.visible = true;
       this.cT = -1;
+      this.cWake = -1;
       this.cStroke = 0;
     },
     off: (g) => {
       const d = g.school.shell.interactables.doorAt(-11.65, F2, 1.6);
       if (d) d.open = false;
       g.school.openRoom = null;
-      this.writing.mesh.visible = false;
+      this.writing.group.visible = false;
       this.cT = -1;
     },
     tick: (g, dt) => this.updateBoard(g, dt),
@@ -538,17 +573,32 @@ export class Events {
   // ---------------------------------------------------------------- C: the board of 203
   private updateBoard(game: MaktabGame, dt: number) {
     const p = game.pos;
+    const onFloor = Math.abs(p.y - F2) < 0.3 && Math.abs(p.z) < 1.64;
+    // the board wakes as you come near the open door: its light falls out into the corridor
+    if (this.cWake < 0) {
+      if (onFloor && Math.hypot(p.x + 11.65, p.z - 1.6) < 9.5) {
+        this.cWake = 0;
+        game.soundAt('intercom_click', -12.4, 5.8, 0.5, 0.62, undefined, 2600);
+      }
+      return;
+    }
+    if (this.cWake < 1.2) {
+      this.cWake += dt;
+      // the backlight stutters on
+      const t = this.cWake;
+      this.writing.light(t < 0.12 ? 0.25 : t < 0.3 ? 0.05 : t < 0.5 ? 0.6 : Math.min(1, 0.6 + (t - 0.5)));
+    }
     if (this.cT < 0) {
       if (game.writingDone) return;
-      // you are at the open door and can see the board
-      if (Math.abs(p.y - F2) < 0.3 && p.x > -15.5 && p.x < -7.5 && Math.abs(p.z) < 1.64 && game.inView(-12.58, F2 + 1.5, 3.44)) {
+      // you stand at the door and the screen is before you
+      if (onFloor && p.x > -12.9 && p.x < -9.9 && game.inView(-12.56, F2 + 1.5, 5.77)) {
         this.cT = 0;
         this.cStroke = 0;
       }
       return;
     }
     this.cT += dt;
-    // a second of nothing, then the marker: quick where the letters are short, slower on the long ones
+    // a second of nothing, then the pen: quick where the letters are short, slower on the long ones
     const k = THREE.MathUtils.clamp((this.cT - 1.1) / 6.2, 0, 1);
     const started = k > 0 ? this.writing.draw(k) : 0;
     while (this.cStroke < started) {

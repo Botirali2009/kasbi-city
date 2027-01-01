@@ -117,12 +117,14 @@ await run(1.8, view(-24, 0.1, -Math.PI / 2));
 await shot('b3-back');
 
 // ---- C: the board of 203
-await run(0.2, `g.events.reset(g);g.force(null);g.count=13;g.rooms=['L','Z'];g.setRoute('K');g.told=[0];g.runEvent('C');${view(-8.6, -1.2, 2.43, 0)}`);
-await run(4.2, view(-8.6, -1.2, 2.43, 0));
+await run(0.2, `g.events.reset(g);g.force(null);g.count=13;g.rooms=['L','Z'];g.setRoute('K');g.told=[0];g.runEvent('C');${view(-4.5, -0.6, 1.9, -0.02)}`);
+await run(1.6, view(-4.5, -0.6, 1.9, -0.02));
+await shot('c0-glow');
+await run(4.0, view(-11.0, -0.5, 2.92, 0.02));
 await shot('c1-writing');
-await run(4.5, view(-8.6, -1.2, 2.43, 0));
+await run(5.0, view(-11.0, -0.5, 2.92, 0.02));
 await shot('c2-written');
-await run(0.1, view(-10.3, 0.2, 2.53, 0.02));
+await run(0.1, view(-11.6, 0.9, 2.98, 0.04));
 await shot('c3-close');
 
 // ---- D: her voice message

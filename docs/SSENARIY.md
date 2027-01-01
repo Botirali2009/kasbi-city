@@ -15,6 +15,7 @@ Bu hujjat ular bilan zid kelsa, 1–2-bob tafsilotlarida o'sha Doc'lar ustun, bo
 - Noma'lum raqamdan keladigan SMS'larni Dilnoza yozadi (2-bob oxirida ochiladi).
 - Ertangi kundan qattiq qo'rqqan odamlarni kun birma-bir "yutib yuboradi": ular ro'yxatlardan, guruh chatidan va odamlar xotirasidan o'chadi.
 - **Asosiy fikr:** har bobda bitta qo'rquv. Sardor kelajakdan, Tursunoy opa nafaqadan, Dilnoza ko'chishdan qo'rqadi. Oxirida o'yinchi tushunadi: ertangi kun qo'rqinchli bo'lsa ham, u kelishi kerak.
+- **Nega aynan Dilnoza (2027-01-01, Botirali "Ha, yoz"):** maktab tugagach hamma har xil joyga ketadi, buni o'yin ochiq tan oladi. Butun sinf ichida oxiridan qo'rqadi, Dilnoza buni eng kuchli his qilgan va tilakni aytgan. Farqi: boshqalar O'zbekistonda qoladi, bayramlarda ko'rishadi; Dilnoza esa uzoqqa, balki butunlay ketadi va do'stlarini qayta ko'rmasligi mumkin. Kimdir o'yinda "hammamiz baribir ketamiz-ku" deydi, Dilnoza "sizlar qaytasizlar, men qaytmayman" deb javob beradi. Final ma'nosi: qo'ng'iroqni chalish ayriliqni qabul qilish. Har bobda bitta qahramonning ertangi kundan qo'rquvi ochiladi (Sardor universitet, Tursunoy opa muzey yopilishi/nafaqa, Dilnoza ko'chish), shuning uchun tilak faqat Dilnozaniki emas, hammaning yashirin istagiga o'xshaydi.
 - Ohang: sirli va iliq, kulgili lahzalar bilan. Qon, qo'rqitish uchun sakrab chiqadigan narsalar yo'q.
 
 ## 2. Halqa qoidalari (2-bobdan boshlab)
