@@ -101,7 +101,7 @@ export interface Barrier {
 }
 
 /** Two posts with a red and white belt, and a wet floor sign in front of it. `along` is the axis of the belt. */
-export function makeBarrier(blockers: Blocker[], along: 'x' | 'z', a: number, b: number, at: number, y: number, signSide: 1 | -1): Barrier {
+export function makeBarrier(blockers: Blocker[], along: 'x' | 'z', a: number, b: number, at: number, y: number, signSide: 1 | -1, solid = false): Barrier {
   beltTex ??= canvasTex(256, 32, (c) => {
     c.fillStyle = '#e9e7e2';
     c.fillRect(0, 0, 256, 32);
@@ -133,6 +133,13 @@ export function makeBarrier(blockers: Blocker[], along: 'x' | 'z', a: number, b:
   sign.position.set(len / 2 + 0.25, 0, signSide * 0.42);
   sign.rotation.y = 0.22;
   group.add(p1, p2, belt, sign);
+  // a shut flight of the side stairs: a painted board right across it, so only the open flight is seen
+  if (solid) {
+    const board = new THREE.Mesh(new THREE.BoxGeometry(len - 0.04, 3.1, 0.04), new THREE.MeshStandardMaterial({ color: 0xd8d3c6, roughness: 0.85 }));
+    board.position.set(len / 2, 1.55, -signSide * 0.12);
+    board.castShadow = board.receiveShadow = true;
+    group.add(board);
+  }
   if (along === 'x') group.position.set(a, y, at);
   else {
     group.position.set(at, y, b);

@@ -130,14 +130,14 @@ export class NightSchool {
     const b = this.walker.blockers;
     this.barriers = {
       bridge: makeBarrier(b, 'z', -1.1, 1.1, -32.35, F2, 1),
-      eastDown: makeBarrier(b, 'x', EAST.xm + 0.1, EAST.x1, -2.75, F2, 1),
-      westDown: makeBarrier(b, 'x', WEST.xm + 0.1, WEST.x1, -2.75, F2, 1),
-      westUp: makeBarrier(b, 'x', WEST.x0, WEST.xm - 0.1, -2.75, F2, 1),
+      eastDown: makeBarrier(b, 'x', EAST.xm + 0.1, EAST.x1, -2.75, F2, 1, true),
+      westDown: makeBarrier(b, 'x', WEST.xm + 0.1, WEST.x1, -2.75, F2, 1, true),
+      westUp: makeBarrier(b, 'x', WEST.x0, WEST.xm - 0.1, -2.75, F2, 1, true),
       spine: makeBarrier(b, 'x', -48.9, -46.7, -19.3, F2, 1),
       lobbyWest: makeBarrier(b, 'z', -1.4, 1.4, -26.2, F1, -1),
       foyerWest: makeBarrier(b, 'z', -1.4, 1.4, -8.6, F1, 1),
       foyerEast: makeBarrier(b, 'z', -1.4, 1.4, 8.6, F1, -1),
-      eastUp: makeBarrier(b, 'x', EAST.x0, EAST.xm - 0.1, -2.75, F1, 1),
+      eastUp: makeBarrier(b, 'x', EAST.x0, EAST.xm - 0.1, -2.75, F1, 1, true),
       mess: makeBarrier(b, 'z', -1.05, 1.05, -39.45, F1, 1),
       centralUp: makeBarrier(b, 'x', 1.7, 3.95, -2.75, F2, 1),
       centralDown: makeBarrier(b, 'x', 4.15, 6.4, -2.75, F2, 1),
