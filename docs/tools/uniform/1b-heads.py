@@ -20,8 +20,13 @@ sm = lambda x, a, c: (lambda t: t * t * (3 - 2 * t))(np.clip((x - a) / (c - a), 
 G = json.load(open(f'{W}/plain.json'))  # the blouse, for the locks to lie on
 BODY = np.array([p for p, w, j in zip(G['pos'], G['weights'], G['joints']) if p[1] > 0.93 and not any(x > 0.3 and ('Forearm' in names[q] or 'Hand' in names[q]) for x, q in zip(w, j))])
 # strands on the card pictures: u0, u1, v0, v1 from root to tip
-STRANDS = {'08': [(0.034, 0.108, 0.03, 0.50), (0.136, 0.205, 0.19, 0.66), (0.232, 0.315, 0.36, 0.84)],
+STRANDS = {'08': [(0.034, 0.108, 0.03, 0.50), (0.136, 0.205, 0.19, 0.66), (0.246, 0.306, 0.40, 0.84)],
            '05': [(0.07, 0.23, 0.25, 0.49), (0.24, 0.40, 0.235, 0.50), (0.41, 0.56, 0.235, 0.50), (0.55, 0.70, 0.25, 0.50), (0.07, 0.29, 0.54, 0.76)]}
+
+
+def tint(L, n):
+    """Natural dark brown hair."""
+    return np.stack([L * (0.95 if n == '08' else 1.15) * c for c in (1.12, 0.94, 0.82)], -1)
 
 
 def young(p):
@@ -30,20 +35,26 @@ def young(p):
     x, y, z = p.T
     front = sm(z, -0.045, 0.02)
     jaw = np.exp(-((y - 1.235) / 0.030) ** 2)
-    x *= 1 - 0.085 * jaw * sm(z, -0.06, -0.01) * (y > 1.19)
-    y += 0.0050 * np.exp(-((y - 1.217) / 0.016) ** 2) * front  # shorter chin
+    x *= 1 - 0.045 * jaw * sm(z, -0.06, -0.01) * (y > 1.19)
+    y += 0.075 * (1.302 - np.clip(y, 1.216, 1.302)) * sm(y, 1.180, 1.216) * front  # shorter lower face
+    for sg in (-1, 1):  # round cheeks in place of hollow ones
+        c = np.exp(-(((x - sg * 0.043) / 0.018) ** 2 + ((y - 1.268) / 0.022) ** 2)) * sm(z, -0.02, 0.02)
+        x += sg * 0.0022 * c
+        z += 0.0022 * c
     for sg in (-1, 1):
         c = np.array([sg * 0.0253, 1.3235, 0.036])
         d = np.sqrt((((p - c) / [0.021, 0.0135, 0.030]) ** 2).sum(1))
-        k = (0.13 * (1 - sm(d, 0.75, 1.5)))[:, None]
+        k = (0.085 * (1 - sm(d, 0.75, 1.5)))[:, None]
         p += (p - c) * k * [0.75, 1.0, 0.35]
     nose = np.exp(-((x / 0.017) ** 2 + ((y - 1.293) / 0.016) ** 2)) * sm(z, 0.03, 0.06)
-    x *= 1 - 0.13 * nose
-    z -= 0.0022 * nose
+    x *= 1 - 0.17 * nose
+    z -= 0.0032 * nose
     y += 0.0014 * nose
     lips = np.exp(-((x / 0.030) ** 4 + ((y - 1.2655) / 0.011) ** 2)) * sm(z, 0.02, 0.045)
-    z += 0.0010 * lips
-    y += 0.0034 * lips * (np.clip(abs(x) / 0.021, 0, 1.3) ** 2) - 0.0004 * lips
+    z += 0.0012 * lips
+    x *= 1 - 0.07 * lips
+    y += 0.0058 * lips * (np.clip(abs(x) / 0.021, 0, 1.3) ** 2) - 0.0004 * lips
+    y += 0.0018 * np.exp(-(((abs(x) - 0.013) / 0.012) ** 2 + ((y - 1.3385) / 0.008) ** 2)) * sm(z, 0.02, 0.045)  # no frown
     cheek = np.exp(-(((abs(x) - 0.036) / 0.016) ** 2 + ((y - 1.287) / 0.018) ** 2)) * sm(z, 0.0, 0.03)
     z += 0.0016 * cheek
     return p
@@ -78,7 +89,7 @@ def locks(n, head, lo):
     for i, (a, y0, x1, y1, side) in enumerate(plan):
         t = np.linspace(0, 1, m)
         y = y0 + (y1 - y0) * t
-        ph, amp = rng.uniform(0, 6.28), rng.uniform(0.005, 0.0085)
+        ph, amp = rng.uniform(0, 6.28), rng.uniform(0.0035, 0.0065)
         turn = sm(y, 1.245, 1.185)  # from hanging off the head to lying on the body
         r0 = np.array([hair_r(a, max(yy, 1.235)) for yy in y]) + 0.0015 + 0.0015 * (i % 3)
         r0 = np.convolve(np.pad(r0, 2, 'edge'), np.ones(5) / 5, 'valid') - 0.014 * (1 - sm(t, 0, 0.22))  # grows from under the hair above
@@ -87,12 +98,13 @@ def locks(n, head, lo):
         x = xh * (1 - turn) + (x1 + (xh[-1] - x1) * 0.15 * (1 - t)) * turn
         zb = np.array([skin(xx, yy, side) for xx, yy in zip(x, y)]) + side * (0.007 + 0.0025 * (i % 3))
         zb = np.convolve(np.pad(zb, 2, 'edge'), np.ones(5) / 5, 'valid')
+        zb = np.convolve(np.pad(zb, 2, 'edge'), np.ones(5) / 5, 'valid') + side * 0.002
         if side < 0:
             zb = np.minimum(zb, zh + 0.25 * (zb - zh))
         z = zh * (1 - turn) + zb * turn
         grow = sm(t, 0.15, 0.6)
         x = x + amp * grow * np.sin(y * 2 * np.pi / 0.115 + ph)
-        z = z + side * 0.004 * grow * (1 + np.cos(y * 2 * np.pi / 0.115 + ph))
+        z = z + side * 0.0022 * grow * (1 + np.cos(y * 2 * np.pi / 0.115 + ph))
         c = np.c_[x, y, z]
         tan = np.gradient(c, axis=0)
         tan /= np.linalg.norm(tan, axis=1)[:, None]
@@ -101,7 +113,7 @@ def locks(n, head, lo):
         wid /= np.linalg.norm(wid, axis=1)[:, None]
         out = np.cross(tan, wid)
         out *= np.sign((out[:, 2] * side + 0.2 * out[:, 0] * np.sin(a)).sum())
-        hw = (0.0140 if side > 0 else 0.0165) * np.interp(t, [0, 0.12, 0.6, 1], [0.45, 1, 1.05, 0.22]) * rng.uniform(0.9, 1.1)
+        hw = (0.0165 if side > 0 else 0.0190) * np.interp(t, [0, 0.12, 0.6, 1], [0.45, 1, 1.0, 0.55]) * rng.uniform(0.9, 1.1)
         u0, u1, v0, v1 = STRANDS[n][i % len(STRANDS[n])]
         base = len(q['pos'])
         for k in range(m):
@@ -109,8 +121,8 @@ def locks(n, head, lo):
             g = [(h, 'Bip01_Head'), ((1 - h) * 0.45 * sm(y[k], 1.08, 1.2), 'Bip01_Neck')]
             g.append((1 - g[0][0] - g[1][0], 'Bip01_Spine2'))
             for e in (-1, 0, 1):
-                p = c[k] + wid[k] * hw[k] * e + out[k] * (0.0035 * (1 - e * e) - 0.0015)
-                nn = out[k] + wid[k] * e * 0.55
+                p = c[k] + wid[k] * hw[k] * e + out[k] * (0.0020 * (1 - e * e) - 0.0008)
+                nn = out[k] + wid[k] * e * 0.18
                 q['pos'].append([round(float(f), 5) for f in p])
                 q['nor'].append([round(float(f), 4) for f in nn / np.linalg.norm(nn)])
                 q['uv'].append([round((u0 + u1) / 2 + (u1 - u0) / 2 * e, 5), round(v0 + (v1 - v0) * t[k], 5)])
@@ -192,24 +204,36 @@ for n in ('08', '05'):
     L = a.mean(2)
     eye = np.hypot(xx - EYE[n][0], yy - EYE[n][1])
     mouth = blur(((xx < 0.33) & (yy > 0.58) & (a[..., 0] > 1.75 * a[..., 1])).astype(float), 4) > 0.3
-    dark = (1 - sm(blur(L, 3), 0.26, 0.44)) * ~mouth
-    hair = np.stack([L * 0.62 * c for c in (1.10, 0.95, 0.86)], -1)
-    a = a * (1 - dark[..., None]) + hair * dark[..., None]
-    skin = sm(blur(L, 3), 0.42, 0.55) * ~mouth
-    a = a * (1 + skin[..., None] * np.array([0.10, 0.11, 0.13]))
+    # the face itself: brows, lids and nostrils keep their own soft colours
+    face = np.exp(-(((xx - 0.5) / 0.130) ** 2 + ((yy - 0.325) / 0.105) ** 2) ** 4)
+    dark = (1 - sm(blur(L, 3), 0.26, 0.44)) * ~mouth * (1 - face)
+    a = a * (1 - dark[..., None]) + tint(L, n) * dark[..., None]
+    # clear young skin: small blotches evened out, shadows lifted, a little rose
+    skin = sm(L, 0.36, 0.50) * ~mouth * (1 - dark) * (yy < 0.83)
+    sk = blur(skin, 14) + 1e-3
+    soft = np.stack([blur(a[..., c] * skin, 14) / sk for c in range(3)], -1)
+    wide = np.stack([blur(a[..., c] * skin, 90) / (blur(skin, 90) + 1e-3) for c in range(3)], -1)
     lip = sm(a[..., 0] - a[..., 1], 0.20, 0.30) * np.exp(-(((xx - 0.5) / 0.065) ** 2 + ((yy - 0.405) / 0.030) ** 2) ** 2)
-    a = a * (1 - lip[..., None] * np.array([0.0, 0.20, 0.13]))
-    for sg in (-1, 1):  # a fresh blush
-        bl = np.exp(-(((xx - 0.5 - sg * 0.125) / 0.055) ** 2 + ((yy - 0.345) / 0.040) ** 2)) * skin
-        a = a * (1 - bl[..., None] * np.array([0.0, 0.085, 0.060]))
+    k = (skin * (1 - lip))[..., None]
+    a = a + k * 0.50 * (soft - a) + k * 0.40 * (wide - soft)
+    for sg in (-1, 1):  # no tired shadows round the eyes, softly fuller brows
+        sh = np.exp(-(((xx - 0.5 - sg * 0.067) / 0.050) ** 2 + ((yy - 0.283) / 0.036) ** 2) ** 2) * sm(L, 0.20, 0.34) * (a[..., 0] < 2.1 * a[..., 1])
+        a = a + (sh * 0.50)[..., None] * (wide - a)
+        br = np.exp(-(((xx - 0.5 - sg * 0.070) / 0.055) ** 2 + ((yy - 0.245) / 0.020) ** 2) ** 2) * (1 - sm(blur(L, 2), 0.42, 0.58))
+        a = a * (1 - 0.28 * br[..., None])
+    a = a * (1 + skin[..., None] * np.array([0.10, 0.09, 0.09]))
+    a = a * (1 - lip[..., None] * np.array([0.0, 0.10, 0.05]))
+    for sg in (-1, 1):
+        bl = np.exp(-(((xx - 0.5 - sg * 0.120) / 0.050) ** 2 + ((yy - 0.340) / 0.036) ** 2)) * skin
+        a = a * (1 - bl[..., None] * np.array([0.0, 0.055, 0.035]))
     iris = (1 - sm(eye, 0.0195, 0.0225)) * sm(L, 0.05, 0.2)
-    a = a * (1 - iris[..., None]) + iris[..., None] * (L[..., None] * np.array([0.72, 0.42, 0.26]))
+    a = a * (1 - iris[..., None]) + iris[..., None] * (L[..., None] * np.array([0.78, 0.50, 0.32]))
     save = lambda x, s: Image.fromarray((np.clip(x, 0, 1) * 255).round().astype(np.uint8)).save(f'{W}/head_{n}_{s}.png')
     save(a, 'map')
     Image.open(f + 'head_normal.tga').convert('RGB').save(f'{W}/head_{n}_nor.png')
     b = np.asarray(Image.open(f + 'opacity_color.tga'), float) / 255
     L = b[..., :3].mean(2)
-    save(np.dstack([np.stack([L * 0.62 * c for c in (1.10, 0.95, 0.86)], -1), b[..., 3]]), 'hair')
+    save(np.dstack([tint(L, n), b[..., 3]]), 'hair')
     gy, gx = np.gradient(blur(L * (b[..., 3] > 0.3), 1.2))
     nx, ny = (np.clip(g * 9, -0.75, 0.75) for g in (-gx, gy))
     save(np.stack([nx, ny, np.sqrt(1 - np.clip(nx ** 2 + ny ** 2, 0, 0.9))], -1) / 2 + 0.5, 'hairnor')

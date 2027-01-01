@@ -2,7 +2,7 @@
 // Puts the sewn clothes in place of the painted ones: student_f1 with a plain round neck, student_f2 with frilled shoulders; .lo.glb is the far and phone copy.
 import { statSync, readFileSync } from 'node:fs';
 import { NodeIO } from '@gltf-transform/core';
-import { ALL_EXTENSIONS, KHRTextureBasisu } from '@gltf-transform/extensions';
+import { ALL_EXTENSIONS, KHRMaterialsSpecular, KHRTextureBasisu } from '@gltf-transform/extensions';
 import { compactPrimitive, dequantize, meshopt, joinPrimitives, prune, simplifyPrimitive, weldPrimitive } from '@gltf-transform/functions';
 import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 import * as THREE from 'three';
@@ -31,7 +31,8 @@ await Promise.all([['student_f1', 'plain', '08'], ['student_f2', 'frill', '05']]
     .setAttribute('NORMAL', acc('VEC3', new Float32Array(q.nor.flatMap((p) => new THREE.Vector3(...p).applyMatrix3(turn).normalize().toArray()))))
     .setAttribute('TEXCOORD_0', acc('VEC2', new Float32Array(q.uv.flat())))
     .setAttribute('JOINTS_0', acc('VEC4', new Uint8Array(q.joints.flat()))).setAttribute('WEIGHTS_0', acc('VEC4', new Float32Array(q.weights.flat())));
-  const face_ = doc.createMaterial('cf001_head').setRoughnessFactor(0.62).setMetallicFactor(0), hair = doc.createMaterial('hair').setRoughnessFactor(0.66).setMetallicFactor(0).setDoubleSided(true).setAlphaMode('MASK').setAlphaCutoff(0.35);
+  const soft = doc.createExtension(KHRMaterialsSpecular).createSpecular().setSpecularFactor(0.35); // same dull shine on scalp and locks
+  const face_ = doc.createMaterial('cf001_head').setRoughnessFactor(0.62).setMetallicFactor(0).setExtension('KHR_materials_specular', soft), hair = doc.createMaterial('hair').setRoughnessFactor(0.72).setMetallicFactor(0).setDoubleSided(true).setExtension('KHR_materials_specular', soft).setAlphaMode('MASK').setAlphaCutoff(0.35);
   mesh.listPrimitives().forEach((p) => mesh.removePrimitive(p));
   // hair, skirt and the blouse over the waistband would be torn: those stay as they were made
   const kept = (_, i) => g.keep.some(([from, to]) => i >= from && i < to);
@@ -39,9 +40,19 @@ await Promise.all([['student_f1', 'plain', '08'], ['student_f2', 'frill', '05']]
   weldPrimitive(rest, {}); compactPrimitive(skirt);
   simplifyPrimitive(rest, { simplifier: MeshoptSimplifier, ratio: lo ? 0.3 : 0.7, error: lo ? 0.005 : 0.0009 });
   mesh.addPrimitive(joinPrimitives([rest, skirt]));
-  const skull = build(made.head, face_);
+  // the face keeps every triangle in the light copy too: fewer of them twist the mouth and the nose
+  const face3 = (k) => { const c = [0, 1, 2].map((a) => (made.head.pos[made.head.idx[k]][a] + made.head.pos[made.head.idx[k + 1]][a] + made.head.pos[made.head.idx[k + 2]][a]) / 3); return c[2] > 0.0 && c[1] > 1.205 && c[1] < 1.365; };
+  const half = (front) => build({ ...made.head, idx: made.head.idx.filter((_, i) => face3(i - i % 3) === front) }, face_);
+  let skull = build(made.head, face_);
   weldPrimitive(skull, {});
-  if (lo) simplifyPrimitive(skull, { simplifier: MeshoptSimplifier, ratio: 0.42, error: 0.004 });
+  if (lo) {
+    const back = half(false);
+    weldPrimitive(back, {}); compactPrimitive(back);
+    simplifyPrimitive(back, { simplifier: MeshoptSimplifier, ratio: 0.35, error: 0.004, lockBorder: true });
+    const front = half(true);
+    compactPrimitive(front);
+    skull = joinPrimitives([front, back]);
+  }
   mesh.addPrimitive(skull).addPrimitive(joinPrimitives([build(made.opacity, hair), build(lo ? made.locks_lo : made.locks, hair)]));
   const tex = async (f, srgb, size) => doc.createTexture(f).setMimeType('image/ktx2').setImage(await toKtx2(readFileSync(`${dir}/${f}.png`), { size, srgb, quality: lo ? 200 : 255 }));
   face_.setBaseColorTexture(await tex(`head_${face}_map`, true, lo ? 512 : 1024)).setNormalTexture(await tex(`head_${face}_nor`, false, lo ? 256 : 1024));
