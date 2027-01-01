@@ -33,6 +33,9 @@ const QUALITY: Record<QualityPreset, { dpr: number; aniso: number }> = {
 const INNER = 1;
 const LOBBY = 2;
 
+/** Draw the whole school all the time (no hiding by where the camera looks). */
+const SHOW_ALL = true;
+
 export class NightSchool {
   readonly quality: QualityPreset;
   readonly dpr: number;
@@ -334,6 +337,7 @@ export class NightSchool {
 
   cull(camera: THREE.PerspectiveCamera, p: THREE.Vector3, dt: number) {
     const s = this.shell;
+    if (SHOW_ALL) return this.showAll(camera, p, dt);
     this.optimizer.updateFrameCulling(camera, p.x, p.y, p.z, false, this.quality, s.zoneTargets, s.interactables, dt, s.gb.rooms, false, 1);
     this.doors.update();
     const inside = Math.abs(p.x) < 33.2 && p.z < 7.4 && p.z > -7.6;
@@ -393,6 +397,33 @@ export class NightSchool {
     s.zoneTargets.library!.visible = s.zoneTargets.assemblyHall!.visible = false;
     this.gym.group.visible = s.zoneTargets.basketball!.visible = f === 1 && p.x > 20;
     s.zoneTargets.streetYard!.visible = Math.abs(p.x) < 9 && p.y < F2 - 1;
+  }
+
+  /**
+   * Everything of the school is drawn, wherever the camera is: hiding parts by where the player looks
+   * kept leaving holes in the floor and walls. Only the rooms that tonight's story replaces stay hidden.
+   */
+  private showAll(camera: THREE.PerspectiveCamera, p: THREE.Vector3, dt: number) {
+    const s = this.shell;
+    // fly = true: the school's own hiding keeps everything but what is off the screen
+    this.optimizer.updateFrameCulling(camera, p.x, p.y, p.z, true, this.quality, s.zoneTargets, s.interactables, dt, s.gb.rooms, false, 1.4);
+    this.doors.update();
+    for (const c of this.parts) c.mesh.visible = true;
+    for (const o of this.outside) o.visible = true;
+    for (const d of this.doors.meshes) d.mesh.visible = true;
+    for (const g of [...this.roomGroups, ...this.corridor]) g.visible = true;
+    for (const c of s.exterior.treeCells) c.group.visible = true;
+    const out = this.isOutside(p);
+    this.glazing(out);
+    camera.layers.set(0);
+    camera.layers.enable(INNER);
+    camera.layers.enable(LOBBY);
+    s.corridorFurn.group.visible = s.archDetails.group.visible = true;
+    this.yard.group.visible = this.yard.sky.visible = true;
+    this.canteen.group.visible = this.library.group.visible = this.hall.group.visible = this.gym.group.visible = true;
+    // these two are built again, as they are tonight, by the story
+    s.zoneTargets.library!.visible = s.zoneTargets.assemblyHall!.visible = false;
+    s.zoneTargets.basketball!.visible = s.zoneTargets.streetYard!.visible = true;
   }
 
   /** From outside a dark window shows the night, not the empty shell behind it. */
