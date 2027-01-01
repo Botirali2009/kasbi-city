@@ -1,0 +1,18 @@
+pc: 5 graduate girls; file 2799 ms to download, all placed at 22942 ms
+pc: girl 0 at -2.4,0.1,46.7
+pc: near girl 0, {"frames":2,"medianCpuMs":8.2,"calls":335,"tris":364275}
+tel: 5 graduate girls; file 1395 ms to download, all placed at 12183 ms
+tel: girl 0 at -2.4,0.1,46.6
+tel: near girl 0, {"frames":7,"medianCpuMs":6.6,"calls":131,"tris":168313}
+== this branch
+
+== low -> low: 12.95 MB { other: 0.26, code: 2.81, textures: 0.17, cars: 3.42, people: 6.29 } ready 12392 ms
+facade  {"calls":359,"tris":315,"cpuMs":20.8,"frameMs":1124,"textures":154,"texMB":289}
+hall    {"calls":259,"tris":259,"cpuMs":18.8,"frameMs":751,"textures":196,"texMB":289}
+street  {"calls":78,"tris":199,"cpuMs":10.2,"frameMs":1253,"textures":199,"texMB":289}
+== main
+
+== low -> low: 11.14 MB { other: 0.26, code: 2.81, textures: 0.17, cars: 3.42, people: 4.48 } ready 12353 ms
+facade  {"calls":351,"tris":298,"cpuMs":17.1,"frameMs":402,"textures":128,"texMB":155}
+hall    {"calls":259,"tris":259,"cpuMs":15.1,"frameMs":1146,"textures":170,"texMB":155}
+street  {"calls":107,"tris":227,"cpuMs":15.8,"frameMs":1085,"textures":173,"texMB":155}
