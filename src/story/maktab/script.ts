@@ -62,3 +62,29 @@ export const LIBRARY_LIST: Line[] = [{ who: 'me', via: 'thought', text: "\"Dilno
 export const TRACE_TOLD: Line = { who: 'me', via: 'thought', text: "Dilnozadan qolgan iz... Raqamga aloqasi yo'q buning. Suratga olib yuraman, yana bo'lsa kerak." };
 export const MISTAKE_LINES: Line[] = ON_MISTAKE;
 export const MARK_LINE: Line = { who: 'me', via: 'thought', text: "Belgim joyida... raqam nolga emas, belgimga qaytdi." };
+
+// ---- the four big moments of chapter 1 (events.ts); none of these has a recording yet, they are subtitles
+/** A, loop 4: he passes you in the corridor with his torch. */
+export const A_PASS: Line[] = [
+  { who: 'guard', via: 'voice', text: 'Hali ham shu yerdamisan? Men har kecha shu payt bir aylanaman.' },
+  { who: 'guard', via: 'voice', text: "Eshiklarni tekshiryapman. Sen yo'lingdan qolma." },
+];
+export const A_DOOR: Line = { who: 'guard', via: 'voice', text: 'Bu xona ochiq qolibdi...' };
+/** A, loop 5: he was at his desk the whole time. */
+export const A_SEEN: Line = { who: 'guard', via: 'intercom', text: 'Interkomdan gapiryapman, bolam. Men joyimdan bir qadam ham chiqmadim.' };
+export const A_ASLEEP_NOT: Line = { who: 'me', via: 'thought', text: "Lekin u hozirgina yonimdan o'tdi... 204-ga kirdi." };
+/** B, loop 9. */
+export const B_DARK: Line[] = [{ who: 'guard', via: 'intercom', text: "Svet o'chdi! Qo'rqma, hozir rubilnikni ko'taraman. Telefoningni yoq." }];
+export const B_BACK: Line[] = [{ who: 'guard', via: 'intercom', text: 'Yondi... Lekin men hali rubilnikka yetmagandim.' }];
+/** C, loop 13, once the loop is judged. */
+export const C_THOUGHT: Line = { who: 'me', via: 'thought', text: 'Kimdir ertaga kelishini istamayapti... Kim?' };
+/** D, loop 17: her voice message, then the thought. */
+export const D_HEARD: Line = { who: 'dilnoza', via: 'phone', text: 'Sen ham eslaysanmi?' };
+export const D_THOUGHT: Line = { who: 'me', via: 'thought', text: "Bu... o'sha raqam edi." };
+/** What the chat with her held before it went. */
+export const DILNOZA_OLD: { me: boolean; text: string; time?: string }[] = [
+  { me: false, text: "Oxirgi qo'ng'iroqqa nima kiyasan?", time: '22-may' },
+  { me: true, text: "Bilmadim. Oq ko'ylak bo'lsa kerak" },
+  { me: false, text: 'Kechqurun zalni bezaymiz, kelasanmi?', time: '24-may' },
+  { me: true, text: 'Kelaman' },
+];

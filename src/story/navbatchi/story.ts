@@ -22,7 +22,18 @@ export type PhoneState =
   | { mode: 'list'; title: string; members: string[]; time: string }
   | { mode: 'photo'; image: string; time: string }
   /** Chapter 2: a morning text you can answer; `replies` are the chips under it, `answer` her reply once you've sent one. */
-  | { mode: 'thread'; who: Speaker; time: string; msgs: { me: boolean; text: string; time?: string }[]; replies?: string[] }
+  | {
+      mode: 'thread';
+      who: Speaker;
+      time: string;
+      /** `voice`: a voice message of that many seconds instead of text. */
+      msgs: { me: boolean; text: string; time?: string; voice?: number }[];
+      replies?: string[];
+      /** How far the voice message has played, 0..1. */
+      play?: number;
+      /** The screen stutters, as if something is being taken off it. */
+      glitch?: boolean;
+    }
   /** Chapter 2: her locked phone, asking for a four-digit code. */
   | { mode: 'lock'; time: string; entered: string; wrong: number }
   | null;

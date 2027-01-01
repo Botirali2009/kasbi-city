@@ -8,11 +8,12 @@ import { sound } from './changes';
 import { hum } from './canteenChanges';
 import { Dread } from './dread';
 import { Clocks } from './clocks';
+import { Events, type EventName } from './events';
 import { Things } from './things';
 import { Traces } from './traces';
 import { wetFloorSign } from './dressing';
 import { checkpointFor, clearStory, loadStory, saveStory, TARGET, type StorySave } from './save';
-import { COUNT_LINES, HALL_BELLS, HALL_IN, HALL_SHUT, BREATH, CALL_AGAIN, CAT_LOOK, GYM_IN, GYM_WAY, CANTEEN_IN, CANTEEN_WAY, ELSEWHERE, LIBRARY_IN, LIBRARY_LIST, WEST_SHUT, YARD_GUARD, YARD_IN, YARD_WAY, MARK_LINE, MISTAKE_LINES, START, TRACE_TOLD } from './script';
+import { C_THOUGHT, COUNT_LINES, HALL_BELLS, HALL_IN, HALL_SHUT, BREATH, CALL_AGAIN, CAT_LOOK, GYM_IN, GYM_WAY, CANTEEN_IN, CANTEEN_WAY, ELSEWHERE, LIBRARY_IN, LIBRARY_LIST, WEST_SHUT, YARD_GUARD, YARD_IN, YARD_WAY, MARK_LINE, MISTAKE_LINES, START, TRACE_TOLD } from './script';
 import { EAST, SHAFT_DX, STOREY, WEST } from './shaft';
 import { EYE, type Blocker } from './walker';
 import { F1, F2, NightSchool } from './world';
@@ -90,6 +91,10 @@ export class MaktabGame {
   readonly looseSign = wetFloorSign();
   readonly things = new Things();
   readonly traces = new Traces();
+  /** The four big moments of the chapter. */
+  readonly events = new Events();
+  /** The sentence in 203 has been written in this run. */
+  writingDone = false;
   /** The trace before the camera. */
   private target: ReturnType<Traces['update']> = null;
   private shooting = false;
@@ -99,7 +104,7 @@ export class MaktabGame {
   /** Copies that live as long as one change. */
   readonly extra = new THREE.Group();
   private blocks: Blocker[] = [];
-  private route: Route = 'K';
+  route: Route = 'K';
   private rooms: Room[] = [];
   /** The room of this loop has been entered. */
   private through = false;
@@ -135,7 +140,8 @@ export class MaktabGame {
   count = 0;
   change: Change | null = null;
   private seen: string[] = [];
-  private told: number[] = [];
+  /** Story lines and moments already told in this run, by count or mark. */
+  told: number[] = [];
   private call = CALL;
   /** Came to the west stairs from the ground floor. */
   private below = false;
@@ -160,6 +166,7 @@ export class MaktabGame {
   private girl: Person | null = null;
   private girlHolder = new THREE.Group();
   private girlT = -1;
+  private girlNear = 17;
   private player: PlayerBody | null = null;
   private phoneUp = false;
   private raise = 0;
@@ -201,7 +208,7 @@ export class MaktabGame {
     this.looseSign.rotation.y = 1.2;
     this.looseSign.visible = false;
     this.girlHolder.visible = false;
-    this.scene.add(this.looseSign, this.girlHolder, this.things.group, this.traces.group, this.extra);
+    this.scene.add(this.looseSign, this.girlHolder, this.things.group, this.traces.group, this.extra, this.events.group);
     this.clocks = new Clocks(this.school.loose, this.scene);
     this.makeChalk();
     this.school.night.patch(this.scene);
@@ -226,6 +233,7 @@ export class MaktabGame {
           person.root.position.copy(GUARD);
           person.root.rotation.y = Math.PI / 2;
           this.scene.add(person.root, key);
+          this.events.attachBeam(person);
           this.school.night.patch(person.root);
           this.school.night.patch(key);
         })
@@ -343,6 +351,7 @@ export class MaktabGame {
 
   // ---------------------------------------------------------------- runs
   private resetRun() {
+    this.events.reset(this);
     this.setChange(null);
     this.traces.found = {};
     this.traces.place(this, 'K', false);
@@ -375,6 +384,7 @@ export class MaktabGame {
     this.told = [];
     this.mistakes = 0;
     this.rooms = [];
+    this.writingDone = false;
     this.setRoute('K');
     this.playedBefore = 0;
     this.hasKey = false;
@@ -401,6 +411,7 @@ export class MaktabGame {
     this.told = s.told.slice();
     this.mistakes = s.mistakes;
     this.rooms = s.rooms.slice();
+    this.writingDone = false;
     this.traces.found = { ...s.photos };
     this.cb.onPhotos(this.traces.found, null);
     this.setRoute(routeFor(this.count, this.rooms));
@@ -499,15 +510,21 @@ export class MaktabGame {
     this.below = false;
     // stepped on the stairs and back without looking at the corridor: no judgement
     const looked = this.farX < 20;
-    if (looked) this.judge(forward);
+    if (looked) {
+      const spare = this.events.spares;
+      this.events.end(this);
+      this.judge(forward, spare);
+    }
     this.enterCorridorFromAbove();
     // you come up the flight where the belt hangs: it returns once you are away from it
     if (!forward || !dy) this.school.barriers.eastDown.set(false);
   }
 
-  private judge(forward: boolean) {
-    // back from one of her traces: nothing is lost, and nothing is won
-    const spared = !forward && !this.change && this.traces.noticed;
+  private judge(forward: boolean, eventSpare = false) {
+    // back from one of her traces, or from the guard's round: nothing is lost, and nothing is won
+    const spared = !forward && !this.change && (this.traces.noticed || eventSpare);
+    // the sentence in 203 was written: whichever way you went, you think of it afterwards
+    const wrote = this.change?.id === 'c_board' && this.events.boardThought(this) ? [C_THOUGHT] : [];
     const right = !spared && forward === !this.change;
     if (this.change && !this.seen.includes(this.change.id)) this.seen.push(this.change.id);
     if (right) {
@@ -520,14 +537,20 @@ export class MaktabGame {
         return;
       }
       const c = this.count;
-      if (!this.told.includes(c) && COUNT_LINES[c]) {
-        this.told.push(c);
-        this.after(3.2, () => this.tell(COUNT_LINES[c]));
+      const due = !this.told.includes(c) && COUNT_LINES[c];
+      if (due) this.told.push(c);
+      if (due || wrote.length) {
+        const l = due ? COUNT_LINES[c] : [];
+        this.after(3.2, () => (wrote.length ? this.say(l === 'sms' ? wrote : [...wrote, ...l]) : this.tell(l)));
       }
       this.setRoute(routeFor(this.count, this.rooms));
       // a room is always as it should be the first time
       const met = this.route === 'K' || this.rooms.includes(this.route);
-      const next = met ? pickChange(this.seen, this.count, this.plain, this.route, this) : null;
+      // one of the big moments may choose what this loop is
+      const ev = this.events.begin(this, c);
+      let next = ev !== undefined ? ev : met ? pickChange(this.seen, this.count, this.plain, this.route, this) : null;
+      // in the dark library loop the plain way may have somebody at the end of the corridor instead
+      if (this.events.lightsDue && !next && Math.random() < 0.5) next = this.events.figureChange();
       this.plain = next ? 0 : this.plain + 1;
       this.setChange(next);
     } else if (spared) {
@@ -543,7 +566,7 @@ export class MaktabGame {
       this.audio.eerie(0.35);
       this.after(6, () => this.audio.eerie(0));
       const l = this.count ? [MARK_LINE] : [MISTAKE_LINES[Math.min(this.mistakes - 1, MISTAKE_LINES.length - 1)]];
-      this.after(2.4, () => this.say(l));
+      this.after(2.4, () => this.say([...wrote, ...l]));
     }
     this.traces.place(this, this.route, !this.change && this.count > 0);
     this.target = null;
@@ -603,7 +626,7 @@ export class MaktabGame {
     this.keep();
   }
 
-  private whenQuiet(fn: () => void) {
+  whenQuiet(fn: () => void) {
     if (this.line || this.ringT >= 0 || this.callStart >= 0) this.after(1, () => this.whenQuiet(fn));
     else fn();
   }
@@ -617,9 +640,16 @@ export class MaktabGame {
 
   private tell(l: Line[] | 'sms') {
     if (l === 'sms') {
-      this.audio.sms();
-      this.setPhone({ mode: 'sms', who: 'unknown', text: UNKNOWN_SMS, time: this.clock() });
-      this.after(6, () => this.setPhone(null));
+      const sms = () => {
+        this.audio.sms();
+        this.events.smsAt = this.clock();
+        this.setPhone({ mode: 'sms', who: 'unknown', text: UNKNOWN_SMS, time: this.clock() });
+        this.after(6, () => this.setPhone(null));
+      };
+      // after the guard's round he tells you he never left his desk, and then the message comes
+      const round = this.events.intercomAfterRound(this);
+      if (round) this.say(round, () => this.after(1.4, sms));
+      else sms();
     } else this.say(l);
   }
 
@@ -807,7 +837,7 @@ export class MaktabGame {
 
   private updateDread(dt: number) {
     // the noises of the house keep out of the way of speech and of a change that is itself a sound
-    const quiet = !!this.line || SOUNDS.has(this.change?.id ?? '');
+    const quiet = !!this.line || SOUNDS.has(this.change?.id ?? '') || this.events.busy;
     const event = this.dread.update(dt, this.count, quiet);
     if (!event) return;
     if (event === 'breath') {
@@ -863,12 +893,14 @@ export class MaktabGame {
       this.updateRoute();
       this.updateStory(dt);
       this.change?.tick?.(this, dt);
+      this.events.update(this, dt);
       this.updateDread(dt);
       this.updateTraces(dt);
     }
     const night = this.school.night;
     if (this.blink > 0) this.blink -= dt;
-    night.power.value = this.blink > 0 ? 0 : 1;
+    // the lights coming back after the outage stutter on their own
+    if (!this.events.flickering) night.power.value = this.blink > 0 || this.events.dark ? 0 : 1;
     this.applyCamera();
     this.updateBody(dt);
     this.updateGuard(dt);
@@ -955,11 +987,11 @@ export class MaktabGame {
   }
 
   // ---------------------------------------------------------------- story
-  private after(sec: number, fn: () => void) {
+  after(sec: number, fn: () => void) {
     this.timers.push({ at: this.time + sec, fn });
   }
 
-  private say(lines: Line[], done?: () => void) {
+  say(lines: Line[], done?: () => void) {
     this.lines = lines.slice();
     this.lineDone = done ?? null;
     for (const l of lines) if (isVoiced(l)) void this.audio.loadVoice(voiceId(l));
@@ -1006,7 +1038,7 @@ export class MaktabGame {
     }
   }
 
-  private setPhone(p: PhoneState) {
+  setPhone(p: PhoneState) {
     this.phoneUp = p !== null;
     this.cb.onPhone(p);
   }
@@ -1066,6 +1098,11 @@ export class MaktabGame {
   private updateGuard(dt: number) {
     const g = this.guard;
     if (!g) return;
+    // walked by the night round
+    if (this.events.guardBusy) {
+      if (g.root.visible) g.update(dt);
+      return;
+    }
     const far = this.pos.distanceTo(g.root.position);
     g.root.visible = far < 26 && (this.pos.y < F2 - 0.5 || (Math.abs(this.pos.x) < 14 && this.pos.z > -1.7));
     if (!g.root.visible) return;
@@ -1107,17 +1144,23 @@ export class MaktabGame {
 
   /** The girl at the far end: gone as soon as you come nearer. */
   showGirl(on: boolean) {
+    this.showGirlAt(-24.5, 0.3, Math.PI / 2, 17, on);
+  }
+
+  /** The girl somewhere in the corridor, gone once you are within `vanish` metres of her. */
+  showGirlAt(x: number, z: number, ry: number, vanish: number, on = true) {
     this.girlHolder.visible = on;
-    this.girlHolder.position.set(-24.5, F2, 0.3);
-    this.girlHolder.rotation.y = Math.PI / 2;
+    this.girlHolder.position.set(x, F2, z);
+    this.girlHolder.rotation.y = ry;
+    this.girlNear = vanish;
     this.girlT = on ? 0 : -1;
   }
 
   private updateGirl(dt: number) {
     if (this.girlT < 0 || !this.girlHolder.visible) return;
     this.girl?.update(dt);
-    const d = this.pos.x - this.girlHolder.position.x;
-    if (this.inLoopArea() && d < 17) {
+    const d = Math.hypot(this.pos.x - this.girlHolder.position.x, this.pos.z - this.girlHolder.position.z);
+    if (this.inLoopArea() && d < this.girlNear) {
       this.girlHolder.visible = false;
       this.blink = 0.3;
       this.audio.switchOff();
@@ -1325,7 +1368,64 @@ export class MaktabGame {
     if (document.pointerLockElement === this.renderer.domElement) document.exitPointerLock?.();
   }
 
+  // ---------------------------------------------------------------- for the big moments
+  get currentLine() {
+    return this.line;
+  }
+
+  get guardPerson() {
+    return this.guard;
+  }
+
+  /** Back at the reception desk, where he says he has been all along. */
+  guardHome(): void {
+    const g = this.guard;
+    if (!g) return;
+    g.root.position.copy(GUARD);
+    g.root.rotation.y = Math.PI / 2;
+    g.lookAt(null);
+    g.talking = false;
+    g.play('Idle', 0.01);
+  }
+
+  /** A recorded sound from a place in the school: louder near, from the side it is on. */
+  soundAt(name: Parameters<NavbatchiAudio['play']>[0], x: number, z: number, vol: number, rate = 1, duration?: number, lowpass?: number): void {
+    const dx = x - this.pos.x;
+    const dz = z - this.pos.z;
+    const d = Math.hypot(dx, dz);
+    const pan = d > 0.3 ? THREE.MathUtils.clamp((dx * Math.cos(this.yaw) - dz * Math.sin(this.yaw)) / d, -1, 1) * 0.8 : 0;
+    const k = Math.max(0.06, 1 - d / 24) ** 1.6;
+    this.audio.play(name, { vol: vol * k, rate, pan, duration, lowpass: lowpass ?? (d > 8 ? 1800 : undefined) });
+  }
+
+  /** All lights out for a moment, the telephone's lamp too. */
+  blinkOut(sec: number): void {
+    this.blink = Math.max(this.blink, sec);
+  }
+
+  setTorch(on: boolean): void {
+    if (this.torchOn !== on) this.toggleTorch();
+  }
+
+  /** The point is on screen. */
+  inView(x: number, y: number, z: number): boolean {
+    return this.frustum.containsPoint(new THREE.Vector3(x, y, z));
+  }
+
+  clockNow(): string {
+    return this.clock();
+  }
+
+  forceChange(c: Change | null): void {
+    this.setChange(c);
+  }
+
   // ---------------------------------------------------------------- tests
+  /** Play one of the big moments now (`#/ichki-maktab-debug`). */
+  runEvent(e: EventName): void {
+    this.events.debug(this, e);
+  }
+
   /** Straight into the corridor (`#/ichki-maktab-koridor`), without the talk at the desk. */
   startInCorridor(count = 0): void {
     this.audio.unlock();
