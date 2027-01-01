@@ -69,7 +69,8 @@ const OWN: Record<string, { file: string; clips: Record<NpcAvatarState, string>;
   graduate: {
     file: 'npc/bitiruvchi_2027',
     clips: { walk: 'Walk', idle: 'Idle', sitTable: 'Sit', sitChair: 'Sit', talk: 'Talk', listen: 'Idle', wave: 'Wave', present: 'Talk', look: 'Idle', dust: 'Idle' },
-    walkSpeed: 1.25,
+    // small steps: the 1.2 s cycle of the soft clips
+    walkSpeed: 1.05,
   },
 };
 
@@ -180,7 +181,10 @@ export function createNpcAvatarLoader(castShadow: () => boolean) {
         const clip = src.clips.find((c) => c.name === spec.clips[state]);
         if (clip) actions.set(state, mixer.clipAction(clip));
       }
-      req.onReady({ object, mixer, actions, current: null, modelHeight, pendingDt: 0, setNear: () => undefined, walkSpeed: spec.walkSpeed });
+      const rig: NpcAvatarRig = { object, mixer, actions, current: null, modelHeight, pendingDt: 0, setNear: () => undefined, walkSpeed: spec.walkSpeed };
+      // found again by the picture tests (docs/tools/girl-shots.mjs)
+      object.userData.ownRig = rig;
+      req.onReady(rig);
     });
   };
 
