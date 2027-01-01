@@ -84,4 +84,15 @@ console.log(NAME, await p.evaluate(() => {
   o.push(`then the waiting line came: ${g.told !== undefined}`);
   return o.join(' | ');
 }));
+// the question before leaving to the start page
+try {
+  await p.evaluate(() => window.__km.pause());
+  await p.waitForTimeout(800);
+  await p.getByText('Bosh sahifa').first().click();
+  await p.waitForTimeout(900);
+  await p.screenshot({ path: `${OUT}/view-${NAME}-leave-ask.jpg`, quality: 80 });
+  await p.keyboard.press('ArrowDown');
+  await p.waitForTimeout(400);
+  await p.screenshot({ path: `${OUT}/view-${NAME}-leave-ask-2.jpg`, quality: 80 });
+} catch (e) { console.log('leave ask', e.message); }
 await b.close();
