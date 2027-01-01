@@ -83,6 +83,13 @@ export function leftPart(x0: number, x1: number, z0: number, z1: number): 'LH' |
   return (z0 + z1) / 2 > -1.81 && (z0 + z1) / 2 < 1.81 ? 'LH' : (x0 + x1) / 2 < -46.55 ? 'LH' : 'LX';
 }
 
+/** The ground floor of the right block: RW the way to the sports hall, RC the chess room, RR rooms that stay shut, RH the hall. */
+export function rightPart(cx: number, cz: number): 'RW' | 'RC' | 'RR' | 'RH' {
+  if (cx > 51.95 || cz < -9.95) return 'RH';
+  if (Math.abs(cz) < 1.72 || cx < 40.35) return 'RW';
+  return cz > 0 && cx > 46.05 ? 'RC' : 'RR';
+}
+
 /** The building in more pieces than the open game needs, so that from the corridor only the corridor is drawn. */
 export function splitMainBuilding(gb: GeometryBuilder): void {
   const g = gb as unknown as { chunkKeyForQuad: (m: string, a: number[], b: number[], c: number[], d: number[]) => string };
@@ -94,6 +101,7 @@ export function splitMainBuilding(gb: GeometryBuilder): void {
       const z = [a[2], b[2], c[2], d[2]];
       return k.replace('|L|', `|${leftPart(Math.min(...x), Math.max(...x), Math.min(...z), Math.max(...z))}|`);
     }
+    if (k.endsWith('|R|1')) return k.replace('|R|', `|${rightPart((a[0] + b[0] + c[0] + d[0]) / 4, (a[2] + b[2] + c[2] + d[2]) / 4)}|`);
     if (!k.includes('|M|')) return k;
     return k.replace('|M|', `|${mainPart((a[0] + b[0] + c[0] + d[0]) / 4, (a[2] + b[2] + c[2] + d[2]) / 4)}|`);
   };

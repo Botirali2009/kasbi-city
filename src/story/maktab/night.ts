@@ -41,7 +41,20 @@ const ROOM_LAMPS: [number, number, number, number, number][] = [
   [-38.1, 3.85, 0, 0xffe9c4, 0.85],
   [-55.5, 3.7, -32.4, 0xdfeaff, 0],
   [-40.9, 1.9, -25.0, 0xbfe0ff, 0.16],
+  // the right block: the way to the sports hall, the chess room, the hall
+  [38.1, 3.85, 0, 0xffe9c4, 0.8],
+  [42.5, 3.85, 0, 0xffe9c4, 0.55],
+  [49.5, 3.85, 0, 0xffe9c4, 0.85],
+  [49, 3.85, 3.8, 0xffe9c4, 0.9],
+  [53, 8.4, -2, 0xfff1d6, 1.9],
+  [61.5, 8.4, 4.5, 0xfff1d6, 1.5],
+  [61.5, 8.4, -8.5, 0xfff1d6, 2],
+  [53, 8.4, -21.5, 0xfff1d6, 0.55],
+  [44.5, 8.4, -21.5, 0xfff1d6, 0.45],
 ];
+const GYM_WAY = 23;
+const CHESS = 26;
+const GYM_HALL = 27;
 /** The spotlight over the stage. */
 export const SPOT = 13;
 /** The light of the big screen on the stage and the first rows. */
@@ -89,7 +102,11 @@ uniform vec3 uRoomC[${ROOM_LAMPS.length}];
 uniform vec3 uYardP[${YARD_LAMPS.length}];
 uniform vec3 uYardC[${YARD_LAMPS.length}];
 uniform float uPanes;
-bool nYard(vec3 q) { return q.z > 7.45 || (q.x < -33.0 && q.x > -40.36 && q.z > 1.95); }
+bool nYard(vec3 q) {
+  // the rooms of the side blocks reach further out than the front
+  if (q.x > 40.3 && q.x < 65.75 && q.z < 8.75 && q.y < 8.65) return false;
+  return q.z > 7.45 || (q.x < -33.0 && q.x > -40.36 && q.z > 1.95);
+}
 float nLib(vec3 q) { return q.x < -49.0 && q.z < -11.95 && q.z > -21.55 ? 1.0 : 0.0; }
 float nStair(vec3 q) {
   float ax = abs(q.x);
@@ -117,7 +134,7 @@ float nGlow(vec3 q) {
   }
   if (nStair(q) > 0.5) return uSconce * uPower;
   if (nAtrium(q) > 0.5) return 0.0;
-  if (q.x < -33.0 && q.z < 7.4) {
+  if ((q.x < -33.0 && q.z < 7.4) || (q.x > 33.0 && q.x < 66.0 && q.z < 8.8)) {
     for (int i = 0; i < ${ROOM_LAMPS.length}; i++) {
       vec3 d = abs(q - uRoomP[i]);
       if (max(d.x, d.z) < 0.8 && d.y < 0.6) return step(0.01, uRoomC[i].r) * uPower;
@@ -190,12 +207,18 @@ const LIGHT = /* glsl */ `
       bounce += col * 0.35 / (1.0 + d2 * 0.12);
     }
   }
-  if (q.x < -33.0 && q.y < 8.7 && !nYard(q)) {
+  if ((abs(q.x) > 33.0) && q.y < 8.7 && !nYard(q)) {
     int from = 0;
     int to = ${WAY};
-    if (q.y < 4.1 || (q.x > -46.65 && q.z < -30.75)) {
+    if (q.x > 0.0) {
+      bool hall = q.x > 52.0 || q.z < -10.0;
+      bool way = abs(q.z) < 1.75;
+      bool chess = q.z > 1.7 && q.x > 46.1;
+      from = hall ? ${GYM_HALL} : way ? ${GYM_WAY} : ${CHESS};
+      to = hall ? ${ROOM_LAMPS.length} : way ? ${CHESS} : chess ? ${GYM_HALL} : ${CHESS};
+    } else if (q.y < 4.1 || (q.x > -46.65 && q.z < -30.75)) {
       from = ${HALL_END};
-      to = ${ROOM_LAMPS.length};
+      to = ${GYM_WAY};
     } else if (nLib(q) > 0.5) {
       from = ${WAY};
       to = ${LIB};
@@ -251,7 +274,7 @@ const LIGHT = /* glsl */ `
   }
   // corners where floor, walls and ceiling meet are darker
   float ao = 1.0;
-  if (abs(q.z) < 1.64) {
+  if (abs(q.z) < 1.64 && q.x > -49.0 && q.x < 52.0) {
     float h = mod(q.y - 0.75, 3.5);
     if (abs(nN.y) > 0.7) ao = 1.0 - 0.5 * exp(-(1.5 - min(abs(q.z), 1.5)) * 6.0);
     else ao = 1.0 - 0.45 * exp(-h * 5.0) - 0.3 * exp(-max(3.25 - h, 0.0) * 6.0);

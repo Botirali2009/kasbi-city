@@ -49,6 +49,12 @@ export const YARD_IN: Line[] = [
   { who: 'me', via: 'thought', text: "Oshxona tarafdagi yon eshikning chirog'i yoniq. Hammasi joyida bo'lsa, o'sha yerdan kiraman. Bo'lmasa, kelgan yo'limdan ortga." },
 ];
 export const CAT_LOOK: Line[] = [{ who: 'me', via: 'thought', text: "Bu mushuk menga \"yana sen-a\" degandek qarayapti." }];
+export const GYM_WAY: Line = { who: 'me', via: 'thought', text: "G'arbiy zina yopiq, ko'prik ham. Pastga tushib, sport zali tomondan aylanib o'taman." };
+export const GYM_IN: Line[] = [
+  { who: 'me', via: 'thought', text: "Shu yerda Sardor bilan har kuni to'p o'ynardik. Ertadan keyin bu ham tugaydi." },
+  { who: 'guard', via: 'intercom', text: "Sport zalidamisan? To'pni joyiga qo'y, ertalab jismoniy tarbiya o'qituvchisi sanaydi." },
+  { who: 'me', via: 'thought', text: "Hammasi joyida bo'lsa, yo'lakdagi yon zinadan ko'tarilaman. Bo'lmasa, tushgan zinamdan ortga." },
+];
 export const LIBRARY_IN: Line[] = [{ who: 'guard', via: 'intercom', text: "Kutubxonaga kirdingmi? Kitoblarga tegma, kutubxonachi opa ertalab sanaydi." }];
 export const LIBRARY_LIST: Line[] = [{ who: 'me', via: 'thought', text: "\"Dilnoza K. — O'tkan kunlar\". Kitobni qaytarmabdi... ertaga ham kelmaydimi?" }];
 

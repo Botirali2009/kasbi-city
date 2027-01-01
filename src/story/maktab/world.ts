@@ -13,10 +13,11 @@ import { Loose } from './loose';
 import { Hall } from './hall';
 import { Canteen } from './canteen';
 import { Library } from './library';
+import { clearGym, Gym } from './gym';
 import { Yard } from './yard';
 import { NightLight, REAR } from './night';
 import { REGIONS } from './regions';
-import { alignStairTextures, EAST, equalizeStairs, leftPart, mainPart, splitMainBuilding, STOREY, WEST } from './shaft';
+import { alignStairTextures, EAST, equalizeStairs, leftPart, mainPart, rightPart, splitMainBuilding, STOREY, WEST } from './shaft';
 import { type Blocker, EYE, RADIUS, Walker } from './walker';
 
 export { F1, F2, F3 };
@@ -39,7 +40,7 @@ export class NightSchool {
   readonly shell: SchoolShell;
   readonly walker: Walker;
   readonly board: NumberBoard;
-  readonly barriers: Record<'bridge' | 'westDown' | 'westUp' | 'spine' | 'eastDown' | 'centralUp' | 'centralDown' | 'lobbyWest' | 'foyerWest' | 'foyerEast' | 'mess', Barrier>;
+  readonly barriers: Record<'bridge' | 'westDown' | 'westUp' | 'spine' | 'eastDown' | 'centralUp' | 'centralDown' | 'lobbyWest' | 'foyerWest' | 'foyerEast' | 'eastUp' | 'mess', Barrier>;
   private matLib: MaterialLibrary;
   private optimizer = new SceneOptimizer();
   private env: THREE.WebGLRenderTarget;
@@ -56,6 +57,8 @@ export class NightSchool {
   canteenOpen = false;
   readonly yard: Yard;
   yardOpen = false;
+  readonly gym: Gym;
+  gymOpen = false;
   private canteenChairs: THREE.Object3D;
   private outside: THREE.Object3D[] = [];
   private roomGroups: THREE.Object3D[] = [];
@@ -99,6 +102,7 @@ export class NightSchool {
       basketball: { onBounce: quiet, onHit: quiet, onSwish: quiet },
       onBuilder: (gb) => {
         alignStairTextures(gb);
+        clearGym(gb);
         splitMainBuilding(gb);
       },
       onBuilt: (gb) => {
@@ -132,6 +136,7 @@ export class NightSchool {
       lobbyWest: makeBarrier(b, 'z', -1.4, 1.4, -26.2, F1, -1),
       foyerWest: makeBarrier(b, 'z', -1.4, 1.4, -8.6, F1, 1),
       foyerEast: makeBarrier(b, 'z', -1.4, 1.4, 8.6, F1, -1),
+      eastUp: makeBarrier(b, 'x', EAST.x0, EAST.xm - 0.1, -2.75, F1, 1),
       mess: makeBarrier(b, 'z', -1.05, 1.05, -39.45, F1, 1),
       centralUp: makeBarrier(b, 'x', 1.7, 3.95, -2.75, F2, 1),
       centralDown: makeBarrier(b, 'x', 4.15, 6.4, -2.75, F2, 1),
@@ -144,7 +149,8 @@ export class NightSchool {
     this.canteenChairs = this.shell.classroomFurn.group.getObjectByName('furn-leftwing-f1')!;
     this.canteen = new Canteen(this.canteenChairs, gb.studentChairs, b, this.mats.doorWood);
     this.yard = new Yard(this.shell, scene, this.walker, this.night, this.canteen.south);
-    scene.add(this.yard.group, this.yard.sky);
+    this.gym = new Gym(this.shell, this.mats.court, b);
+    scene.add(this.yard.group, this.yard.sky, this.gym.group);
     this.canteen.onLoad = (o) => this.night.patch(o);
     // nobody has left the screen and the stage lights on
     this.shell.assemblyHall?.setScreenOn(false);
@@ -160,7 +166,7 @@ export class NightSchool {
     const partOf = (c: THREE.Vector3) => {
       const f = Math.max(1, Math.min(3, Math.floor((c.y - 0.5) / STOREY) + 1));
       const part = Math.abs(c.x) > 35 || c.z < -8.5 ? (Math.abs(c.x) < 35 ? 'O' : c.x < 0 ? 'L' : 'R') : mainPart(c.x, THREE.MathUtils.clamp(c.z, -7.2, 7.2));
-      return part === 'L' && f === 2 ? `${leftPart(c.x, c.x, c.z, c.z)}|2` : `${part}|${f}`;
+      return part === 'L' && f === 2 ? `${leftPart(c.x, c.x, c.z, c.z)}|2` : part === 'R' && f === 1 ? `${rightPart(c.x, c.z)}|1` : `${part}|${f}`;
     };
     for (const g of [windows.group, elevator.group])
       for (const { mesh, key } of bakeStatic(g, partOf)) {
@@ -198,7 +204,7 @@ export class NightSchool {
       const pos = g.getAttribute('position');
       const nor = g.getAttribute('normal');
       const left = part[0] === 'L';
-      const right = part === 'R';
+      const right = part[0] === 'R';
       for (let i = 0; i < pos.count; i += 3) {
         const k = g.index ? g.index.getX(i) : i;
         v.fromBufferAttribute(pos, k);
@@ -279,9 +285,18 @@ export class NightSchool {
     }
   }
 
+  /** Whether tonight's way leads through the sports hall. Call after `setYard`. */
+  setGym(open: boolean): void {
+    this.gymOpen = open;
+    this.barriers.eastUp.set(open);
+    if (open) this.barriers.foyerWest.set(true);
+    const d = this.shell.interactables.doorAt(48.85, F1, 1.7);
+    if (d) d.open = open;
+  }
+
   /** Outside, under the sky. */
   isOutside(p: THREE.Vector3): boolean {
-    return p.z > 7.4 || (p.x < -33.2 && p.x > -40 && p.z > 1.9);
+    return (p.z > 7.4 && !(Math.abs(p.x) > 40.3 && Math.abs(p.x) < 65.8 && p.z < 8.8)) || (p.x < -33.2 && p.x > -40 && p.z > 1.9);
   }
 
   /** Doors, coolers and moving parts. */
@@ -312,6 +327,8 @@ export class NightSchool {
       this.canteen.group.visible = false;
       if (p.x < 0 && p.y > F2 - 1) this.cullLeft(p);
       else if (p.x < 0 && p.z > -36 && p.z < 9.5) this.cullCanteen(p);
+      else if (p.x > 0) this.cullGym(p);
+      if (p.x < 0) this.gym.group.visible = false;
       return;
     }
     const f = Math.max(1, Math.min(3, Math.floor((p.y - F1 + 0.3) / STOREY) + 1));
@@ -328,7 +345,7 @@ export class NightSchool {
       else if (c.part === 'LH') hide = f !== 2 || p.z < -2.5;
       else if (c.part === 'LL' || c.part === 'LZ' || c.part === 'LX') hide = true;
       else if (c.part === 'L') hide = p.x > -20;
-      else if (c.part === 'R') hide = p.x < 20;
+      else if (c.part[0] === 'R') hide = p.x < 20 || c.part === 'RR' || (c.part !== 'R' && f !== 1);
       else if (c.part === 'O') hide = Math.abs(p.x) > 13;
       if (hide) c.mesh.visible = false;
       else if (c.mesh.userData.baked) c.mesh.visible = true;
@@ -343,7 +360,8 @@ export class NightSchool {
     if (this.canteen.group.visible) this.onlyCanteenChairs();
     this.library.group.visible = false;
     this.hall.group.visible = p.x < -20;
-    s.zoneTargets.library!.visible = s.zoneTargets.assemblyHall!.visible = s.zoneTargets.basketball!.visible = false;
+    s.zoneTargets.library!.visible = s.zoneTargets.assemblyHall!.visible = false;
+    this.gym.group.visible = s.zoneTargets.basketball!.visible = f === 1 && p.x > 20;
     s.zoneTargets.streetYard!.visible = Math.abs(p.x) < 9 && p.y < F2 - 1;
   }
 
@@ -390,6 +408,7 @@ export class NightSchool {
       else if (c.mesh.userData.baked) c.mesh.visible = true;
     }
     for (const d of this.doors.meshes) d.mesh.visible = porch && d.floor === 1 && d.wing === 0;
+    this.gym.group.visible = false;
     for (const c of s.exterior.treeCells) if (c.box.distanceToPoint(p) > 62) c.group.visible = false;
     for (const g of [...this.roomGroups, ...this.corridor]) g.visible = false;
     s.corridorFurn.group.visible = porch;
@@ -427,6 +446,31 @@ export class NightSchool {
     this.canteen.group.visible = true;
     this.onlyCanteenChairs();
     s.zoneTargets.library!.visible = s.zoneTargets.assemblyHall!.visible = s.zoneTargets.basketball!.visible = s.zoneTargets.streetYard!.visible = false;
+  }
+
+  /** The way to the sports hall, the chess room and the hall. */
+  private cullGym(p: THREE.Vector3) {
+    const s = this.shell;
+    const row = Math.abs(p.z) < 2.6;
+    for (const c of this.parts) {
+      let hide = true;
+      if (c.part === 'RW' || c.part === 'RH' || c.part === 'R' || c.part === 'G') hide = false;
+      else if (c.part === 'RC') hide = p.x > 52.3 || p.x < 41;
+      else if (c.part === 'MW' || c.part === 'MC' || c.part === 'MA' || c.part === 'ME') hide = c.floor !== 1 || !row;
+      if (hide) c.mesh.visible = false;
+      else if (c.mesh.userData.baked) c.mesh.visible = true;
+    }
+    for (const d of this.doors.meshes) d.mesh.visible = d.floor === 1 && (d.wing > 0 || (d.wing === 0 && row));
+    for (const o of this.outside) o.visible = false;
+    for (const g of [...this.corridor, ...this.roomGroups]) g.visible = false;
+    if (p.x > 41 && p.x < 52.3) {
+      const all = s.classroomFurn.group;
+      all.visible = true;
+      for (const c of all.children) c.visible = c.name === 'furn-rightwing-f1';
+    }
+    this.library.group.visible = this.hall.group.visible = false;
+    this.gym.group.visible = s.zoneTargets.basketball!.visible = true;
+    s.zoneTargets.library!.visible = s.zoneTargets.assemblyHall!.visible = s.zoneTargets.streetYard!.visible = false;
   }
 
   /** In the left block: its own way and the library, and the long corridor only while you look down it. */

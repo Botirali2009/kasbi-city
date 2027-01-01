@@ -11,7 +11,7 @@ import { Clocks } from './clocks';
 import { Things } from './things';
 import { wetFloorSign } from './dressing';
 import { checkpointFor, clearStory, loadStory, saveStory, TARGET, type StorySave } from './save';
-import { COUNT_LINES, HALL_BELLS, HALL_IN, HALL_SHUT, BREATH, CALL_AGAIN, CAT_LOOK, CANTEEN_IN, CANTEEN_WAY, ELSEWHERE, LIBRARY_IN, LIBRARY_LIST, WEST_SHUT, YARD_GUARD, YARD_IN, YARD_WAY, MARK_LINE, MISTAKE_LINES, START } from './script';
+import { COUNT_LINES, HALL_BELLS, HALL_IN, HALL_SHUT, BREATH, CALL_AGAIN, CAT_LOOK, GYM_IN, GYM_WAY, CANTEEN_IN, CANTEEN_WAY, ELSEWHERE, LIBRARY_IN, LIBRARY_LIST, WEST_SHUT, YARD_GUARD, YARD_IN, YARD_WAY, MARK_LINE, MISTAKE_LINES, START } from './script';
 import { EAST, SHAFT_DX, STOREY, WEST } from './shaft';
 import { EYE, type Blocker } from './walker';
 import { F1, F2, NightSchool } from './world';
@@ -50,7 +50,7 @@ const TORCH = 1.5;
 const GUARD = new THREE.Vector3(-4.75, F1, 5.75);
 
 /** Changes you find by ear. */
-const SOUNDS = new Set(['echo_steps', 'bell_rings', 'l_page_turn', 'z_mic_breath', 'z_applause', 'o_tap_running', 'o_fridge_silent', 'h_sprinkler']);
+const SOUNDS = new Set(['echo_steps', 'bell_rings', 'l_page_turn', 'z_mic_breath', 'z_applause', 'o_tap_running', 'o_fridge_silent', 'h_sprinkler', 'g_ball_bounce', 'g_whistle']);
 /** Kept with the lines already told: the breath behind you has been explained. */
 const BREATH_TOLD = 100;
 const ELSEWHERE_TOLD = 101;
@@ -374,26 +374,36 @@ export class MaktabGame {
     this.armed = false;
     this.farX = Infinity;
     const b = this.school.barriers;
-    b.bridge.set(this.route === 'K' || this.route === 'H');
+    b.bridge.set(!this.leftWay);
     b.eastDown.set(true);
     b.centralUp.set(true);
-    b.centralDown.set(this.route !== 'H');
+    b.centralDown.set(!this.midWay);
     this.school.board.set(this.count);
     this.showChalk();
+  }
+
+  /** This loop leads over the bridge into the left block. */
+  private get leftWay() {
+    return this.route === 'L' || this.route === 'Z' || this.route === 'O';
+  }
+
+  /** This loop leads down the central stairs. */
+  private get midWay() {
+    return this.route === 'H' || this.route === 'S';
   }
 
   // ---------------------------------------------------------------- the loop
   private stairLoop() {
     const p = this.pos;
-    if (p.x < -33) return;
+    if (Math.abs(p.x) > 33) return;
     const s = p.x < -26.9 ? WEST : p.x > 26.9 ? EAST : null;
     if (!s || p.z > -1.7) {
       if (Math.abs(p.y - F2) < 0.1) {
         this.armed = true;
         this.farX = Math.min(this.farX, p.x);
       }
-      // out of the canteen: from here the stairs lead up
-      this.below = s === WEST && Math.abs(p.y - F1) < 0.3;
+      // out of the canteen or the sports hall: from here the stairs lead up
+      this.below = (s === WEST || (s === EAST && this.route === 'S')) && Math.abs(p.y - F1) < 0.3;
       return;
     }
     const north = -Math.cos(this.yaw) < -0.3;
@@ -508,6 +518,15 @@ export class MaktabGame {
     return this.school.yard;
   }
 
+  get gym() {
+    return this.school.gym;
+  }
+
+  /** Someone is speaking. */
+  get talking() {
+    return !!this.line;
+  }
+
   /** Under the open sky. */
   get outside() {
     return this.school.isOutside(this.pos);
@@ -523,14 +542,15 @@ export class MaktabGame {
     this.through = false;
     const b = this.school.barriers;
     const room = r !== 'K';
-    b.bridge.set(!room || r === 'H');
-    b.centralDown.set(r !== 'H');
+    b.bridge.set(!this.leftWay);
+    b.centralDown.set(!this.midWay);
     b.westDown.set(room);
     b.westUp.set(room);
     this.school.libraryOpen = r === 'L';
     this.school.hallOpen = r === 'Z';
     this.school.setCanteen(r === 'O');
     this.school.setYard(r === 'H');
+    this.school.setGym(r === 'S');
     this.hinted = false;
     this.below = false;
     this.listDue = false;
@@ -594,10 +614,32 @@ export class MaktabGame {
     }
   }
 
+  /** Down the central stairs, along the ground floor to the sports hall, and up the east stairs. */
+  private updateGym() {
+    const p = this.pos;
+    const first = !this.rooms.includes('S');
+    if (first && !this.hinted && this.inLoopArea() && p.x < 14 && !this.line) {
+      this.hinted = true;
+      this.say([GYM_WAY]);
+    }
+    if (!this.through && p.x > 50.5) {
+      this.through = true;
+      this.listDue = first;
+      if (first) this.rooms.push('S');
+      this.school.barriers.eastUp.set(false);
+      this.school.barriers.westUp.set(false);
+    }
+    if (this.listDue && !this.line && p.x > 52.6) {
+      this.listDue = false;
+      this.say(GYM_IN);
+    }
+  }
+
   private updateRoute() {
     hum(this);
     sound(this, 'crickets', this.route !== 'H' ? 0 : this.outside ? 0.5 : this.pos.y < F1 + 1 ? 0.1 : 0);
     if (this.route === 'H') return this.updateYard();
+    if (this.route === 'S') return this.updateGym();
     if (this.route === 'O') return this.updateCanteen();
     if (this.route === 'K' || !this.inLoopArea()) return;
     const hall = this.route === 'Z';
