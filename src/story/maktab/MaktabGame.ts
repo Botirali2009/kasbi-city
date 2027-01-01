@@ -12,7 +12,7 @@ import { Events, type EventName } from './events';
 import { Things } from './things';
 import { Traces } from './traces';
 import { wetFloorSign } from './dressing';
-import { balconyBanner, rulePlates, waySigns, wellWalls } from './signs';
+import { balconyBanner, routeSigns, rulePlates, waySigns, wellWalls } from './signs';
 import { checkpointFor, clearStory, loadStory, saveStory, TARGET, type StorySave } from './save';
 import { C_THOUGHT, COUNT_LINES, HALL_BELLS, HALL_IN, HALL_SHUT, BREATH, CALL_AGAIN, CAT_LOOK, GYM_IN, GYM_WAY, CANTEEN_IN, CANTEEN_WAY, ELSEWHERE, LIBRARY_IN, LIBRARY_LIST, WEST_SHUT, YARD_GUARD, YARD_IN, YARD_WAY, MARK_LINE, MISTAKE_LINES, START, TRACE_TOLD, WAY_BACK } from './script';
 import { EAST, SHAFT_DX, STOREY, WEST } from './shaft';
@@ -178,6 +178,7 @@ export class MaktabGame {
   private lineT = 0;
   private lineDone: (() => void) | null = null;
   private foreArms: Record<string, THREE.Object3D | null> = {};
+  private routeSigns = routeSigns(F2);
   private voiced = false;
   private sayToken = 0;
   private timers: { at: number; fn: () => void }[] = [];
@@ -215,7 +216,7 @@ export class MaktabGame {
     this.clocks = new Clocks(this.school.loose, this.scene);
     this.makeChalk();
     this.school.night.patch(this.scene);
-    this.scene.add(waySigns(F2), balconyBanner(F2), wellWalls([WEST, EAST], F1 - 0.05, F2 + 2 * STOREY + 1.6), rulePlates([WEST, EAST], F2));
+    this.scene.add(this.routeSigns.group, waySigns(F2), balconyBanner(F2), wellWalls([WEST, EAST], F1 - 0.05, F2 + 2 * STOREY + 1.6), rulePlates([WEST, EAST], F2));
     this.school.board.set(0);
 
     this.resize();
@@ -539,6 +540,8 @@ export class MaktabGame {
   }
 
   private judge(forward: boolean, eventSpare = false) {
+    let smsDue = false;
+    const afterRound = this.events.roundUntold(this);
     // back from one of her traces, or from the guard's round: nothing is lost, and nothing is won
     const spared = !forward && !this.change && (this.traces.noticed || eventSpare);
     // the sentence in 203 was written: whichever way you went, you think of it afterwards
@@ -556,6 +559,7 @@ export class MaktabGame {
       }
       const c = this.count;
       const due = !this.told.includes(c) && COUNT_LINES[c];
+      smsDue = due === 'sms';
       if (due) this.told.push(c);
       if (due || wrote.length) {
         const l = due ? COUNT_LINES[c] : [];
@@ -594,6 +598,11 @@ export class MaktabGame {
     this.traces.place(this, this.route, !this.change && this.count > 0);
     this.target = null;
     this.keep();
+    // the walk right after his round, whichever way you went: he says he never left his desk (with the SMS of loop 5 it comes before it)
+    if (afterRound && !smsDue && this.count < TARGET) {
+      const round = this.events.intercomAfterRound(this);
+      if (round) this.after(2.6, () => this.say(round));
+    }
   }
 
   /** Kept all the time once the key is in hand, so leaving the game never loses the way made. */
@@ -723,6 +732,7 @@ export class MaktabGame {
   private setRoute(r: Route) {
     this.route = r;
     this.through = false;
+    this.routeSigns.show(r);
     const b = this.school.barriers;
     const room = r !== 'K';
     b.bridge.set(!this.leftWay);

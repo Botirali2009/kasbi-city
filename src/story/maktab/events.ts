@@ -659,7 +659,12 @@ export class Events {
   }
 
   // ---------------------------------------------------------------- after A, at the desk again
-  /** On loop 5, if he walked the corridor: he says he never left his desk. */
+  /** He has walked his round and not yet said he never left the desk. */
+  roundUntold(game: MaktabGame): boolean {
+    return game.told.includes(EVENT_TOLD.A) && !game.told.includes(EVENT_TOLD.A + 100);
+  }
+
+  /** After his round (on loop 5 with the SMS, or on the next walk): he says he never left his desk. */
   intercomAfterRound(game: MaktabGame) {
     return game.told.includes(EVENT_TOLD.A) && !game.told.includes(EVENT_TOLD.A + 100) ? (game.told.push(EVENT_TOLD.A + 100), [A_SEEN, A_ASLEEP_NOT]) : null;
   }
