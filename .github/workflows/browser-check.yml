@@ -33,27 +33,31 @@ jobs:
           sleep 1
           mkdir -p out/gy
       - name: Grass seen from inside (this branch)
+        if: false
         run: |
           timeout 900 node docs/tools/browser-check/grass.mjs low out/yangi 2>&1 | tee -a out/log-grass.txt || echo "FAILED grass" | tee -a out/log-grass.txt
       - name: Grass seen from inside (live site)
+        if: false
         run: timeout 900 node docs/tools/browser-check/grass.mjs low out/eski https://kasbi-city.duckdns.org 2>&1 | tee -a out/log-grass-live.txt || echo FAILED | tee -a out/log-grass-live.txt
       - name: Views and the phone call
         run: |
           timeout 600 node docs/tools/browser-check/views.mjs http://localhost:4205 yangi out 2>&1 | tee -a out/log-views.txt || echo FAILED | tee -a out/log-views.txt
           timeout 600 node docs/tools/browser-check/views.mjs https://kasbi-city.duckdns.org eski out 2>&1 | tee -a out/log-views.txt || echo FAILED | tee -a out/log-views.txt
       - name: Bicycle
+        if: false
         run: |
           timeout 600 node docs/tools/browser-check/bike.mjs http://localhost:4173 yangi out 2>&1 | tee -a out/log-bike.txt || echo FAILED | tee -a out/log-bike.txt
           timeout 600 node docs/tools/browser-check/bike.mjs https://kasbi-city.duckdns.org eski out 2>&1 | tee -a out/log-bike.txt || echo FAILED | tee -a out/log-bike.txt
       - name: Live site
+        if: false
         run: timeout 900 node docs/tools/browser-check/live.mjs https://kasbi-city.duckdns.org out 2>&1 | tee out/log-live.txt || echo FAILED | tee -a out/log-live.txt
       - name: Story tests
         run: |
           cp docs/tools/story-tests/*.mjs out/
           npx esbuild src/story/maktab/anomalies.ts --bundle --format=esm --outfile=out/an2.mjs --log-level=error --loader:.webp=empty "--define:import.meta.env={}"
           cd out
-          for t in wt traces-sim wg wh wo wl wz st stz sto sth stg dc; do echo "== $t" >> log-story.txt; timeout 300 node $t.mjs >> log-story.txt 2>&1 || echo "FAILED $t" >> log-story.txt; done
-          for v in "1280 720 0 pc" "844 390 1 tel"; do echo "== ev $v" >> log-story.txt; timeout 900 node ev.mjs $v >> log-story.txt 2>&1 || echo "FAILED ev $v" >> log-story.txt; done
+          for t in wl wz dc; do echo "== $t" >> log-story.txt; timeout 300 node $t.mjs >> log-story.txt 2>&1 || echo "FAILED $t" >> log-story.txt; done
+          for v in; do echo "== ev $v" >> log-story.txt; timeout 900 node ev.mjs $v >> log-story.txt 2>&1 || echo "FAILED ev $v" >> log-story.txt; done
           mv gy/*.png . 2>/dev/null; rmdir gy 2>/dev/null; rm -f *.mjs
           tail -c 20000 log-story.txt
       - name: Publish

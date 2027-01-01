@@ -6,7 +6,9 @@ import * as THREE from 'three';
  */
 type Arrow = 'left' | 'right' | 'ahead';
 
-function face(arrow: Arrow): THREE.CanvasTexture {
+type Pic = 'stairs' | 'door';
+
+function face(arrow: Arrow, pic: Pic = 'stairs'): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 160;
@@ -21,7 +23,15 @@ function face(arrow: Arrow): THREE.CanvasTexture {
   g.lineCap = 'round';
   g.lineJoin = 'round';
   // stairs going down towards the arrow
+  const door = (x: number) => {
+    g.lineWidth = 9;
+    g.strokeRect(x + 14, 30, 70, 104);
+    g.beginPath();
+    g.arc(x + 70, 84, 6, 0, Math.PI * 2);
+    g.fill();
+  };
   const stairs = (x: number, flip: boolean) => {
+    if (pic === 'door') return door(x);
     g.beginPath();
     const s = flip ? -1 : 1;
     let px = x;
@@ -71,18 +81,18 @@ function face(arrow: Arrow): THREE.CanvasTexture {
 }
 
 /** One hanging sign; `front` is the side that faces +z (turned by `yaw`), `back` the other. */
-function sign(front: Arrow, back: Arrow | null): THREE.Group {
+function sign(front: Arrow, back: Arrow | null, frontPic: Pic = 'stairs', backPic: Pic = 'stairs'): THREE.Group {
   const grp = new THREE.Group();
   const w = 0.96;
   const h = 0.3;
-  const mat = (a: Arrow) => new THREE.MeshBasicMaterial({ map: face(a), toneMapped: false, color: new THREE.Color(0.85, 0.85, 0.85) });
+  const mat = (a: Arrow, p: Pic) => new THREE.MeshBasicMaterial({ map: face(a, p), toneMapped: false, color: new THREE.Color(0.85, 0.85, 0.85) });
   const plain = new THREE.MeshBasicMaterial({ color: 0x0b6b38, toneMapped: false });
   const box = new THREE.Mesh(new THREE.BoxGeometry(w + 0.03, h + 0.03, 0.04), new THREE.MeshStandardMaterial({ color: 0xdcdcd6, roughness: 0.5 }));
   grp.add(box);
-  const f = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat(front));
+  const f = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat(front, frontPic));
   f.position.z = 0.021;
   grp.add(f);
-  const b = new THREE.Mesh(new THREE.PlaneGeometry(w, h), back ? mat(back) : plain);
+  const b = new THREE.Mesh(new THREE.PlaneGeometry(w, h), back ? mat(back, backPic) : plain);
   b.position.z = -0.021;
   b.rotation.y = Math.PI;
   grp.add(b);
@@ -114,8 +124,8 @@ export function waySigns(f2: number): THREE.Group {
   mid.position.set(-12, y, 0);
   mid.rotation.y = Math.PI / 2;
   all.add(mid);
-  // at the far end: the stairs are on the right, round the corner
-  const end = sign('right', null);
+  // at the far end: the stairs are on the right, round the corner (and on the left, coming back from the left block)
+  const end = sign('right', 'left');
   end.position.set(-25.6, y, 0);
   end.rotation.y = Math.PI / 2;
   all.add(end);
@@ -273,4 +283,33 @@ export function rulePlates(shafts: { xm: number }[], f2: number): THREE.Group {
     grp.add(m);
   }
   return grp;
+}
+
+/**
+ * Signs for the loops that go round through the left block: on to the library or the hall, and back out to the stairs.
+ * Only the signs of tonight's way are shown.
+ */
+export function routeSigns(f2: number): { group: THREE.Group; show: (route: string) => void } {
+  const group = new THREE.Group();
+  group.name = 'route-signs';
+  const y = f2 + 2.52;
+  const put = (s: THREE.Group, x: number, z: number, yaw: number, routes: string) => {
+    s.position.set(x, y, z);
+    s.rotation.y = yaw;
+    s.userData.routes = routes;
+    group.add(s);
+  };
+  // on the bridge: on to the room, or back to the stairs
+  put(sign('ahead', 'ahead', 'door', 'stairs'), -41, 0, Math.PI / 2, 'LZ');
+  // in the way along the left block: down it to the library; coming back, left to the bridge
+  put(sign('ahead', 'left', 'door', 'stairs'), -47.8, -3, 0, 'L');
+  // inside the library, over the door you came in by
+  put(sign('ahead', null), -51.6, -16.9, -Math.PI / 2, 'L');
+  // inside the hall, over the door you came in by
+  put(sign('ahead', null), -52.2, 0.2, -Math.PI / 2, 'Z');
+  const show = (route: string) => {
+    for (const s of group.children) s.visible = (s.userData.routes as string).includes(route);
+  };
+  show('K');
+  return { group, show };
 }

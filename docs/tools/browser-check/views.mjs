@@ -41,9 +41,17 @@ const views = [
   ['east-up-2', 28.5, F2 + 1.0, -4.7, -0.7, 0.35],
   ['look-down', 10, F2, 0, Math.PI / 2, -1.35],
   ['corridor-far', 20, F2, 0, Math.PI / 2, -0.02],
+  // the way round through the left block, to the library and the hall, and back
+  ['lib-bridge', -36, F2, 0, Math.PI / 2, -0.02],
+  ['lib-turn', -47.8, F2, 2.5, 0, -0.02],
+  ['lib-way-back', -47.8, F2, -8, Math.PI, -0.02],
+  ['lib-inside-back', -56, F2, -16.9, -Math.PI / 2, -0.02],
+  ['hall-inside-back', -56, F2, 0.2, -Math.PI / 2, -0.02],
+  ['lib-bridge-back', -45, F2, 0, -Math.PI / 2, -0.02],
 ];
 for (const [name, x, y, z, yaw, pitch] of views) {
-  for (const route of name.startsWith('lobby') || name.startsWith('floor1') ? ['K', 'H'] : ['K']) {
+  const routes = name.startsWith('lobby') || name.startsWith('floor1') ? ['K', 'H'] : name.startsWith('lib') ? ['L', 'Z'] : name.startsWith('hall') ? ['Z'] : ['K'];
+  for (const route of routes) {
     await p.evaluate(([x, y, z, yaw, pitch, route]) => {
       const g = window.__km;
       g.setRoute(route);
