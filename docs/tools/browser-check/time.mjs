@@ -7,11 +7,11 @@ const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftsha
 const ctx = await b.newContext({ viewport: { width: 1280, height: 720 } });
 for (let run = 0; run < 3; run++) {
   const p = await ctx.newPage();
+  p.on('console', (m) => m.type() === 'warning' && console.log('  page:', m.text()));
   const t0 = Date.now();
   await p.goto(`${URL}/?q=${Q}#/ichki-maktab-debug`);
   await p.waitForFunction(() => window.__km?.phase === 'ready', null, { timeout: 300000 });
   const all = Date.now() - t0;
-  p.on('console', (m) => m.type() === 'warning' && console.log('  page:', m.text()));
   const m = await p.evaluate(() => performance.getEntriesByType('measure').filter((e) => /^k[cmnt]:/.test(e.name)).map((e) => [e.name, Math.round(e.duration)]));
   const info = await p.evaluate(() => { const r = window.__km.renderer.info; return `geometries ${r.memory.geometries} textures ${r.memory.textures} programs ${r.programs?.length}`; });
   console.log(`run ${run} q=${Q}: ready after ${all} ms | ${info} | ${await p.evaluate(() => window.__keptTextures)}`);
