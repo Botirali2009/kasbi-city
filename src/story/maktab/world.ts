@@ -271,6 +271,10 @@ export class NightSchool {
       m.depthWrite = false;
     });
     this.night.patch(this.scene, lamps, new Set([mats.glass, mats.blueGlass]));
+    // the school's exit signs point every which way: tonight they show a door and no arrow, only the story's signs show the way
+    const door = exitWithoutArrow();
+    mats.exitSign.map = mats.exitSign.emissiveMap = door;
+    mats.exitSign.needsUpdate = true;
   }
 
   async load(onProgress: (ratio: number) => void): Promise<void> {
@@ -544,4 +548,41 @@ export class NightSchool {
     this.matLib.dispose();
     this.env.dispose();
   }
+}
+
+/** A green exit sign with a figure walking into a door, and no arrow. */
+function exitWithoutArrow(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 288;
+  c.height = 104;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#1f9d52';
+  g.fillRect(0, 0, 288, 104);
+  g.fillStyle = '#f4fff6';
+  g.strokeStyle = '#f4fff6';
+  // the door
+  g.lineWidth = 8;
+  g.strokeRect(170, 14, 64, 78);
+  g.fillRect(170, 86, 64, 6);
+  // the figure walking into it
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  g.beginPath();
+  g.arc(120, 24, 10, 0, Math.PI * 2);
+  g.fill();
+  g.lineWidth = 11;
+  g.beginPath();
+  g.moveTo(116, 38);
+  g.lineTo(108, 62);
+  g.lineTo(122, 88);
+  g.moveTo(108, 62);
+  g.lineTo(92, 86);
+  g.moveTo(114, 44);
+  g.lineTo(134, 56);
+  g.moveTo(114, 44);
+  g.lineTo(96, 58);
+  g.stroke();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }

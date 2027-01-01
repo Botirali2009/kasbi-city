@@ -267,8 +267,8 @@ export function rulePlates(shafts: { xm: number }[], f2: number): THREE.Group {
   grp.name = 'rule-plates';
   for (const { xm } of shafts) {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.46), mat);
-    // on the corridor side of the stair's end wall, beside the number
-    m.position.set(xm - 1.55, f2 + 1.55, 1.61);
+    // on the corridor wall across from the stair, beside the evacuation plan
+    m.position.set(xm - 1.6, f2 + 1.6, 1.47);
     m.rotation.y = Math.PI;
     grp.add(m);
   }
