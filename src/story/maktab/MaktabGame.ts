@@ -206,7 +206,9 @@ export class MaktabGame {
     this.torch.target.position.set(0, -0.12, -4);
     this.camera.add(this.torch, this.torch.target);
 
+    const built = performance.now();
     this.school = new NightSchool(this.renderer, this.scene);
+    performance.measure('km:school', { start: built, end: performance.now() });
     this.renderer.setPixelRatio(this.school.dpr);
     this.looseSign.position.set(-13.2, F2, -0.55);
     this.looseSign.rotation.y = 1.2;
@@ -269,12 +271,18 @@ export class MaktabGame {
         })
         .catch(() => undefined),
     ]);
-    await Promise.all([this.school.load((r) => this.cb.onProgress(r * 0.92)), people]);
+    const t = performance.now();
+    await Promise.all([
+      this.school.load((r) => this.cb.onProgress(r * 0.92)).then(() => performance.measure('km:textures', { start: t, end: performance.now() })),
+      people.then(() => performance.measure('km:people', { start: t, end: performance.now() })),
+    ]);
     if (this.disposed) return;
     // props that arrived late
     this.school.night.patch(this.scene);
     this.cb.onProgress(0.95);
+    const c = performance.now();
     await this.renderer.compileAsync(this.scene, this.camera).catch(() => undefined);
+    performance.measure('km:compile', { start: c, end: performance.now() });
     if (this.disposed) return;
     this.cb.onProgress(1);
     this.setPhase('ready');

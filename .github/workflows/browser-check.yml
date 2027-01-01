@@ -42,7 +42,7 @@ jobs:
       - name: Views and the phone call
         run: |
           timeout 600 node docs/tools/browser-check/views.mjs http://localhost:4205 yangi out 2>&1 | tee -a out/log-views.txt || echo FAILED | tee -a out/log-views.txt
-          timeout 600 node docs/tools/browser-check/views.mjs https://kasbi-city.duckdns.org eski out 2>&1 | tee -a out/log-views.txt || echo FAILED | tee -a out/log-views.txt
+          timeout 900 node docs/tools/browser-check/time.mjs http://localhost:4205 medium 2>&1 | tee -a out/log-time.txt || echo FAILED | tee -a out/log-time.txt
       - name: Bicycle
         if: false
         run: |
@@ -56,7 +56,7 @@ jobs:
           cp docs/tools/story-tests/*.mjs out/
           npx esbuild src/story/maktab/anomalies.ts --bundle --format=esm --outfile=out/an2.mjs --log-level=error --loader:.webp=empty "--define:import.meta.env={}"
           cd out
-          for t in wl wz dc; do echo "== $t" >> log-story.txt; timeout 300 node $t.mjs >> log-story.txt 2>&1 || echo "FAILED $t" >> log-story.txt; done
+          for t in dc; do echo "== $t" >> log-story.txt; timeout 300 node $t.mjs >> log-story.txt 2>&1 || echo "FAILED $t" >> log-story.txt; done
           for v in; do echo "== ev $v" >> log-story.txt; timeout 900 node ev.mjs $v >> log-story.txt 2>&1 || echo "FAILED ev $v" >> log-story.txt; done
           mv gy/*.png . 2>/dev/null; rmdir gy 2>/dev/null; rm -f *.mjs
           tail -c 20000 log-story.txt

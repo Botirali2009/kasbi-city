@@ -56,42 +56,68 @@ export function buildSchoolShell(scene: THREE.Scene, o: SchoolShellOptions): Sch
   const { quality, maxAniso } = o;
   const mats = o.matLib.mats;
 
+  // how long each part takes to build (read by the load-time check)
+  let t0 = performance.now();
+  const took = (what: string) => {
+    const t = performance.now();
+    performance.measure(`kc:${what}`, { start: t0, end: t });
+    t0 = t;
+  };
   const gb = new GeometryBuilder();
   o.onBuilder?.(gb);
   buildMainBuilding(gb);
+  took('buildMainBuilding');
   buildSideBlocks(gb);
+  took('buildSideBlocks');
   buildExteriorStatic(gb);
+  took('buildExteriorStatic');
   o.onBuilt?.(gb);
   const plateTex = buildRoomPlateAtlas(gb, mats, maxAniso);
+  took('buildRoomPlateAtlas');
   const staticMeshes = gb.buildMeshes(scene, mats);
+  took('gb.buildMeshes');
 
   const archDetails = buildArchitecturalDetails(gb, mats, quality);
+  took('buildArchitecturalDetails');
   scene.add(archDetails.group);
 
   // High-detail instanced interior furniture, equipment, corridors, restrooms, library & assembly hall
   const classroomFurn = buildClassroomFurniture(gb, mats, quality);
+  took('buildClassroomFurniture');
   const teacherBoards = buildTeacherAndBoards(gb, mats, quality);
+  took('buildTeacherAndBoards');
   const computerLabs = buildComputerLabStations(gb, mats, quality);
+  took('buildComputerLabStations');
   const corridorFurn = buildCorridorFurniture(gb, mats, quality);
+  took('buildCorridorFurniture');
   const restrooms = buildRestroomFixtures(gb, mats, quality);
+  took('buildRestroomFixtures');
   const library = buildLibraryInterior(gb, mats, quality);
+  took('buildLibraryInterior');
   const assemblyHall = buildAssemblyHall(gb, mats, quality);
+  took('buildAssemblyHall');
   scene.add(teacherBoards.group);
   scene.add(assemblyHall.group);
   for (const m of [classroomFurn, computerLabs, corridorFurn, restrooms, library]) scene.add(m.group);
 
   const windows = buildInteractiveWindows(gb.openableWindows, mats);
+  took('buildInteractiveWindows');
   scene.add(windows.group);
 
   const exterior = buildExteriorDynamic(scene, gb, mats, maxAniso);
+  took('buildExteriorDynamic');
   const streetYard = buildStreetAndYard(gb, mats, quality);
+  took('buildStreetAndYard');
   scene.add(streetYard.group);
 
   const elevator = buildElevatorSystem(scene, mats, o.elevator);
+  took('buildElevatorSystem');
   const basketball = buildBasketballPhysics(quality, o.basketball);
+  took('buildBasketballPhysics');
   scene.add(basketball.group);
 
   const interactables = new InteractableManager(scene, gb, mats);
+  took('new InteractableManager');
   interactables.attachAssemblyHall(assemblyHall);
 
   return {
