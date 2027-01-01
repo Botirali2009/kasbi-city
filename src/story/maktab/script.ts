@@ -3,9 +3,10 @@ import { BY_COUNT, INTRO, ON_MISTAKE, type Line } from '../navbatchi/story';
 /** Ergash aka at the reception desk. The rule names the stairs, because here they are the way on and the way back. */
 export const START: Line[] = [
   ...INTRO.slice(0, 4),
-  { who: 'guard', via: 'voice', text: "Bir gapni eslab qol: tepada g'alati narsa ko'rsang, yon zinadan yuqoriga chiq. Hammasi joyida bo'lsa, narigi zinadan pastga tush." },
+  { who: 'guard', via: 'voice', text: "Bir gapni eslab qol: kechasi tepada g'alati narsalar bo'lib turadi." },
   INTRO[5],
-  { who: 'guard', via: 'voice', text: "Ko'rsang, o'zing bilasan. Devordagi raqam yigirmaga yetsa, xonang o'sha yerda bo'ladi." },
+  { who: 'guard', via: 'voice', text: "Ko'rsang, bilasan. Hech narsa o'zgarmagan bo'lsa, yo'lak oxiridagi zinadan pastga tush." },
+  { who: 'guard', via: 'voice', text: "Biror narsa o'zgargan bo'lsa, orqaga qaytib, raqam yozilgan zinadan yuqoriga chiq. Raqam yigirmaga yetsa, xonang o'sha yerda." },
   { who: 'guard', via: 'voice', text: "Zina ro'paramda. Tepaga chiqib o'ngga bur, yo'lakning oxiridagi zinagacha bor. Men shu stolda o'tiraman, kerak bo'lsa interkomdan aytaman." },
 ];
 

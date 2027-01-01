@@ -12,7 +12,7 @@ import { Events, type EventName } from './events';
 import { Things } from './things';
 import { Traces } from './traces';
 import { wetFloorSign } from './dressing';
-import { balconyBanner, waySigns, wellWalls } from './signs';
+import { balconyBanner, rulePlates, waySigns, wellWalls } from './signs';
 import { checkpointFor, clearStory, loadStory, saveStory, TARGET, type StorySave } from './save';
 import { C_THOUGHT, COUNT_LINES, HALL_BELLS, HALL_IN, HALL_SHUT, BREATH, CALL_AGAIN, CAT_LOOK, GYM_IN, GYM_WAY, CANTEEN_IN, CANTEEN_WAY, ELSEWHERE, LIBRARY_IN, LIBRARY_LIST, WEST_SHUT, YARD_GUARD, YARD_IN, YARD_WAY, MARK_LINE, MISTAKE_LINES, START, TRACE_TOLD, WAY_BACK } from './script';
 import { EAST, SHAFT_DX, STOREY, WEST } from './shaft';
@@ -214,7 +214,7 @@ export class MaktabGame {
     this.clocks = new Clocks(this.school.loose, this.scene);
     this.makeChalk();
     this.school.night.patch(this.scene);
-    this.scene.add(waySigns(F2), balconyBanner(F2), wellWalls([WEST, EAST], F1 - 0.05, F2 + 2 * STOREY + 1.6));
+    this.scene.add(waySigns(F2), balconyBanner(F2), wellWalls([WEST, EAST], F1 - 0.05, F2 + 2 * STOREY + 1.6), rulePlates([WEST, EAST], F2));
     this.school.board.set(0);
 
     this.resize();
@@ -583,6 +583,11 @@ export class MaktabGame {
       this.audio.eerie(0.35);
       this.after(6, () => this.audio.eerie(0));
       const l = this.count ? [MARK_LINE] : [MISTAKE_LINES[Math.min(this.mistakes - 1, MISTAKE_LINES.length - 1)]];
+      // after the first mistake the two rules are shown once more
+      if (this.mistakes === 1) {
+        this.after(4, () => this.cb.onGuide(true));
+        this.after(11, () => this.cb.onGuide(false));
+      }
       this.after(2.4, () => this.say([...wrote, ...l]));
     }
     this.traces.place(this, this.route, !this.change && this.count > 0);

@@ -185,3 +185,92 @@ export function wellWalls(shafts: { xm: number }[], bottom: number, top: number)
   }
   return grp;
 }
+
+/** The two rules as pictures, on a small plate by each side stair: nothing changed, down; something changed, back and up. */
+export function rulePlates(shafts: { xm: number }[], f2: number): THREE.Group {
+  const c = document.createElement('canvas');
+  c.width = 384;
+  c.height = 384;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#f4f1e8';
+  g.fillRect(0, 0, 384, 384);
+  g.strokeStyle = '#1f3b63';
+  g.lineWidth = 10;
+  g.strokeRect(8, 8, 368, 368);
+  g.beginPath();
+  g.moveTo(24, 192);
+  g.lineTo(360, 192);
+  g.lineWidth = 4;
+  g.stroke();
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  // stairs, climbing to the right
+  const stairs = (x: number, y: number) => {
+    g.beginPath();
+    g.moveTo(x, y + 80);
+    for (let i = 0; i < 4; i++) {
+      g.lineTo(x + i * 26, y + 80 - i * 20);
+      g.lineTo(x + (i + 1) * 26, y + 80 - i * 20);
+    }
+    g.lineTo(x + 104, y + 80);
+    g.closePath();
+    g.fillStyle = '#1f3b63';
+    g.fill();
+  };
+  const arrow = (x: number, y: number, up: boolean, color: string) => {
+    g.save();
+    g.translate(x, y);
+    if (!up) g.rotate(Math.PI);
+    g.fillStyle = color;
+    g.beginPath();
+    g.moveTo(0, -46);
+    g.lineTo(32, -8);
+    g.lineTo(12, -8);
+    g.lineTo(12, 42);
+    g.lineTo(-12, 42);
+    g.lineTo(-12, -8);
+    g.lineTo(-32, -8);
+    g.closePath();
+    g.fill();
+    g.restore();
+  };
+  // top: a tick in a circle, then down the stairs
+  g.lineWidth = 12;
+  g.strokeStyle = '#1f7a3e';
+  g.beginPath();
+  g.arc(84, 100, 48, 0, Math.PI * 2);
+  g.stroke();
+  g.beginPath();
+  g.moveTo(62, 102);
+  g.lineTo(80, 120);
+  g.lineTo(110, 80);
+  g.stroke();
+  stairs(170, 40);
+  arrow(320, 100, false, '#1f7a3e');
+  // bottom: a warning triangle, then back and up the stairs
+  g.strokeStyle = '#b3261e';
+  g.beginPath();
+  g.moveTo(84, 236);
+  g.lineTo(134, 326);
+  g.lineTo(34, 326);
+  g.closePath();
+  g.stroke();
+  g.fillStyle = '#b3261e';
+  g.fillRect(78, 262, 12, 36);
+  g.fillRect(78, 306, 12, 12);
+  stairs(170, 232);
+  arrow(320, 290, true, '#b3261e');
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.MeshStandardMaterial({ map: t, roughness: 0.6 });
+  const grp = new THREE.Group();
+  grp.name = 'rule-plates';
+  for (const { xm } of shafts) {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.46), mat);
+    // on the corridor side of the stair's end wall, beside the number
+    m.position.set(xm - 1.55, f2 + 1.55, 1.61);
+    m.rotation.y = Math.PI;
+    grp.add(m);
+  }
+  return grp;
+}
