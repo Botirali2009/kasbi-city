@@ -257,3 +257,31 @@ export function makeNumberBoard(): NumberBoard {
     },
   };
 }
+
+/**
+ * A pair of closed, locked door leaves in a doorway of an outer wall that runs along x (at `z`, from `x0` to `x1`),
+ * standing on the floor at `y`. They can't be walked through.
+ */
+export function lockedDoors(blockers: Blocker[], x0: number, x1: number, z: number, y: number, h: number, wood: THREE.Material): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'locked-doors';
+  const steel = new THREE.MeshStandardMaterial({ color: 0xa7adb1, roughness: 0.36, metalness: 0.3 });
+  const glass = new THREE.MeshStandardMaterial({ color: 0x1a2630, roughness: 0.08, metalness: 0.2 });
+  const w = (x1 - x0) / 2;
+  for (const k of [0, 1]) {
+    const cx = x0 + w * (k + 0.5);
+    const leaf = new THREE.Mesh(new THREE.BoxGeometry(w - 0.02, h - 0.02, 0.05), wood);
+    leaf.position.set(cx, y + h / 2, z);
+    const pane = new THREE.Mesh(new THREE.BoxGeometry(w * 0.42, h * 0.3, 0.056), glass);
+    pane.position.set(cx, y + h * 0.7, z);
+    // the bars across, and the chain through them
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(w * 0.7, 0.04, 0.12), steel);
+    bar.position.set(cx, y + 1.0, z);
+    g.add(leaf, pane, bar);
+  }
+  const lock = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.09, 0.16), new THREE.MeshStandardMaterial({ color: 0x8a6a2a, roughness: 0.4, metalness: 0.6 }));
+  lock.position.set((x0 + x1) / 2, y + 0.93, z);
+  g.add(lock);
+  blockers.push([x0, z - 0.2, x1, z + 0.2, y, y + h]);
+  return g;
+}
