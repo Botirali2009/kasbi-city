@@ -761,29 +761,59 @@ TECHNICAL RULES
 ### 24. Dilnoza: qizlar maktab formasi va ko'k ro'mol
 
 - **Fayl:** `public/models/npc/student_f1.glb`, `student_f2.glb` va ularning `.lo.glb` yengil nusxalari (kiyim qahramonning o'ziga tikilgan, alohida fayl emas)
-- **Holat:** tayyor, kod bilan yasalgan (2026-12-31). Skriptlar: `docs/tools/uniform/`. Quyidagi prompt endi kerak emas.
+- **Holat:** tayyor, kod bilan yasalgan (2026-12-31). Skriptlar: `docs/tools/uniform/`. Quyidagi prompt bilan Astra'da yangi qiz yasalsa (`graduate_girl.glb`), u shu modellar o'rniga skeletga o'tqaziladi.
 - **Qayerda:** ochiq saytdagi o'quvchi qizlar; marosimdagi sinfdosh qizlar yasalganda shu modellar ishlatiladi.
 - **Dilnozaning o'zi:** alohida tayyor, `public/models/story/dilnoza.glb` (`createDilnoza()`, forma emas).
 - **Ko'rinishi:** bitiruvchilar bayram libosi: oq havodor bluzka (keng yig'ma yeng, to'r hoshiya), qora to'g'ri bichim yubka (uchi tizzada), keng qizil atlas "Bitiruvchi 2026" lentasi, tilla pogon va zanjirlar, "2026" nishoni (bant va qo'ng'iroqcha bilan), past poshnali tufli, uzun to'lqinsimon soch. Yuzlar 17 yoshlarga moslangan Rocketbox Female_Adult_08 va 05. `student_f1` yumaloq yoqa; `student_f2` tik yoqa, yelkasi, old tomoni va yeng uchida burma, boshida oq bantli tasma.
 - **Natija:** hammasi 13 100-15 100 uchburchak (yengil nusxa 8 800-9 900; yuzi soddalashtirilmaydi, aks holda ogʻzi qiyshayadi), 1,1 MB (yengili 0,40 MB), tekstura 1024 px (yengilida 512). Bosh `1b-heads.py` bilan olinadi.
 
 ```text
-Make a game-ready 3D model for a realistic browser game (three.js).
+Make a game-ready 3D character for a realistic browser game (three.js): an Uzbek school graduate, a girl of 17, on her last day of school. She must look like a pretty, friendly, natural real girl, never like a doll, a mannequin, a tired older woman or a wax figure.
 
-Before you start I will give you a reference file with the avatar: dilnoza_ref.glb (a girl student avatar). Import it and keep its armature exactly as it is: same bone names, same rest pose, same scale. Do not rename, move, re-orient or delete bones, and do not change the avatar's own mesh.
-Make a modest Uzbek school uniform for a female student that fits over this exact body: white long-sleeve blouse with a small collar, dark navy waistcoat, dark navy loose skirt well below the knee, dark tights. Realistic folds, normal everyday fit, nothing tight.
-Build it as a shell 5 to 10 mm outside the body so nothing pokes through. It must cover the old clothes completely; hands, face and shoes stay visible.
-Also make a separate object "scarf_blue": a light blue scarf #3B7FD1 with a narrow white line along the hem, worn loosely around the neck and shoulders, skinned to the same armature. The game can switch it off, so the blouse must be complete under it.
+Work in three stages and stop after each one. Show me the renders and wait for my "OK" before you go on.
+- Stage 1: head and hair only. Renders: front, three-quarter, side, in soft daylight, 50 mm or longer lens.
+- Stage 2: whole body with clothes. Renders: front, three-quarter, side, back, and a close-up of the face.
+- Stage 3: export of the GLB and a check of it: import the GLB into an empty scene and render it again, so we see what the game will get.
 
-Technical rules, follow all of them:
-- Work in Blender 4.2 or newer. If you control Blender directly, build it there and show me renders from the front, the side and a three-quarter view. If not, give me one complete Python (bpy) script that I run in the Scripting tab: it clears the scene, imports the reference file that lies next to the .blend file, needs no add-ons and saves the file next to the .blend file.
-- Size: take it from the reference avatar, do not scale anything. Skin every garment to the reference armature: transfer weights from the avatar's body, at most 4 bones per vertex, normalised. Test it by bending the elbows, knees and spine, then return to the rest pose.
-- Export only the garments and the armature. Leave the avatar's own mesh and all animations out.
-- At most 6,000 triangles in total and 2 materials. Bevel the edges that catch light, use smooth shading with clean normals, delete faces nobody can see.
-- Realistic PBR, not cartoon. Principled BSDF with image textures of at most 1024 x 1024 px: base colour, roughness and metallic, normal. Procedural nodes are lost in GLB, so bake them to images and pack the images into the file. Clean UVs without overlaps where the texture has unique detail.
-- No real brands or logos. No lights, cameras or ground plane in the export.
-- Export as glTF Binary, +Y up, modifiers applied, without Draco compression. File name: uniform_girl.glb
-- At the end print the size, triangle count, materials and object names. If anything is over the limit, fix it before you finish.
+FACE (the most important part)
+- An invented person. Do not copy any real person, celebrity or photo.
+- Central Asian (Uzbek) features: soft oval face, gently full cheeks, small rounded chin, smooth jaw without hard corners.
+- Dark brown almond-shaped eyes of natural size, level with each other, with a small catch light. Upper lids rest slightly on the iris, no white above it, no staring. Thin soft lashes, not thick black lines.
+- Natural dark brows with visible fine hairs, relaxed, inner ends not lowered: she must not frown.
+- Small straight nose with a soft tip. Natural lips, slightly rosy, closed, corners lifted a little: a calm light smile.
+- Clear, smooth, young skin, warm light tone, faint blush, tiny natural variation. No wrinkles, no lines from nose to mouth, no dark circles, no heavy make-up.
+- Keep real anatomy: eyeballs are separate spheres with proper lids, ears in the right place, neck joins the head naturally.
+
+HAIR
+- Long, thick, very dark brown, soft loose waves, side parting, reaching the middle of the back; a part falls forward over one shoulder.
+- Built from layered hair cards with an alpha texture, thin uneven ends, no blocky tips, no helmet look, no gaps showing the scalp. Hairline soft, with fine hairs.
+
+BODY
+- Height 1.62 m without shoes, natural healthy proportions of a 17-year-old, straight relaxed back, head about 1/7.5 of the height. Modest and age-appropriate, nothing emphasised.
+- Real hands with five separate fingers and short clean nails.
+
+CLOTHES (graduation outfit, separate objects)
+- "blouse": white light chiffon blouse, not see-through, closed round neck with a small frill, full long sleeves gathered into narrow cuffs with a small frill, tucked into the skirt. Thin fabric with fine folds, not thick knitwear.
+- "skirt": plain black straight skirt, high waist, hem exactly at the knee, not above it and not at mid-calf. Loose enough to walk.
+- "sash": dark cherry red satin graduation sash, about 10 cm wide, from her RIGHT shoulder to her LEFT hip, both ends hanging at the left thigh. Thin gold edge lines and large gold script lettering "Bitiruvchi 2026", spelled exactly so and readable from the front. It follows the body and does not float or cut into it.
+- "pin": on the left side of the chest, above the sash: small gold "2026" pin with a dark red ribbon bow and a tiny gold bell.
+- "epaulette": on the right shoulder: small gold braid with thin hanging gold cords.
+- "shoes": plain black closed pumps, low block heel of 3 cm. Bare legs, no tights.
+- "headband": thin white satin headband with a small bow. It must be a separate object, because the game switches it off for some girls, so the hair under it must be complete.
+
+TECHNICAL RULES, follow all of them
+- Blender 4.2 or newer. If you control Blender directly, build it there. If not, give me one complete Python (bpy) script that needs no paid add-ons and saves its files next to the .blend file.
+- Units are metres, transforms applied. Soles of the shoes at Z = 0, centred on X = 0 and Y = 0. In Blender Z is up and she faces -Y.
+- Pose: standing straight, A-pose, arms straight and about 45 degrees down from horizontal, palms facing the body, fingers slightly apart, feet 20 cm apart and parallel, mouth closed, looking straight ahead. No skeleton, no animation, no shape keys: I put her on the game's skeleton myself.
+- Clean edge loops round eyes, mouth, shoulders, elbows, wrists, hips and knees, so that she bends well. At least 3 loops at every elbow and knee.
+- At most 30,000 triangles in total: head 6,000, hair 8,000, body and hands 4,000, clothes and shoes 12,000. Delete skin that the clothes always cover, but leave 3 cm of skin under every edge.
+- At most 4 materials: "skin", "hair", "eyes", "clothes". Only Principled BSDF with image textures: base colour, normal, and one occlusion-roughness-metallic image. Skin and clothes 2048 x 2048, hair 1024 x 1024 with alpha, eyes 512 x 512. Bake procedural nodes into images and pack them.
+- Base colour without baked light or shadows. Skin roughness about 0.5, no plastic shine. Hair material: alpha clip, threshold 0.4, double sided.
+- Nothing pokes through anything: check blouse and sash, skirt and legs, hair and shoulders from all sides.
+- No logos, lights, cameras or ground plane in the export.
+- Export as glTF Binary, +Y up, modifiers applied, WITHOUT Draco or any other compression. File name: graduate_girl.glb, at most 25 MB. Also give me the four stage 2 renders as PNG.
+
+Before every "ready" check this list yourself and fix what fails: Would people take her for a real 17-year-old girl? Is the face symmetrical but not mechanical? Are the eyes calm and the mouth not turned down? Is the hem exactly at the knee? Is the lettering exactly "Bitiruvchi 2026"?
 ```
 
 ### 25. O'g'il bolalar maktab formasi
