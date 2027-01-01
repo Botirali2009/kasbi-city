@@ -41,8 +41,29 @@ export function textureKey(): string {
   return `${__TEX_HASH__}|${isTouchDevice() ? 0.5 : 1}`;
 }
 
+/** Runs bytes through a (de)compression stream: written and read at the same time, so neither side waits. */
+async function through(t: CompressionStream | DecompressionStream, bytes: Uint8Array): Promise<Uint8Array> {
+  const w = t.writable.getWriter();
+  const done = w.write(bytes as Uint8Array<ArrayBuffer>).then(() => w.close());
+  const parts: Uint8Array[] = [];
+  const r = t.readable.getReader();
+  for (;;) {
+    const { value, done: end } = await r.read();
+    if (end) break;
+    parts.push(value);
+  }
+  await done;
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let o = 0;
+  for (const p of parts) {
+    out.set(p, o);
+    o += p.length;
+  }
+  return out;
+}
+
 async function unpack(p: Packed): Promise<Kept> {
-  const raw = new Uint8Array(await new Response(p.gz.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+  const raw = await through(new DecompressionStream('gzip'), new Uint8Array(await p.gz.arrayBuffer()));
   const n = p.w * p.h;
   let data: Uint8ClampedArray;
   if (p.ch === 4) data = new Uint8ClampedArray(raw.buffer, 0, n * 4);
@@ -81,8 +102,7 @@ function pack(data: Uint8Array | Uint8ClampedArray, w: number, h: number): Promi
       }
     }
   }
-  const gz = new Response(new Blob([raw as BlobPart]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
-  return gz.then((b) => ({ w, h, ch, gz: b }));
+  return through(new CompressionStream('gzip'), raw).then((b) => ({ w, h, ch, gz: new Blob([b as BlobPart]) }));
 }
 
 /** The pictures kept for this key, in the order they are made; null if there are none. */
