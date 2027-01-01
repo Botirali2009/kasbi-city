@@ -60,6 +60,10 @@ console.log(
     o.push(`D: 16 -> ${g.count} (17), message coming ${g.events.busy}`);
     g.events.reset(g);
     g.force(null);
+    // nothing said in the rules carries over into the pictures
+    g.timers = [];
+    g.lines = [];
+    g.nextLine();
     return o.join('\n');
   }),
 );
@@ -85,39 +89,41 @@ await shot('a1-far');
 // you stand at the balcony; he comes along
 for (let i = 0; i < 40; i++) {
   await run(0.5, view(1.5, -0.6, Math.PI / 2 - 0.08));
-  if (await p.evaluate(() => window.__km.talking)) break;
+  if (await p.evaluate(() => window.__km.events.said > 0)) break;
 }
-await run(0.6, view(1.5, -0.6, Math.PI / 2 - 0.08));
+await run(1.2, view(1.5, -0.6, Math.PI / 2 - 0.08));
 await shot('a2-meet');
 // turn round and watch him go into 204
 for (let i = 0; i < 60; i++) {
-  await run(0.5, view(1.2, -0.9, -Math.PI / 2 - 0.35));
+  await run(0.5, view(3.0, -1.0, -2.14));
   if (await p.evaluate(() => window.__km.events.g === 'enter')) break;
 }
-await run(1.0, view(1.2, -0.9, -Math.PI / 2 - 0.35));
+await run(0.5, view(3.0, -1.0, -2.14));
 await shot('a3-door');
-await run(3, view(1.2, -0.9, -Math.PI / 2 - 0.35));
+await run(3, view(3.0, -1.0, -2.14));
 await shot('a4-shut');
 console.log('A state', await p.evaluate(() => window.__km.events.g));
 
 // ---- B: the lights go out in the library
 await run(0.2, `g.events.end(g);g.events.reset(g);g.force(null);g.count=9;g.rooms=['L'];g.setRoute('L');g.told=[0];g.runEvent('B');${view(-50.2, -16.9, Math.PI / 2)}`);
 await run(0.4, `g.debugView(-52.5,4.25,-17.2,Math.PI/2+0.35,-0.05);g.eyeY=4.25;`);
-await run(3.4, `g.debugView(-52.5,4.25,-17.2,Math.PI/2+0.35,-0.05);g.eyeY=4.25;`);
+await run(4.6, `g.debugView(-52.5,4.25,-17.2,Math.PI/2+0.35,-0.05);g.eyeY=4.25;`);
 await shot('b1-dark');
 await run(0.3, view(-35, 0.1, -Math.PI / 2));
 await shot('b2-figure');
 console.log('B dark', await p.evaluate(() => window.__km.events.dark));
-await run(2.2, `g.events.end(g);${view(-24, 0.1, -Math.PI / 2)}`);
+await run(2.2, `g.lines=[];g.nextLine();g.events.end(g);${view(-24, 0.1, -Math.PI / 2)}`);
 await run(1.8, view(-24, 0.1, -Math.PI / 2));
 await shot('b3-back');
 
 // ---- C: the board of 203
-await run(0.2, `g.events.reset(g);g.force(null);g.count=13;g.rooms=['L','Z'];g.setRoute('K');g.told=[0];g.runEvent('C');${view(-9.4, 0.3, 2.36)}`);
-await run(3.6, view(-9.4, 0.3, 2.36));
+await run(0.2, `g.events.reset(g);g.force(null);g.count=13;g.rooms=['L','Z'];g.setRoute('K');g.told=[0];g.runEvent('C');${view(-8.6, -1.2, 2.43, 0)}`);
+await run(4.2, view(-8.6, -1.2, 2.43, 0));
 await shot('c1-writing');
-await run(5.5, `g.debugView(-11.2,4.25,1.0,2.2,0.02);g.eyeY=4.25;`);
+await run(4.5, view(-8.6, -1.2, 2.43, 0));
 await shot('c2-written');
+await run(0.1, view(-10.3, 0.2, 2.53, 0.02));
+await shot('c3-close');
 
 // ---- D: her voice message
 await run(0.2, `g.events.reset(g);g.force(null);g.count=17;g.setRoute('K');g.told=[0];g.runEvent('D');${view(24, 0.2, Math.PI / 2)}`);
