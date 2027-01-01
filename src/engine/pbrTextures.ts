@@ -1,3 +1,4 @@
+import type { Kept } from './textureCache';
 import * as THREE from 'three';
 import { createRng, FH, L1 } from './constants';
 
@@ -21,14 +22,14 @@ let canvasScale = 1;
  * Pictures kept from an earlier visit (textureCache.ts), in the order the textures are made: when given, they are
  * used instead of drawing. If one doesn't fit, the rest is drawn as usual.
  */
-let replay: ImageBitmap[] | null = null;
-let kept: ImageBitmap[] | null = null;
+let replay: Kept[] | null = null;
+let kept: Kept[] | null = null;
 let slot = 0;
 /** What this visit drew, in the same order, to be kept for the next one; null when nobody asked. */
 let record: (HTMLCanvasElement | THREE.DataTexture)[] | null = null;
 
 /** Call before the textures are made: `pictures` from an earlier visit, or null to draw and keep them. */
-export function useKeptTextures(pictures: ImageBitmap[] | null): void {
+export function useKeptTextures(pictures: Kept[] | null): void {
   replay = kept = pictures;
   slot = 0;
   record = [];
@@ -44,14 +45,13 @@ export function drawnTextures(): (HTMLCanvasElement | { data: Uint8Array; width:
 
 /** Frees the kept pictures once the textures are made from them. */
 export function releaseKeptTextures(): void {
-  for (const p of kept ?? []) p.close();
   kept = null;
   replay = null;
   record = null;
 }
 
 /** The next kept picture if it has this size. */
-function nextKept(w: number, h: number): ImageBitmap | null {
+function nextKept(w: number, h: number): Kept | null {
   if (!replay) return null;
   const p = replay[slot];
   if (p && p.width === w && p.height === h) {
@@ -62,13 +62,8 @@ function nextKept(w: number, h: number): ImageBitmap | null {
   return null;
 }
 
-function pixels(p: ImageBitmap): Uint8Array {
-  const c = document.createElement('canvas');
-  c.width = p.width;
-  c.height = p.height;
-  const g = c.getContext('2d', { willReadFrequently: true })!;
-  g.drawImage(p, 0, 0);
-  return new Uint8Array(g.getImageData(0, 0, p.width, p.height).data.buffer);
+function pixels(p: Kept): Uint8Array {
+  return new Uint8Array(p.data.buffer, p.data.byteOffset, p.data.byteLength);
 }
 
 function dataTexture(data: Uint8Array, w: number, h: number, rx: number, ry: number): THREE.DataTexture {
@@ -201,10 +196,8 @@ export function createTextureBundle(anisotropy: number, scale = 1): TextureBundl
   ): { tex: THREE.CanvasTexture; canvas: HTMLCanvasElement } {
     const [c, g] = makeCanvas(w, h);
     const kept = nextKept(c.width, c.height);
-    if (kept) {
-      g.setTransform(1, 0, 0, 1, 0, 0);
-      g.drawImage(kept, 0, 0);
-    } else draw(g, w, h);
+    if (kept) g.putImageData(new ImageData(kept.data as Uint8ClampedArray<ArrayBuffer>, kept.width, kept.height), 0, 0);
+    else draw(g, w, h);
     record?.push(c);
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;

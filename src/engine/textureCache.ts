@@ -2,16 +2,34 @@ import { isTouchDevice } from './deviceTier';
 
 /**
  * The surfaces of the school (plaster, tiles, wood...) are drawn in code on every visit, which takes seconds.
- * The first visit keeps the finished pictures in the browser (IndexedDB); later visits take them from there.
- * The key holds a hash of the drawing code, so a change to it draws them afresh.
+ * The first visit keeps the finished pixels in the browser (IndexedDB, packed with gzip); later visits take them
+ * from there. The key holds a hash of the drawing code, so a change to it draws them afresh.
  */
 const DB = 'kasbi-textures';
-const STORE = 'sets';
+const STORE = 'pixels';
+
+/** A kept picture: its pixels, four bytes each. */
+export interface Kept {
+  data: Uint8ClampedArray;
+  width: number;
+  height: number;
+}
+
+interface Packed {
+  w: number;
+  h: number;
+  /** 1: grey, 3: no transparency, 4: all of it */
+  ch: number;
+  gz: Blob;
+}
 
 function open(): Promise<IDBDatabase> {
   return new Promise((ok, fail) => {
-    const r = indexedDB.open(DB, 1);
-    r.onupgradeneeded = () => r.result.createObjectStore(STORE);
+    const r = indexedDB.open(DB, 2);
+    r.onupgradeneeded = () => {
+      for (const n of Array.from(r.result.objectStoreNames)) r.result.deleteObjectStore(n);
+      r.result.createObjectStore(STORE);
+    };
     r.onsuccess = () => ok(r.result);
     r.onerror = () => fail(r.error);
   });
@@ -22,17 +40,64 @@ export function textureKey(): string {
   return `${__TEX_HASH__}|${isTouchDevice() ? 0.5 : 1}`;
 }
 
-/** The pictures kept for this key, decoded, in the order they are made; null if there are none. */
-export async function loadTextures(key: string): Promise<ImageBitmap[] | null> {
+async function unpack(p: Packed): Promise<Kept> {
+  const raw = new Uint8Array(await new Response(p.gz.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+  const n = p.w * p.h;
+  let data: Uint8ClampedArray;
+  if (p.ch === 4) data = new Uint8ClampedArray(raw.buffer, 0, n * 4);
+  else {
+    data = new Uint8ClampedArray(n * 4);
+    for (let i = 0, j = 0; i < n; i++, j += p.ch) {
+      const o = i * 4;
+      data[o] = raw[j];
+      data[o + 1] = p.ch === 1 ? raw[j] : raw[j + 1];
+      data[o + 2] = p.ch === 1 ? raw[j] : raw[j + 2];
+      data[o + 3] = 255;
+    }
+  }
+  return { data, width: p.w, height: p.h };
+}
+
+function pack(data: Uint8Array | Uint8ClampedArray, w: number, h: number): Promise<Packed> {
+  const n = w * h;
+  let grey = true;
+  let solid = true;
+  for (let o = 0; o < n * 4 && (grey || solid); o += 4) {
+    if (data[o + 3] !== 255) solid = false;
+    if (data[o] !== data[o + 1] || data[o] !== data[o + 2]) grey = false;
+  }
+  const ch = !solid ? 4 : grey ? 1 : 3;
+  let raw: Uint8Array;
+  if (ch === 4) raw = new Uint8Array(data.buffer.slice(data.byteOffset, data.byteOffset + n * 4) as ArrayBuffer);
+  else {
+    raw = new Uint8Array(n * ch);
+    for (let i = 0, j = 0; i < n; i++, j += ch) {
+      const o = i * 4;
+      raw[j] = data[o];
+      if (ch === 3) {
+        raw[j + 1] = data[o + 1];
+        raw[j + 2] = data[o + 2];
+      }
+    }
+  }
+  const gz = new Response(new Blob([raw as BlobPart]).stream().pipeThrough(new CompressionStream('gzip'))).blob();
+  return gz.then((b) => ({ w, h, ch, gz: b }));
+}
+
+/** The pictures kept for this key, in the order they are made; null if there are none. */
+export async function loadTextures(key: string): Promise<Kept[] | null> {
+  const t = performance.now();
   const db = await open();
   try {
-    const blobs = await new Promise<Blob[] | undefined>((ok, fail) => {
+    const all = await new Promise<Packed[] | undefined>((ok, fail) => {
       const r = db.transaction(STORE).objectStore(STORE).get(key);
-      r.onsuccess = () => ok(r.result as Blob[] | undefined);
+      r.onsuccess = () => ok(r.result as Packed[] | undefined);
       r.onerror = () => fail(r.error);
     });
-    if (!blobs?.length) return null;
-    return await Promise.all(blobs.map((b) => createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })));
+    if (!all?.length) return null;
+    const out = await Promise.all(all.map(unpack));
+    performance.measure('kt:kept', { start: t, end: performance.now() });
+    return out;
   } finally {
     db.close();
   }
@@ -40,20 +105,13 @@ export async function loadTextures(key: string): Promise<ImageBitmap[] | null> {
 
 /** Keep these pictures under this key, and drop the ones kept for older drawing code. */
 export async function saveTextures(key: string, pictures: (HTMLCanvasElement | { data: Uint8Array; width: number; height: number })[]): Promise<void> {
-  const blobs: Blob[] = [];
-  const scratch = document.createElement('canvas');
+  const packed: Packed[] = [];
   for (const p of pictures) {
-    let c: HTMLCanvasElement;
-    if (p instanceof HTMLCanvasElement) c = p;
-    else {
-      scratch.width = p.width;
-      scratch.height = p.height;
-      scratch.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(p.data.buffer as ArrayBuffer, p.data.byteOffset, p.data.byteLength), p.width, p.height), 0, 0);
-      c = scratch;
-    }
-    const b = await new Promise<Blob | null>((ok) => c.toBlob(ok, 'image/webp', 0.9));
-    if (!b) return;
-    blobs.push(b);
+    // one at a time, so the game keeps running smoothly meanwhile
+    if (p instanceof HTMLCanvasElement) {
+      const d = p.getContext('2d')!.getImageData(0, 0, p.width, p.height).data;
+      packed.push(await pack(d, p.width, p.height));
+    } else packed.push(await pack(p.data, p.width, p.height));
   }
   const db = await open();
   try {
@@ -61,7 +119,7 @@ export async function saveTextures(key: string, pictures: (HTMLCanvasElement | {
       const t = db.transaction(STORE, 'readwrite');
       const s = t.objectStore(STORE);
       s.clear();
-      s.put(blobs, key);
+      s.put(packed, key);
       t.oncomplete = () => ok();
       t.onerror = () => fail(t.error);
     });
