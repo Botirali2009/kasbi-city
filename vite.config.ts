@@ -1,5 +1,6 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
@@ -28,6 +29,10 @@ export default defineConfig(() => {
         },
       },
     ],
+    // the textures drawn in code are kept in the browser; they are drawn again when their code changes
+    define: {
+      __TEX_HASH__: JSON.stringify(crypto.createHash('sha1').update(fs.readFileSync(path.resolve(__dirname, 'src/engine/pbrTextures.ts'))).digest('hex').slice(0, 12)),
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

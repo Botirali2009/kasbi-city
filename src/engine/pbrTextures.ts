@@ -1,3 +1,4 @@
+import type { Kept } from './textureCache';
 import * as THREE from 'three';
 import { createRng, FH, L1 } from './constants';
 
@@ -17,6 +18,67 @@ export interface TextureBundle {
 /** 0.5 on phones: drawn at half size per side, so these maps take a quarter of the memory. */
 let canvasScale = 1;
 
+/**
+ * Pictures kept from an earlier visit (textureCache.ts), in the order the textures are made: when given, they are
+ * used instead of drawing. If one doesn't fit, the rest is drawn as usual.
+ */
+let replay: Kept[] | null = null;
+let kept: Kept[] | null = null;
+let slot = 0;
+/** What this visit drew, in the same order, to be kept for the next one; null when nobody asked. */
+let record: (HTMLCanvasElement | THREE.DataTexture)[] | null = null;
+
+/** Call before the textures are made: `pictures` from an earlier visit, or null to draw and keep them. */
+export function useKeptTextures(pictures: Kept[] | null): void {
+  replay = kept = pictures;
+  slot = 0;
+  record = [];
+}
+
+/** What was drawn, once the textures are made; null if nothing was, or nobody asked. */
+export function drawnTextures(): (HTMLCanvasElement | { data: Uint8Array; width: number; height: number })[] | null {
+  (globalThis as { __keptTextures?: string }).__keptTextures = `kept ${kept?.length ?? 0}, used ${slot}, made ${record?.length ?? 0}, still replaying ${!!replay}`;
+  // nothing new to keep when every picture came from the last visit
+  if (!record?.length || (kept && replay && slot === kept.length)) return null;
+  return record.map((r) => (r instanceof HTMLCanvasElement ? r : { data: r.image.data as Uint8Array, width: r.image.width, height: r.image.height }));
+}
+
+/** Frees the kept pictures once the textures are made from them. */
+export function releaseKeptTextures(): void {
+  kept = null;
+  replay = null;
+  record = null;
+}
+
+/** The next kept picture if it has this size. */
+function nextKept(w: number, h: number): Kept | null {
+  if (!replay) return null;
+  const p = replay[slot];
+  if (p && p.width === w && p.height === h) {
+    slot++;
+    return p;
+  }
+  replay = null;
+  return null;
+}
+
+function pixels(p: Kept): Uint8Array {
+  return new Uint8Array(p.data.buffer, p.data.byteOffset, p.data.byteLength);
+}
+
+function dataTexture(data: Uint8Array, w: number, h: number, rx: number, ry: number): THREE.DataTexture {
+  const tex = new THREE.DataTexture(data, w, h, THREE.RGBAFormat);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(rx, ry);
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  record?.push(tex);
+  return tex;
+}
+
 /** Drawing code keeps using the full w x h coordinates whatever the real size is. */
 function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const c = document.createElement('canvas');
@@ -34,6 +96,8 @@ function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingCo
 function normalFromCanvas(source: HTMLCanvasElement, strength: number, rx = 1, ry = 1): THREE.DataTexture {
   const w = source.width;
   const h = source.height;
+  const kept = nextKept(w, h);
+  if (kept) return dataTexture(pixels(kept), w, h, rx, ry);
   const ctx = source.getContext('2d')!;
   const src = ctx.getImageData(0, 0, w, h).data;
   const heights = new Float32Array(w * h);
@@ -74,16 +138,7 @@ function normalFromCanvas(source: HTMLCanvasElement, strength: number, rx = 1, r
       data[idx + 3] = 255;
     }
   }
-
-  const tex = new THREE.DataTexture(data, w, h, THREE.RGBAFormat);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(rx, ry);
-  tex.generateMipmaps = true;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.needsUpdate = true;
-  return tex;
+  return dataTexture(data, w, h, rx, ry);
 }
 
 /**
@@ -99,6 +154,8 @@ function roughnessFromCanvas(
 ): THREE.DataTexture {
   const w = source.width;
   const h = source.height;
+  const kept = nextKept(w, h);
+  if (kept) return dataTexture(pixels(kept), w, h, rx, ry);
   const ctx = source.getContext('2d')!;
   const src = ctx.getImageData(0, 0, w, h).data;
   const data = new Uint8Array(w * h * 4);
@@ -112,15 +169,7 @@ function roughnessFromCanvas(
     data[o + 2] = val;
     data[o + 3] = 255;
   }
-  const tex = new THREE.DataTexture(data, w, h, THREE.RGBAFormat);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(rx, ry);
-  tex.generateMipmaps = true;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.needsUpdate = true;
-  return tex;
+  return dataTexture(data, w, h, rx, ry);
 }
 
 export function createTextureBundle(anisotropy: number, scale = 1): TextureBundle {
@@ -146,7 +195,10 @@ export function createTextureBundle(anisotropy: number, scale = 1): TextureBundl
     clampEdge = false,
   ): { tex: THREE.CanvasTexture; canvas: HTMLCanvasElement } {
     const [c, g] = makeCanvas(w, h);
-    draw(g, w, h);
+    const kept = nextKept(c.width, c.height);
+    if (kept) g.putImageData(new ImageData(kept.data as Uint8ClampedArray<ArrayBuffer>, kept.width, kept.height), 0, 0);
+    else draw(g, w, h);
+    record?.push(c);
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
     t.wrapS = clampEdge ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
@@ -190,7 +242,8 @@ export function createTextureBundle(anisotropy: number, scale = 1): TextureBundl
     const set: PbrMapSet = { map: tex };
 
     let hCanvas = canvas;
-    if (opts.heightDraw) {
+    // with kept pictures the normal and roughness maps come from them too: no height field is needed
+    if (opts.heightDraw && !replay) {
       const [hc, hg] = makeCanvas(w, h);
       opts.heightDraw(hg, w, h);
       hCanvas = hc;

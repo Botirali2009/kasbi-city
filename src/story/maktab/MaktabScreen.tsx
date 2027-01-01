@@ -1,3 +1,5 @@
+import { useKeptTextures } from '../../engine/pbrTextures';
+import { loadTextures, textureKey } from '../../engine/textureCache';
 import { useEffect, useRef, useState } from 'react';
 import type { Line, PhoneState } from '../navbatchi/story';
 import PhoneOverlay from '../PhoneOverlay';
@@ -81,9 +83,38 @@ export default function MaktabScreen({
   useEffect(() => {
     if (!host.current) return;
     const debug = window.location.hash.includes('debug');
-    let g: MaktabGame;
-    try {
-      g = new MaktabGame(host.current, {
+    let g: MaktabGame | null = null;
+    let gone = false;
+    const begin = () => {
+      if (gone || !host.current) return;
+      try {
+        g = makeGame(host.current);
+      } catch {
+        setFailed(true);
+        return;
+      }
+      game.current = g;
+      if (debug) (window as unknown as { __km: MaktabGame }).__km = g;
+    };
+    // the pictures of the walls and floors kept from the last visit, if there are any
+    const wait = new Promise<null>((ok) => setTimeout(() => ok(null), /ichki-maktab-debug/.test(location.hash) ? 60000 : 5000));
+    void Promise.race([loadTextures(textureKey()).catch((e) => {
+        console.warn('kept textures', e);
+        return null;
+      }), wait]).then((kept) => {
+      if (gone) return;
+      useKeptTextures(kept);
+      begin();
+    });
+    return () => {
+      gone = true;
+      game.current = null;
+      g?.dispose();
+    };
+  }, []);
+
+  const makeGame = (el: HTMLDivElement) =>
+    new MaktabGame(el, {
         onPhase: setPhase,
         onProgress: setRatio,
         onLine: setLine,
@@ -101,17 +132,6 @@ export default function MaktabScreen({
           setShot(fresh);
         },
       });
-    } catch {
-      setFailed(true);
-      return;
-    }
-    game.current = g;
-    if (debug) (window as unknown as { __km: MaktabGame }).__km = g;
-    return () => {
-      game.current = null;
-      g.dispose();
-    };
-  }, []);
 
   useEffect(() => game.current?.applySettings(settings), [settings]);
   useEffect(() => {

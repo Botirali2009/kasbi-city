@@ -77,6 +77,13 @@ export class NightSchool {
     private renderer: THREE.WebGLRenderer,
     readonly scene: THREE.Scene,
   ) {
+    // how long each part of the night school takes (read by the load-time check)
+    let t0 = performance.now();
+    const mark = (what: string) => {
+      const t = performance.now();
+      performance.measure(`kn:${what}`, { start: t0, end: t });
+      t0 = t;
+    };
     let q = detectTier();
     const forced = /[?&#]q=(low|medium|high)/.exec(location.href)?.[1] as QualityPreset | undefined;
     if (forced) q = forced;
@@ -90,6 +97,7 @@ export class NightSchool {
     room.dispose();
     pmrem.dispose();
     scene.environment = this.env.texture;
+    mark('env');
     scene.environmentIntensity = 0.035;
     scene.background = new THREE.Color(0x05070c);
     scene.fog = new THREE.FogExp2(0x05070a, 0.016);
@@ -97,6 +105,7 @@ export class NightSchool {
 
     const aniso = Math.min(renderer.capabilities.getMaxAnisotropy(), QUALITY[q].aniso);
     this.matLib = createMaterialLibrary(aniso, false, q);
+    mark('materials');
     const quiet = () => undefined;
     this.shell = buildSchoolShell(scene, {
       matLib: this.matLib,
@@ -117,6 +126,7 @@ export class NightSchool {
     });
     const { gb, interactables, windows, elevator, restrooms } = this.shell;
     registerSchoolCulling(this.optimizer, scene, this.sky, this.shell, q, false);
+    mark('shell');
 
     this.walker = new Walker(gb.col, gb.sur, (x, z, y) => {
       [x, z] = interactables.resolveDoorCollisions(x, z, y, RADIUS, EYE);
@@ -152,11 +162,16 @@ export class NightSchool {
     for (const k of Object.values(this.barriers)) scene.add(k.group);
 
     this.library = new Library(this.shell.zoneTargets.library!, b);
+    mark('library');
     this.hall = new Hall(this.shell.zoneTargets.assemblyHall!, b, this.mats.doorWood);
+    mark('hall');
     this.canteenChairs = this.shell.classroomFurn.group.getObjectByName('furn-leftwing-f1')!;
     this.canteen = new Canteen(this.canteenChairs, gb.studentChairs, b, this.mats.doorWood);
+    mark('canteen');
     this.yard = new Yard(this.shell, scene, this.walker, this.night, this.canteen.south);
+    mark('yard');
     this.gym = new Gym(this.shell, this.mats.court, b);
+    mark('gym');
     scene.add(this.yard.group, this.yard.sky, this.gym.group);
     this.canteen.onLoad = (o) => this.night.patch(o);
     // nobody has left the screen and the stage lights on
@@ -165,6 +180,7 @@ export class NightSchool {
     scene.add(this.library.group, this.hall.group, this.canteen.group);
     this.night.reset();
     this.nightMaterials();
+    mark('nightMaterials');
     for (const m of this.shell.staticMeshes) {
       const { wing, floorBand } = m.userData.staticChunk as { wing: string; floorBand: number };
       this.parts.push({ mesh: m, part: wing, floor: floorBand });
@@ -181,10 +197,14 @@ export class NightSchool {
         this.parts.push({ mesh, part, floor: +f });
       }
     this.findShell();
+    mark('bake+findShell');
     this.sortInner();
+    mark('sortInner');
     this.doors = new DoorBatch(interactables.doorLeaves);
     scene.add(this.doors.group);
+    mark('doors');
     this.loose = new Loose(scene, this.walker, REGIONS, F2, this.shell.staticMeshes, new Map(Object.entries(this.mats).map(([k, m]) => [m, k])), gb.col);
+    mark('loose');
     scene.updateMatrixWorld(true);
     this.corridor = this.shell.corridorFurn.group.children.filter((g) => {
       const y = new THREE.Box3().setFromObject(g).getCenter(new THREE.Vector3()).y;
@@ -200,6 +220,7 @@ export class NightSchool {
     for (const x of [8.65, 10.6]) for (const z of [3.25, 5.65]) this.walker.blockers.push([x, z - 0.9, x + 0.78, z + 0.9, F2, F2 + 1]);
     this.walker.blockers.push([12.1, 1.7, 12.65, 7.2, F2, F2 + 2.2]);
     this.roomGroups = [this.shell.classroomFurn.group, this.shell.teacherBoards.group, this.shell.computerLabs.group, this.shell.restrooms.group];
+    mark('rest');
   }
 
   /** Which pieces have a face on the outside of the front: judged once, triangle by triangle. */
