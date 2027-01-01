@@ -275,6 +275,11 @@ export class NightSchool {
     const door = exitWithoutArrow();
     mats.exitSign.map = mats.exitSign.emissiveMap = door;
     mats.exitSign.needsUpdate = true;
+    // and the little running figures with an arrow over the fire cabinets go
+    this.shell.corridorFurn.group.traverse((o) => {
+      const p = ((o as THREE.Mesh).geometry as THREE.PlaneGeometry | undefined)?.parameters;
+      if ((o as THREE.InstancedMesh).isInstancedMesh && p && p.width === 0.32 && p.height === 0.16) o.visible = false;
+    });
   }
 
   async load(onProgress: (ratio: number) => void): Promise<void> {

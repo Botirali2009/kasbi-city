@@ -177,6 +177,7 @@ export class MaktabGame {
   private line: Line | null = null;
   private lineT = 0;
   private lineDone: (() => void) | null = null;
+  private foreArms: Record<string, THREE.Object3D | null> = {};
   private voiced = false;
   private sayToken = 0;
   private timers: { at: number; fn: () => void }[] = [];
@@ -1266,6 +1267,12 @@ export class MaktabGame {
     b.root.rotation.y = this.yaw + Math.PI;
     b.play(Math.hypot(this.vx, this.vz) > 0.4 ? 'Walk' : 'Idle', 0.25);
     b.update(dt);
+    // looking straight down, the hands hanging by the legs read as bare feet: the lower arms are folded away
+    const fold = this.pitch < -0.85 ? 0.0001 : 1;
+    for (const n of ['Bip01_L_Forearm', 'Bip01_R_Forearm']) {
+      const bone = (this.foreArms[n] ??= b.root.getObjectByName(n) ?? null);
+      if (bone) bone.scale.setScalar(fold);
+    }
     const want = this.phoneUp ? 1 : 0;
     this.raise += (want - this.raise) * (1 - Math.exp(-9 * dt));
     if (Math.abs(want - this.raise) < 0.002) this.raise = want;
