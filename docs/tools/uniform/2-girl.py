@@ -432,7 +432,7 @@ if FRILL:
 # ---------------------------------------------------------------- pleated skirt
 # smooth over the hips, soft folds that open towards the hem
 M = 36 if LO else 72
-ys = [0.893, 0.835, 0.74, 0.61, 0.51, 0.44, 0.380] if LO else [0.893, 0.870, 0.835, 0.78, 0.70, 0.61, 0.54, 0.48, 0.43, 0.380]
+ys = [0.893, 0.835, 0.74, 0.61, 0.52, 0.455, 0.410] if LO else [0.893, 0.870, 0.835, 0.78, 0.70, 0.61, 0.55, 0.50, 0.455, 0.410]
 
 
 def skirt_w(v):
@@ -452,7 +452,7 @@ def skirt_w(v):
 
 
 sk_v, sk_f = [], []
-top_y, hem_y = 0.905, 0.380  # the knee is at 0.409: the hem just covers it
+top_y, hem_y = 0.905, 0.410  # the hem is at the knee (0.409)
 uv = []
 for y in ys:
     amp = lerp(y, [0.36, 0.55, 0.72, 0.84], [0.0035, 0.0025, 0.0010, 0.0])
@@ -466,7 +466,7 @@ sk_v = np.array(sk_v)
 sk_f = outward(sk_v, np.array(sk_f), np.c_[np.zeros(len(sk_f)), sk_v[np.array(sk_f)][:, :, 1].mean(1), np.zeros(len(sk_f))])
 add(sk_v, sk_f, uv, skirt_w(sk_v), 'plaid', 80)
 # a dark lining across the inside, so that nobody looks up it when she sits
-for ly_ in (0.455, 0.53):
+for ly_ in (0.475, 0.54):
     a_ = np.arange(24) / 24 * 2 * np.pi
     r_ = oval(a_, ly_) - 0.024
     v = np.vstack([np.c_[np.sin(a_) * r_, np.full(24, ly_), np.cos(a_) * r_], [[0, ly_, 0]]])
