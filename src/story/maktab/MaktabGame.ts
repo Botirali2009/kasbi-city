@@ -195,7 +195,7 @@ export class MaktabGame {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.1;
+    this.renderer.toneMappingExposure = 0.85;
     Object.assign(this.renderer.domElement.style, { display: 'block', width: '100%', height: '100%' });
     host.appendChild(this.renderer.domElement);
     this.camera.rotation.order = 'YXZ';
@@ -307,7 +307,8 @@ export class MaktabGame {
   }
 
   applySettings(s: { volume: number; look: number; light: number }): void {
-    this.renderer.toneMappingExposure = 1.1 * 1.7 ** ((s.light - 50) / 50);
+    // a school at ten at night: dim, the slider can still lift it
+    this.renderer.toneMappingExposure = 0.85 * 1.7 ** ((s.light - 50) / 50);
     this.audio.setVolume(s.volume / 100);
     // 0 is a third of the normal speed, 100 is three times
     this.lookSpeed = 3 ** ((s.look - 50) / 50);

@@ -39,6 +39,8 @@ const views = [
   // up the east stairs
   ['east-up-1', 28.5, F2 + 0.3, -3.5, -0.4, 0.3],
   ['east-up-2', 28.5, F2 + 1.0, -4.7, -0.7, 0.35],
+  ['look-down', 10, F2, 0, Math.PI / 2, -1.35],
+  ['corridor-far', 20, F2, 0, Math.PI / 2, -0.02],
 ];
 for (const [name, x, y, z, yaw, pitch] of views) {
   for (const route of name.startsWith('lobby') || name.startsWith('floor1') ? ['K', 'H'] : ['K']) {

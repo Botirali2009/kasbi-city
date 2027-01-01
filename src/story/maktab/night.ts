@@ -246,11 +246,11 @@ const LIGHT = /* glsl */ `
     float d2 = dot(to, to);
     vec3 L = to / sqrt(d2);
     IncidentLight nl;
-    nl.color = vec3(1.0, 0.86, 0.64) * uAtrium * uPower * 2.7 / (d2 + 0.9);
+    nl.color = vec3(1.0, 0.86, 0.64) * uAtrium * uPower * 1.5 / (d2 + 0.9);
     nl.direction = (viewMatrix * vec4(L, 0.0)).xyz;
     nl.visible = true;
     RE_Direct(nl, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
-    bounce += vec3(1.0, 0.86, 0.66) * uAtrium * uPower * (0.012 + 0.12 / (1.0 + d2 * 0.25));
+    bounce += vec3(1.0, 0.86, 0.66) * uAtrium * uPower * (0.006 + 0.07 / (1.0 + d2 * 0.25));
   }
   if (nYard(q)) {
     for (int i = 0; i < ${YARD_LAMPS.length}; i++) {
@@ -289,7 +289,7 @@ const LIGHT = /* glsl */ `
 export class NightLight {
   readonly lamp = { value: NIGHT_LAMPS.slice() };
   readonly tint = { value: Array.from({ length: LAMPS }, () => new THREE.Vector3(1, 1, 1)) };
-  readonly floor = { value: [0.55, 1, 0.5] };
+  readonly floor = { value: [0.3, 0.85, 0.4] };
   readonly roomAt = { value: ROOM_LAMPS.map(([x, y, z]) => new THREE.Vector3(x, y, z)) };
   readonly room = { value: ROOM_LAMPS.map(() => new THREE.Vector3()) };
   readonly sconce = { value: 1 };
