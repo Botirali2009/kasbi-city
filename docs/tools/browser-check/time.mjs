@@ -34,6 +34,8 @@ for (let run = 0; run < 3; run++) {
     }), null, { timeout: 180000, polling: 2000 }).then(() => true, () => false);
     const size = await p.evaluate(() => navigator.storage?.estimate?.().then((e) => Math.round(e.usage / 1e6)));
     console.log(`  pictures kept: ${kept} after ${Date.now() - t} ms, storage used ${size} MB`);
+    console.log('  ', await p.evaluate(() => performance.getEntriesByType('mark').filter((e) => e.name.startsWith('kt:')).map((e) => e.name).join(' | ')));
+    console.log('  keys', await p.evaluate(() => new Promise((ok) => { const r = indexedDB.open('kasbi-textures'); r.onsuccess = () => { const db = r.result; const q = db.transaction('pixels').objectStore('pixels').getAllKeys(); q.onsuccess = () => { db.close(); ok(JSON.stringify(q.result)); }; }; })));
   }
   await p.close();
 }

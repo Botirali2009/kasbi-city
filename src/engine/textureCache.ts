@@ -96,7 +96,7 @@ export async function loadTextures(key: string): Promise<Kept[] | null> {
       r.onsuccess = () => ok(r.result as Packed[] | undefined);
       r.onerror = () => fail(r.error);
     });
-    performance.measure('kt:read', { start: t, end: performance.now() });
+    performance.measure(`kt:read ${key} -> ${all?.length ?? 'none'}`, { start: t, end: performance.now() });
     if (!all?.length) return null;
     const out = await Promise.all(all.map(unpack));
     performance.measure('kt:kept', { start: t, end: performance.now() });
@@ -123,6 +123,7 @@ export async function saveTextures(key: string, pictures: (HTMLCanvasElement | {
       const s = t.objectStore(STORE);
       s.clear();
       s.put(packed, key);
+      performance.mark(`kt:put ${key} ${packed.length}`);
       t.oncomplete = () => ok();
       t.onerror = () => fail(t.error);
     });
