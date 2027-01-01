@@ -1,0 +1,18 @@
+A: 3 -> 4 (4), change none (none), guard walking true, back spares true
+A: back from the round -> 4 (4), guard walking again false (false), mistakes 0 (0)
+B: 8 -> 9 (9), route L (L), lights due true, change exit_gone
+C: 12 -> 13 (13), route K (K), change c_board (c_board)
+C: back -> 14 (14), told the thought true
+C: loop 13 again -> change none (not c_board)
+D: 16 -> 17 (17), message coming true
+A state gone
+B dark true
+A: 3 -> 4 (4), change none (none), guard walking true, back spares true
+A: back from the round -> 4 (4), guard walking again false (false), mistakes 0 (0)
+B: 8 -> 9 (9), route L (L), lights due true, change none
+C: 12 -> 13 (13), route K (K), change c_board (c_board)
+C: back -> 14 (14), told the thought true
+C: loop 13 again -> change none (not c_board)
+D: 16 -> 17 (17), message coming true
+A state gone
+B dark true
