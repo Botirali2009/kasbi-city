@@ -91,6 +91,11 @@ export const CLUE_THOUGHTS: Record<string, Line> = {
   clue_music: { who: 'me', via: 'thought', text: "Bu kuyni Dilnoza zalda chalib yurgandi." },
   clue_chalk: { who: 'me', via: 'thought', text: "26-may yo'q? Bu nima degani?" },
   clue_phone: { who: 'me', via: 'thought', text: "Sardor qo'ng'iroq qilyapti... Bu Dilnozaning telefoni." },
+  clue_ticket: { who: 'me', via: 'thought', text: "Novosibirsk? Ertaga ketyaptimi? Nega hech kimga aytmagan?" },
+  clue_program: { who: 'me', via: 'thought', text: "Uning qo'shig'i dasturdan o'chib ketibdi..." },
+  clue_bell: { who: 'me', via: 'thought', text: "Qo'ng'iroq... ustidan chizib qo'yibdi." },
+  clue_count: { who: 'me', via: 'thought', text: "Bittasini o'chirishibdi. Kimni?" },
+  clue_window: { who: 'me', via: 'thought', text: "202... Mening xonam. U o'sha yerdami?" },
 };
 
 /** The class group chat in the morning: everyone is there except her. */

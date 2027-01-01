@@ -58,5 +58,7 @@ export const GYM_IN: Line[] = [
 export const LIBRARY_IN: Line[] = [{ who: 'guard', via: 'intercom', text: "Kutubxonaga kirdingmi? Kitoblarga tegma, kutubxonachi opa ertalab sanaydi." }];
 export const LIBRARY_LIST: Line[] = [{ who: 'me', via: 'thought', text: "\"Dilnoza K. — O'tkan kunlar\". Kitobni qaytarmabdi... ertaga ham kelmaydimi?" }];
 
+/** After the first picture of a trace. */
+export const TRACE_TOLD: Line = { who: 'me', via: 'thought', text: "Dilnozadan qolgan iz... Raqamga aloqasi yo'q buning. Suratga olib yuraman, yana bo'lsa kerak." };
 export const MISTAKE_LINES: Line[] = ON_MISTAKE;
 export const MARK_LINE: Line = { who: 'me', via: 'thought', text: "Belgim joyida... raqam nolga emas, belgimga qaytdi." };

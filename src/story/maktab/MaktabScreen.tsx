@@ -7,8 +7,10 @@ import { Backdrop } from '../ui/Home';
 import chapterArt from '../ui/art/chapter1.webp';
 import { DragIcon, Icon, StickIcon } from '../ui/icons';
 import { click, Item, Journal, Menu, Settings } from '../ui/Menu';
+import { Album, Print } from '../ui/Photos';
 import type { StorySettings } from '../ui/settings';
 import { IS_TOUCH, MaktabGame, type Joystick, type Phase } from './MaktabGame';
+import { TRACES } from './traces';
 
 const mmss = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 
@@ -70,6 +72,10 @@ export default function MaktabScreen({
   const [saved, setSaved] = useState(0);
   const [controls, setControls] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [camera, setCamera] = useState(false);
+  const [photos, setPhotos] = useState<Record<string, string>>({});
+  const [shot, setShot] = useState<string | null>(null);
+  const [album, setAlbum] = useState(false);
 
   useEffect(() => {
     if (!host.current) return;
@@ -88,6 +94,11 @@ export default function MaktabScreen({
         onJoystick: setJoy,
         onGuide: setGuide,
         onSaved: () => setSaved((n) => n + 1),
+        onCamera: setCamera,
+        onPhotos: (all, fresh) => {
+          setPhotos(all);
+          setShot(fresh);
+        },
       });
     } catch {
       setFailed(true);
@@ -123,6 +134,12 @@ export default function MaktabScreen({
     const t = window.setTimeout(() => setSaved(0), 3600);
     return () => window.clearTimeout(t);
   }, [saved]);
+
+  useEffect(() => {
+    if (!shot) return;
+    const t = window.setTimeout(() => setShot(null), 3800);
+    return () => window.clearTimeout(t);
+  }, [shot]);
 
   const loading = phase === 'loading' || phase === 'ready';
   const go = (f: () => void) => () => {
@@ -166,6 +183,22 @@ export default function MaktabScreen({
               </div>
             </div>
           )}
+          {camera && (
+            <button type="button" aria-label="Suratga olish" className="st-shoot st-in" onClick={() => game.current?.act()}>
+              <span className="st-round">
+                <Icon name="camera" size={34} />
+              </span>
+              {!IS_TOUCH && <Key>E</Key>}
+            </button>
+          )}
+          {shot && (
+            <div key={shot} className="pointer-events-none absolute inset-0 z-[25]">
+              <div className="st-flash" />
+              <div className="st-drop">
+                <Print src={photos[shot]} />
+              </div>
+            </div>
+          )}
           <PhoneOverlay state={hand && !rect ? null : phone} portrait={portrait} onAnswer={() => game.current?.answerPhone()} screenRect={hand ? rect : null} keysHint={!IS_TOUCH} />
           <Caption line={line} onSkip={() => game.current?.skipLine()} />
           {key && <Icon name="key" size={52} className="st-in pointer-events-none absolute left-6 top-5" />}
@@ -182,11 +215,13 @@ export default function MaktabScreen({
         </>
       )}
 
-      {phase === 'paused' && (
+      {phase === 'paused' && album && <Album photos={photos} total={TRACES} onBack={() => setAlbum(false)} />}
+      {phase === 'paused' && !album && (
         <Journal
           left={
             <Menu focusFirst>
               <Item onClick={go(() => game.current?.resume())}>Davom etish</Item>
+              {Object.keys(photos).length > 0 && <Item onClick={go(() => setAlbum(true))}>Suratlar</Item>}
               <Item onClick={go(onExit)}>Bosh sahifa</Item>
             </Menu>
           }

@@ -69,6 +69,7 @@ export class NightSchool {
   /** A room that can be looked into (its door is open); others are not drawn. */
   openRoom: number | null = null;
 
+
   constructor(
     private renderer: THREE.WebGLRenderer,
     readonly scene: THREE.Scene,
@@ -184,6 +185,11 @@ export class NightSchool {
       return y > F2 && y < F3;
     });
     this.outside = this.shell.exterior.treeCells.map((c) => c.group);
+    const lab = interactables.doorAt(7.1, F2, 1.6);
+    if (lab) lab.open = true;
+    // its benches can be walked round, not through
+    for (const x of [8.65, 10.6]) for (const z of [3.25, 5.65]) this.walker.blockers.push([x, z - 0.9, x + 0.78, z + 0.9, F2, F2 + 1]);
+    this.walker.blockers.push([12.1, 1.7, 12.65, 7.2, F2, F2 + 2.2]);
     this.roomGroups = [this.shell.classroomFurn.group, this.shell.teacherBoards.group, this.shell.computerLabs.group, this.shell.restrooms.group];
   }
 
@@ -254,6 +260,15 @@ export class NightSchool {
       }
       const s = m as THREE.MeshStandardMaterial;
       if (s.emissiveMap) s.emissiveIntensity = 0.02;
+    });
+    // glass that bends light would have the whole school drawn twice
+    this.scene.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.MeshPhysicalMaterial | undefined;
+      if (!m?.transmission) return;
+      m.transmission = 0;
+      m.transparent = true;
+      m.opacity = 0.3;
+      m.depthWrite = false;
     });
     this.night.patch(this.scene, lamps, new Set([mats.glass, mats.blueGlass]));
   }
@@ -334,10 +349,12 @@ export class NightSchool {
     const f = Math.max(1, Math.min(3, Math.floor((p.y - F1 + 0.3) / STOREY) + 1));
     const room = s.gb.rooms.some((r) => r.f === f && p.x > r.x0 && p.x < r.x1 && p.z > r.z0 && p.z < r.z1 && Math.abs(p.z) > 1.7);
     const roomsShut = !room && this.openRoom === null;
+    const lab = f === 2 && roomsShut && p.x > -1 && p.x < 15;
+    const inLab = f === 2 && p.x > 6.1 && p.x < 12.7 && p.z > 1.6;
     const inShaft = Math.abs(p.x) > 26.9 && p.z < -1.7;
     for (const c of this.parts) {
       let hide = false;
-      if (c.part === 'MR') hide = roomsShut;
+      if (c.part === 'MR') hide = (roomsShut && !lab) || ((lab || inLab) && c.floor !== 2);
       else if (c.part === 'MW') hide = p.x > (c.floor === f ? 40 : -18);
       else if (c.part === 'ME') hide = p.x < (c.floor === f ? -40 : 18);
       // other floors are seen through the open lobby, and from the stairs
@@ -354,7 +371,8 @@ export class NightSchool {
     // you look for what is different here: nothing may vanish with distance
     if (f === 2) for (const g of this.corridor) g.visible = true;
     // from the corridor the rooms behind closed doors are not drawn at all
-    if (roomsShut) for (const g of this.roomGroups) g.visible = false;
+    if (roomsShut && !lab) for (const g of this.roomGroups) g.visible = false;
+    if (lab || inLab) this.onlyLab();
     // through the open door of the way to the canteen
     this.canteen.group.visible = f === 1 && p.x < -20;
     if (this.canteen.group.visible) this.onlyCanteenChairs();
@@ -417,6 +435,13 @@ export class NightSchool {
     this.canteen.group.visible = nook;
     s.zoneTargets.library!.visible = s.zoneTargets.assemblyHall!.visible = s.zoneTargets.basketball!.visible = false;
     s.zoneTargets.streetYard!.visible = true;
+  }
+
+  private onlyLab() {
+    for (const g of this.roomGroups) {
+      g.visible = g === this.shell.teacherBoards.group;
+      if (g.visible) for (const c of g.children) c.visible = c.name === 'teacher_room-204';
+    }
   }
 
   private onlyCanteenChairs() {

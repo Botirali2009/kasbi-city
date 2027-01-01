@@ -67,3 +67,5 @@ Qit'alar chizig'i: Natural Earth 1:50m (ommaviy mulk, https://www.naturalearthda
 Story, school yard: `crickets.mp3` ("Crickets Ambient Noise - Loopable") and `mew.mp3` ("Cat Purr/Meow") from OpenGameArt, both CC0. The cat model is our own (`docs/tools/cat/sculpt.py`).
 
 Story, sports hall: `ball.mp3` cut from "ball basketball drop" by shakaharu (https://freesound.org/s/88498/) and `whistle.mp3` from "Referee whistle blow, gymnasium" by SpliceSound (https://freesound.org/s/218318/), both CC0 1.0.
+
+Story, photographs: `shutter.mp3` from "Modern Nikon Zf Mirrorles Camera Shutter" by AandGphoto (https://freesound.org/s/831761/) and `drawer.mp3` cut from "Wooden Drawer Opening Closing" by minorain (https://freesound.org/s/714367/), both CC0 1.0.

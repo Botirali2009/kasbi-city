@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { NavbatchiAudio } from '../navbatchi/audio';
 import { createGuard, createPlayerBody, createShadowGirl, type Person, type PlayerBody } from '../navbatchi/people';
-import { CALL, lineDur, UNKNOWN_SMS, type Line, type PhoneState } from '../navbatchi/story';
+import { CALL, CLUE_THOUGHTS, lineDur, UNKNOWN_SMS, type Line, type PhoneState } from '../navbatchi/story';
 import { isVoiced, voiceId } from '../navbatchi/voice';
 import { ALL, pickChange, routeFor, type Change, type Room, type Route } from './anomalies';
 import { sound } from './changes';
@@ -9,9 +9,10 @@ import { hum } from './canteenChanges';
 import { Dread } from './dread';
 import { Clocks } from './clocks';
 import { Things } from './things';
+import { Traces } from './traces';
 import { wetFloorSign } from './dressing';
 import { checkpointFor, clearStory, loadStory, saveStory, TARGET, type StorySave } from './save';
-import { COUNT_LINES, HALL_BELLS, HALL_IN, HALL_SHUT, BREATH, CALL_AGAIN, CAT_LOOK, GYM_IN, GYM_WAY, CANTEEN_IN, CANTEEN_WAY, ELSEWHERE, LIBRARY_IN, LIBRARY_LIST, WEST_SHUT, YARD_GUARD, YARD_IN, YARD_WAY, MARK_LINE, MISTAKE_LINES, START } from './script';
+import { COUNT_LINES, HALL_BELLS, HALL_IN, HALL_SHUT, BREATH, CALL_AGAIN, CAT_LOOK, GYM_IN, GYM_WAY, CANTEEN_IN, CANTEEN_WAY, ELSEWHERE, LIBRARY_IN, LIBRARY_LIST, WEST_SHUT, YARD_GUARD, YARD_IN, YARD_WAY, MARK_LINE, MISTAKE_LINES, START, TRACE_TOLD } from './script';
 import { EAST, SHAFT_DX, STOREY, WEST } from './shaft';
 import { EYE, type Blocker } from './walker';
 import { F1, F2, NightSchool } from './world';
@@ -38,6 +39,10 @@ export interface MaktabCallbacks {
   onGuide: (on: boolean) => void;
   /** A save point was reached. */
   onSaved: () => void;
+  /** A trace is before the camera. */
+  onCamera: (on: boolean) => void;
+  /** All photographs so far; `fresh` was taken just now. */
+  onPhotos: (all: Record<string, string>, fresh: string | null) => void;
 }
 
 export const IS_TOUCH = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
@@ -57,6 +62,7 @@ const ELSEWHERE_TOLD = 101;
 const CALLED_AGAIN = 102;
 const CAT_SEEN = 103;
 const GUARD_ASKED = 104;
+const TRACE_SEEN = 105;
 
 export class MaktabGame {
   readonly scene = new THREE.Scene();
@@ -67,6 +73,10 @@ export class MaktabGame {
   readonly pos = new THREE.Vector3(-1.5, F1, 4.0);
   readonly looseSign = wetFloorSign();
   readonly things = new Things();
+  readonly traces = new Traces();
+  /** The trace before the camera. */
+  private target: ReturnType<Traces['update']> = null;
+  private shooting = false;
   readonly clocks: Clocks;
   /** The drinks fridge of the canteen hums. */
   fridgeOn = true;
@@ -175,7 +185,7 @@ export class MaktabGame {
     this.looseSign.rotation.y = 1.2;
     this.looseSign.visible = false;
     this.girlHolder.visible = false;
-    this.scene.add(this.looseSign, this.girlHolder, this.things.group, this.extra);
+    this.scene.add(this.looseSign, this.girlHolder, this.things.group, this.traces.group, this.extra);
     this.clocks = new Clocks(this.school.loose, this.scene);
     this.makeChalk();
     this.school.night.patch(this.scene);
@@ -223,6 +233,8 @@ export class MaktabGame {
         .then((p) => {
           this.girl = p;
           this.girlHolder.add(p.root);
+          p.update(0.01);
+          this.traces.shadow(this.renderer, p.root);
           this.school.night.patch(p.root);
         })
         .catch(() => undefined),
@@ -287,6 +299,20 @@ export class MaktabGame {
     if (this.ringT >= 0) this.answer();
   }
 
+  /** E or the button: answer the telephone, else photograph what is before the camera. */
+  act(): void {
+    if (this.ringT >= 0) return this.answer();
+    const t = this.target;
+    if (!t || this.shooting || this.phase !== 'playing') return;
+    this.shooting = true;
+    this.cb.onCamera(false);
+    this.after(t.open?.(this) ?? 0, () => this.photograph(t));
+  }
+
+  get photos() {
+    return this.traces.found;
+  }
+
   dispose(): void {
     this.disposed = true;
     cancelAnimationFrame(this.raf);
@@ -300,6 +326,12 @@ export class MaktabGame {
   // ---------------------------------------------------------------- runs
   private resetRun() {
     this.setChange(null);
+    this.traces.found = {};
+    this.traces.place(this, 'K', false);
+    this.target = null;
+    this.shooting = false;
+    this.cb.onCamera(false);
+    this.cb.onPhotos({}, null);
     this.timers = [];
     this.lines = [];
     this.line = null;
@@ -351,12 +383,15 @@ export class MaktabGame {
     this.told = s.told.slice();
     this.mistakes = s.mistakes;
     this.rooms = s.rooms.slice();
+    this.traces.found = { ...s.photos };
+    this.cb.onPhotos(this.traces.found, null);
     this.setRoute(routeFor(this.count, this.rooms));
     this.playedBefore = s.seconds;
     this.hasKey = true;
     this.cb.onKey(true);
     this.guided = true;
     this.locked = false;
+    this.traces.place(this, this.route, true);
     this.enterCorridorFromAbove();
     this.place(28.4, F2 + 1.75, -6.7, Math.PI, -0.1);
   }
@@ -453,7 +488,9 @@ export class MaktabGame {
   }
 
   private judge(forward: boolean) {
-    const right = forward === !this.change;
+    // back from one of her traces: nothing is lost, and nothing is won
+    const spared = !forward && !this.change && this.traces.noticed;
+    const right = !spared && forward === !this.change;
     if (this.change && !this.seen.includes(this.change.id)) this.seen.push(this.change.id);
     if (right) {
       this.count++;
@@ -475,6 +512,9 @@ export class MaktabGame {
       const next = met ? pickChange(this.seen, this.count, this.plain, this.route, this) : null;
       this.plain = next ? 0 : this.plain + 1;
       this.setChange(next);
+    } else if (spared) {
+      this.setRoute(routeFor(this.count, this.rooms));
+      this.plain = 1;
     } else {
       this.mistakes++;
       this.count = checkpointFor(this.count);
@@ -487,8 +527,74 @@ export class MaktabGame {
       const l = this.count ? [MARK_LINE] : [MISTAKE_LINES[Math.min(this.mistakes - 1, MISTAKE_LINES.length - 1)]];
       this.after(2.4, () => this.say(l));
     }
+    this.traces.place(this, this.route, !this.change && this.count > 0);
+    this.target = null;
+    this.keep();
+  }
+
+  private keep() {
     const cp = checkpointFor(this.count);
-    if (cp > 0) saveStory({ checkpoint: cp, seen: this.seen, told: this.told, mistakes: this.mistakes, seconds: this.seconds(), rooms: this.rooms });
+    if (cp > 0) saveStory({ checkpoint: cp, seen: this.seen, told: this.told, mistakes: this.mistakes, seconds: this.seconds(), rooms: this.rooms, photos: this.traces.found });
+  }
+
+  /** A close picture of the trace from where you stand, lit by the flash of the telephone. */
+  private photograph(t: NonNullable<ReturnType<Traces['update']>>) {
+    this.shooting = false;
+    this.target = null;
+    if (t.id in this.traces.found) return;
+    const c = this.camera;
+    const el = this.renderer.domElement;
+    const arm = this.player?.arm.visible ?? false;
+    const body = this.player?.body.root.visible ?? false;
+    if (this.player) this.player.arm.visible = this.player.body.root.visible = false;
+    const { fov, aspect } = c;
+    const light = this.torch.intensity;
+    const d = c.position.distanceTo(t.at);
+    c.lookAt(t.at);
+    c.fov = THREE.MathUtils.radToDeg(2 * Math.atan(t.size / 2 / d));
+    c.aspect = 1;
+    c.updateProjectionMatrix();
+    c.updateMatrixWorld(true);
+    this.torch.intensity = d > 6 ? 0 : 1 + d * 0.35;
+    this.school.cull(c, this.pos, 0);
+    const side = Math.min(el.width, el.height, 480);
+    const ratio = this.renderer.getPixelRatio();
+    this.renderer.setViewport(0, 0, side / ratio, side / ratio);
+    this.renderer.render(this.scene, c);
+    const out = document.createElement('canvas');
+    out.width = out.height = 300;
+    out.getContext('2d')!.drawImage(el, 0, el.height - side, side, side, 0, 0, 300, 300);
+    this.renderer.setViewport(0, 0, el.width / ratio, el.height / ratio);
+    Object.assign(c, { fov, aspect });
+    c.updateProjectionMatrix();
+    this.torch.intensity = light;
+    if (this.player) {
+      this.player.arm.visible = arm;
+      this.player.body.root.visible = body;
+    }
+    this.applyCamera();
+    this.audio.play('shutter', { vol: 0.55 });
+    this.traces.found[t.id] = out.toDataURL('image/jpeg', 0.82);
+    this.cb.onPhotos({ ...this.traces.found }, t.id);
+    const lines = [CLUE_THOUGHTS[t.id]];
+    if (!this.told.includes(TRACE_SEEN)) {
+      this.told.push(TRACE_SEEN);
+      lines.push(TRACE_TOLD);
+    }
+    this.after(1.1, () => this.whenQuiet(() => this.say(lines)));
+    this.keep();
+  }
+
+  private whenQuiet(fn: () => void) {
+    if (this.line || this.ringT >= 0 || this.callStart >= 0) this.after(1, () => this.whenQuiet(fn));
+    else fn();
+  }
+
+  private updateTraces(dt: number) {
+    const t = this.traces.update(this, dt);
+    if (this.shooting) return;
+    if (!!t !== !!this.target) this.cb.onCamera(!!t && this.ringT < 0);
+    this.target = t;
   }
 
   private tell(l: Line[] | 'sms') {
@@ -740,6 +846,7 @@ export class MaktabGame {
       this.updateStory(dt);
       this.change?.tick?.(this, dt);
       this.updateDread(dt);
+      this.updateTraces(dt);
     }
     const night = this.school.night;
     if (this.blink > 0) this.blink -= dt;
@@ -819,6 +926,10 @@ export class MaktabGame {
       this.cb.onGuide(true);
       this.after(7, () => this.cb.onGuide(false));
     }
+  }
+
+  get loopArea() {
+    return this.inLoopArea();
   }
 
   private inLoopArea() {
@@ -1110,7 +1221,7 @@ export class MaktabGame {
     if (this.phase !== 'playing') return;
     if (e.code === 'Escape') this.pause();
     if (e.code === 'Space' || e.code === 'Enter') this.skipLine();
-    if (e.code === 'KeyE') this.answerPhone();
+    if (e.code === 'KeyE' && !e.repeat) this.act();
     if (e.code === 'KeyF' && !e.repeat) this.toggleTorch();
   };
   private onKeyUp = (e: KeyboardEvent) => this.keys.delete(e.code);
@@ -1203,7 +1314,7 @@ export class MaktabGame {
     this.requestLock();
     this.startedAt = performance.now();
     this.setPhase('playing');
-    this.resumeRun({ checkpoint: count, seen: [], told: [0], mistakes: 0, seconds: 0, rooms: [] });
+    this.resumeRun({ checkpoint: count, seen: [], told: [0], mistakes: 0, seconds: 0, rooms: [], photos: {} });
   }
 
   force(id: string | null): void {

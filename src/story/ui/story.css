@@ -144,6 +144,28 @@
 .st-fade { animation: st-fade 0.4s ease both; }
 @keyframes st-fade { from { opacity: 0; } }
 
+/* ---- photographs of the traces */
+.st-shoot { position: absolute; z-index: 32; left: 50%; top: 62%; translate: -50% 0; display: flex; align-items: center; gap: 10px; padding: 6px; }
+.st-shoot .st-round { width: 66px; height: 66px; }
+.st-print { position: relative; display: block; width: 100%; aspect-ratio: 783 / 908; background: url("./art/print.webp") 0 0 / 100% 100%; filter: drop-shadow(0 3px 5px rgba(20, 12, 6, 0.55)); }
+.st-print img { position: absolute; left: 6.4%; top: 6%; width: 87%; height: 75.2%; object-fit: cover; }
+.st-print.is-empty { background: none; filter: none; }
+.st-print.is-empty::after { content: ""; position: absolute; inset: 7% 7% 12%; border: 1.5px dashed rgba(60, 46, 34, 0.38); border-radius: 2px; }
+.st-flash { position: absolute; inset: 0; background: #fff; animation: st-flash 0.5s ease-out both; }
+@keyframes st-flash { from { opacity: 0.85; } to { opacity: 0; } }
+.st-drop { position: absolute; right: max(22px, 4vw); top: 50%; width: clamp(130px, 34vh, 250px); margin-top: calc(clamp(130px, 34vh, 250px) * -0.58); animation: st-drop 3.8s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes st-drop {
+  0% { opacity: 0; transform: translate(-30vw, 6vh) rotate(-9deg) scale(1.25); }
+  14%, 82% { opacity: 1; transform: rotate(3deg); }
+  100% { opacity: 0; transform: translateY(26vh) rotate(7deg); }
+}
+.st-album { grid-column: 1 / -1; align-self: center; display: grid; grid-template-columns: repeat(5, 1fr); gap: calc(var(--bh) * 0.03) calc(var(--bh) * 0.028); list-style: none; margin: 0; padding: 5% 8% 0 11%; }
+.st-album button { display: block; width: 100%; }
+.st-album button:hover .st-print, .st-album button:focus-visible .st-print { transform: scale(1.05); }
+.st-big { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2.5vh; background: rgba(4, 6, 9, 0.86); }
+.st-big .st-print { width: min(58vh, 74vw); }
+.st-big-text { max-width: 680px; padding: 0 20px; text-align: center; text-wrap: balance; font-style: italic; font-size: clamp(19px, 3vh, 26px); color: var(--paper); }
+
 /* ---- loading */
 .st-load { position: absolute; left: max(28px, 5vw); right: max(28px, 5vw); bottom: max(26px, 8vh); display: flex; align-items: flex-end; gap: clamp(18px, 3vw, 40px); }
 .st-load .st-card { flex: none; width: clamp(110px, 34vh, 260px); rotate: -2deg; }
@@ -169,6 +191,7 @@
   .st-book { --bh: min(88vh, 138vw); width: calc(var(--bh) * 0.674); aspect-ratio: auto; grid-template-columns: 1fr; grid-template-rows: auto 1fr; align-content: start; background-size: 200% 100%; font-size: clamp(21px, calc(var(--bh) * 0.05), 36px); }
   .st-leaf { padding: 27% 9% 0 38%; }
   .st-leaf + .st-leaf { padding: 10% 9% 0 38%; }
+  .st-album { grid-template-columns: repeat(3, 1fr); padding: 8% 9% 0 20%; align-self: start; }
   .st-caption { padding-inline: 20px; padding-bottom: 20vh; }
   .st-note { flex-direction: column; gap: 10px; padding-block: 14px; align-items: flex-start; }
   .st-load { flex-direction: column; align-items: flex-start; }
@@ -186,4 +209,5 @@
 @media (prefers-reduced-motion: reduce) {
   .st-bg-b, .st-bell, .st-in, .st-fade, .st-book, .st-ring { animation: none; }
   .st-item span, .st-item::before, .st-bg { transition: none; }
+  .st-flash { display: none; }
 }

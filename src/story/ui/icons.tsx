@@ -1,6 +1,7 @@
 import type { CSSProperties, SVGProps } from 'react';
 import back from './art/i-back.webp';
 import bell from './art/i-bell2.webp';
+import camera from './art/i-camera.webp';
 import clock from './art/i-clock.webp';
 import down from './art/i-down.webp';
 import key from './art/i-key.webp';
@@ -12,7 +13,7 @@ import torch from './art/i-torch.webp';
 import up from './art/i-up.webp';
 
 /** Painted brass icons of the story game. */
-const ART = { back, bell, clock, down, key, leave, lock, pause, phones, torch, up };
+const ART = { back, bell, camera, clock, down, key, leave, lock, pause, phones, torch, up };
 
 export function Icon({ name, size = 26, className = '', style }: { name: keyof typeof ART; size?: number; className?: string; style?: CSSProperties }) {
   return <img src={ART[name]} alt="" draggable={false} width={size} height={size} className={`st-icon ${className}`} style={style} />;

@@ -3,6 +3,7 @@ import { makePaper, makePrints } from '../navbatchi/canvasArt';
 import { loadProp } from '../navbatchi/models';
 import { buildPlant, createPropMaterials } from '../navbatchi/props';
 import { F2 } from './levels';
+import type { MaktabGame } from './MaktabGame';
 import { canvasTex as tex, std } from './paint';
 
 const flat = (map: THREE.Texture, p: THREE.MeshStandardMaterialParameters = {}) => std({ map, transparent: true, depthWrite: false, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, ...p });
@@ -305,6 +306,27 @@ export class Things {
 
   setPosterDay(right: boolean): void {
     (this.poster.material as THREE.MeshStandardMaterial).map = this.posterMaps[right ? 0 : 1];
+  }
+
+  /** One of the lower lockers of the east bank stands a little open; gives the place of its hinge. */
+  setLocker(g: MaktabGame, at: number | null): THREE.Matrix4 | null {
+    const bank = g.school.loose.take('lockersE');
+    const parts = bank.children.slice(1) as THREE.InstancedMesh[];
+    const hinge = new THREE.Matrix4();
+    for (const k of parts) {
+      k.userData.closed ??= k.instanceMatrix.array.slice();
+      k.instanceMatrix.array.set(k.userData.closed as Float32Array);
+      if (at !== null) {
+        k.getMatrixAt(at, hinge);
+        k.setMatrixAt(at, hinge.multiply(new THREE.Matrix4().makeRotationY(-0.34)));
+      }
+      k.instanceMatrix.needsUpdate = true;
+    }
+    if (at === null) {
+      g.school.loose.put('lockersE');
+      return null;
+    }
+    return hinge.premultiply(bank.matrixWorld);
   }
 
   setNumbers(right: boolean): void {
