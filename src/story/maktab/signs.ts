@@ -300,7 +300,7 @@ export function routeSigns(f2: number): { group: THREE.Group; show: (route: stri
     group.add(s);
   };
   // on the bridge: on to the room, or back to the stairs
-  put(sign('ahead', 'ahead', 'door', 'stairs'), -41, 0, Math.PI / 2, 'LZ');
+  put(sign('ahead', 'ahead', 'door', 'stairs'), -37.6, 0, Math.PI / 2, 'LZ');
   // in the way along the left block: down it to the library; coming back, left to the bridge
   put(sign('ahead', 'left', 'door', 'stairs'), -47.8, -3, 0, 'L');
   // inside the library, over the door you came in by
