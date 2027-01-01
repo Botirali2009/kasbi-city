@@ -948,7 +948,8 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
   let avatarShadows = false;
   const avatarLoader = createNpcAvatarLoader(() => avatarShadows);
   const STUDENT_M = ['student_m1', 'student_m2'];
-  const STUDENT_F = ['student_f1', 'student_f2'];
+  // the graduate girls: one model of our own (public/models/npc/bitiruvchi_2027.glb)
+  const STUDENT_F = ['graduate'];
   const TEACHER_M = ['teacher_m1', 'teacher_m2'];
   const TEACHER_F = ['teacher_f1', 'teacher_f2'];
   let mCount = 0;
@@ -990,8 +991,8 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
     const act = a.active;
     if (a.transitionQueue.length > 0 || speed > 0.25) {
       if (act.kind === 'sweep' && speed < 0.25) return { state: 'dust', timeScale: 1 };
-      // The walk clip covers about 1.3 m/s; match the feet to the ground speed.
-      return { state: 'walk', timeScale: THREE.MathUtils.clamp(speed / 1.3, 0.55, 1.8) };
+      // Match the feet to the ground speed: each walk clip covers its own speed.
+      return { state: 'walk', timeScale: THREE.MathUtils.clamp(speed / (a.avatar?.walkSpeed ?? 1.3), 0.55, 1.8) };
     }
     // The wave is a standing motion: people on benches and at desks keep sitting.
     if (a.waveTimer > 0 && act.kind !== 'sitBench' && act.kind !== 'sitDesk') return { state: 'wave', timeScale: 1 };

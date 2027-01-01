@@ -30,6 +30,8 @@ export interface NpcAvatarRig {
   pendingDt: number;
   /** Up close the detailed skin replaces the light one on the same skeleton (downloaded on first use). */
   setNear: (near: boolean) => void;
+  /** Ground speed, m/s, that the walk clip covers at its own pace. */
+  walkSpeed: number;
 }
 
 const BASE = '/models/npc/';
@@ -56,6 +58,19 @@ const DOPPI_FIT: Record<string, { up: number; fwd: number; scale: number }> = {
   teacher_m1: { up: 0.166, fwd: 0.007, scale: 1.02 },
   teacher_m2: { up: 0.147, fwd: 0.015, scale: 1.02 },
   janitor: { up: 0.158, fwd: 0.007, scale: 1.02 },
+};
+
+/**
+ * People who bring their own skeleton and clips in one file instead of the shared Rocketbox ones.
+ * The graduate girl (2027): made in Astra, Mixamo skeleton with hair bones, WebP textures, in-place clips
+ * Idle, Walk, Talk, Sit, Wave; 1.62 m, facing +Z. One file for every graduate girl on the map.
+ */
+const OWN: Record<string, { file: string; clips: Record<NpcAvatarState, string>; walkSpeed: number }> = {
+  graduate: {
+    file: 'npc/bitiruvchi_2027',
+    clips: { walk: 'Walk', idle: 'Idle', sitTable: 'Sit', sitChair: 'Sit', talk: 'Talk', listen: 'Idle', wave: 'Wave', present: 'Talk', look: 'Idle', dust: 'Idle' },
+    walkSpeed: 1.25,
+  },
 };
 
 /** Hip height the clips were recorded at, in the model's own centimetres. */
@@ -119,7 +134,59 @@ export function createNpcAvatarLoader(castShadow: () => boolean) {
     return p;
   };
 
+  /** One file with its own clips: the same model for everybody who asks for it, each with a skeleton of their own. */
+  const own = new Map<string, Promise<{ scene: THREE.Object3D; clips: THREE.AnimationClip[] } | null>>();
+  const requestOwn = (req: NpcAvatarRequest, spec: (typeof OWN)[string]): void => {
+    let p = own.get(spec.file);
+    if (!p) {
+      p = loader
+        .loadAsync(`${ROOT}${spec.file}.glb`)
+        .then((g) => {
+          g.scene.traverse((o) => {
+            const mesh = o as THREE.Mesh;
+            if (!mesh.isMesh) return;
+            owned.push(mesh.geometry);
+            for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+              owned.push(m);
+              const sm = m as THREE.MeshStandardMaterial;
+              for (const t of [sm.map, sm.normalMap, sm.roughnessMap, sm.metalnessMap]) if (t) owned.push(t);
+              sm.envMapIntensity = 0.55;
+            }
+          });
+          return { scene: g.scene, clips: g.animations };
+        })
+        .catch(() => null);
+      own.set(spec.file, p);
+    }
+    void p.then((src) => {
+      if (disposed || !src) return;
+      const object = cloneSkinned(src.scene);
+      const shadow = castShadow();
+      object.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(object);
+      const modelHeight = Math.max(0.5, box.max.y - box.min.y);
+      object.traverse((o) => {
+        const mesh = o as THREE.SkinnedMesh;
+        if (!mesh.isSkinnedMesh) return;
+        mesh.castShadow = shadow;
+        mesh.receiveShadow = false;
+        mesh.updateMatrixWorld(true);
+        const toMesh = mesh.matrixWorld.clone().invert().multiply(object.matrixWorld);
+        mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, modelHeight * 0.5, 0), modelHeight * 0.95).applyMatrix4(toMesh);
+      });
+      const mixer = new THREE.AnimationMixer(object);
+      const actions = new Map<NpcAvatarState, THREE.AnimationAction>();
+      for (const state of Object.keys(spec.clips) as NpcAvatarState[]) {
+        const clip = src.clips.find((c) => c.name === spec.clips[state]);
+        if (clip) actions.set(state, mixer.clipAction(clip));
+      }
+      req.onReady({ object, mixer, actions, current: null, modelHeight, pendingDt: 0, setNear: () => undefined, walkSpeed: spec.walkSpeed });
+    });
+  };
+
   const request = (req: NpcAvatarRequest): void => {
+    const spec = OWN[req.model];
+    if (spec) return requestOwn(req, spec);
     void Promise.all([loadModel(`npc/${req.model}.lo`), loadClips(), DOPPI_FIT[req.model] ? loadModel(DOPPI) : null])
       .then(([base, clips, doppi]) => {
         if (disposed || !base) return;
@@ -201,7 +268,7 @@ export function createNpcAvatarLoader(castShadow: () => boolean) {
           const seated = state === 'sitTable' || state === 'sitChair';
           actions.set(state, mixer.clipAction(short ? clipForLegs(clip, seated ? (legs + 1) / 2 : legs) : clip));
         });
-        req.onReady({ object, mixer, actions, current: null, modelHeight, pendingDt: 0, setNear });
+        req.onReady({ object, mixer, actions, current: null, modelHeight, pendingDt: 0, setNear, walkSpeed: 1.3 });
       })
       .catch(() => {
         // Keep the procedural body when a model cannot load.
