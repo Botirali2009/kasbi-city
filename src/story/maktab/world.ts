@@ -7,7 +7,7 @@ import { createMaterialLibrary, type MaterialLibrary } from '../../engine/materi
 import { SceneOptimizer } from '../../engine/optimizer';
 import { buildSchoolShell, registerSchoolCulling, type SchoolShell } from '../../engine/schoolShell';
 import type { QualityPreset } from '../../types/scene';
-import { makeBarrier, makeNumberBoard, type Barrier, type NumberBoard } from './dressing';
+import { lockedDoors, makeBarrier, makeNumberBoard, type Barrier, type NumberBoard } from './dressing';
 import { bakeStatic, DoorBatch } from './batch';
 import { Loose } from './loose';
 import { Hall } from './hall';
@@ -146,6 +146,9 @@ export class NightSchool {
       centralDown: makeBarrier(b, 'x', 4.15, 6.4, -2.75, F2, 1),
     };
     this.barriers.spine.set(true);
+    // at night the guard has locked the way out at the back and both side doors of the way to the sports hall
+    for (const [x0, x1, z, h] of [[-1, 1, -21.35, 2.4], [35.75, 37.25, 1.85, 2.3], [35.75, 37.25, -1.85, 2.3]])
+      scene.add(lockedDoors(b, x0, x1, z, F1, h, this.mats.doorWood));
     for (const k of Object.values(this.barriers)) scene.add(k.group);
 
     this.library = new Library(this.shell.zoneTargets.library!, b);

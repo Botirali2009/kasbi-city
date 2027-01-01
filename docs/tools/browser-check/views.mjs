@@ -41,6 +41,9 @@ const views = [
   ['east-up-2', 28.5, F2 + 1.0, -4.7, -0.7, 0.35],
   ['look-down', 10, F2, 0, Math.PI / 2, -1.35],
   ['corridor-far', 20, F2, 0, Math.PI / 2, -0.02],
+  // the locked doors out of the ground floor
+  ['door-back', 0, F1, -15.5, 0, -0.05],
+  ['door-east-link', 36.5, F1, -0.6, Math.PI, -0.05],
   // the way round through the left block, to the library and the hall, and back
   ['lib-bridge', -36, F2, 0, Math.PI / 2, -0.02],
   ['lib-turn', -47.8, F2, 2.5, 0, -0.02],
