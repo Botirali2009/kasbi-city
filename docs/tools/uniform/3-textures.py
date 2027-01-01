@@ -14,10 +14,10 @@ BOLD = '/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf'
 REG = json.load(open(__file__.rsplit('/', 1)[0] + '/regions.json'))
 rng = np.random.default_rng(11)
 N = 1024
-C, R, M = np.full((N, N, 3), 0.5), np.full((N, N), 0.8), np.zeros((N, N))
+C, R, M, A = np.full((N, N, 3), 0.5), np.full((N, N), 0.8), np.zeros((N, N)), np.ones((N, N))
 NX, NY = np.zeros((N, N)), np.zeros((N, N))
 hexc = lambda s: (np.array([int(s[i:i + 2], 16) for i in (0, 2, 4)]) / 255)
-NAVY, WINE, WHITE, CREAM = hexc('1c2439'), hexc('74182b'), hexc('f1f1ee'), hexc('ede3cf')
+NAVY, WINE, WHITE, CREAM = hexc('1c2439'), hexc('74182b'), hexc('f5f5f3'), hexc('ede3cf')
 
 
 def smooth(x, a, b):
@@ -40,10 +40,10 @@ def draw(w, h, f, k=4):
     return np.asarray(im.resize((w, h), Image.LANCZOS), float) / 255
 
 
-def put(name, c, r, hg, m=0.0, k=0.5, extra=None):
+def put(name, c, r, hg, m=0.0, k=0.5, extra=None, a=1.0):
     x, y, w, h = REG[name]
     s = np.s_[y:y + h, x:x + w]
-    C[s], R[s], M[s] = c, r, m
+    C[s], R[s], M[s], A[s] = c, r, m, a
     gy, gx = np.gradient(blur(hg, 0.5) if np.ndim(hg) else np.zeros((h, w)))
     NX[s], NY[s] = -gx * k, gy * k
     if extra is not None:
@@ -57,7 +57,7 @@ def grid(name):
 
 def cloth(h, w, col, fine=0.05, cloud=0.03):
     yy, xx = np.mgrid[0:h, 0:w]
-    k = 1 + fine * np.sin((xx + yy) * 2 * np.pi / 3.3) + (0.03 * noise(h, w, 0.6) if col.mean() > 0.5 else 0) + cloud * noise(h, w, 22)
+    k = 1 + fine * np.sin((xx + yy) * 2 * np.pi / 3.3) + (0.010 * noise(h, w, 0.6) if col.mean() > 0.5 else 0) + cloud * noise(h, w, 22)
     return col * k[..., None], k
 
 
@@ -101,7 +101,7 @@ for name, col in (('blouse_f', WHITE), ('blouse_b', WHITE)):
                 e = (abs(mid) - q)
                 c = c * (1 - 0.10 * np.exp(-(e / 1.3) ** 2))[..., None]
                 hg = hg + 2.5 * np.exp(-((e + 2.0) / 2.0) ** 2)
-        put(name, np.clip(c * lit[..., None], 0, 1), 0.74, hg, k=0.35, extra=fo)
+        put(name, np.clip(c * lit[..., None], 0, 1), 0.52, hg, k=0.35, extra=fo)
 # sleeve: gathers at the shoulder and above the cuff, soft folds at the elbow
 yy, xx, w, h = grid('sleeve')
 c, k = cloth(h, w, WHITE, 0.012)
@@ -117,7 +117,12 @@ for _ in range(26):
 hg = hg + 2.0 * fold
 gy, gx = np.gradient(blur(hg, 1.2))
 c = c * np.clip(1 - 0.10 * np.clip(-gy * 1.6 + abs(gx) * 0.8, -0.2, 2), 0.72, 1.04)[..., None]
-put('sleeve', np.clip(c, 0, 1), 0.74, hg + k, k=0.40)
+# thin cloth: the arm shows through a little where it lies close
+HAND = np.asarray(Image.open(f'{W}/student_f1_cf001_body_map.png').convert('RGB').crop((0, 0, int(0.205 * N), int(0.2 * N))), float).reshape(-1, 3) / 255
+SKIN = np.median(HAND[HAND.sum(1) > 1.4], 0)
+thin = 0.17 * smooth(v, 0.10, 0.22) * (1 - smooth(v, 0.80, 0.92)) * (1 - 0.55 * np.clip(fold, 0, 1)) * (0.8 + 0.2 * np.sin(u * 2 * np.pi * 2 + 1))
+c = mix(c, SKIN, thin)
+put('sleeve', np.clip(c, 0, 1), 0.50, hg + k, k=0.40)
 # cuff and collar with a narrow lace edge
 yy, xx, w, h = grid('cuff')
 c, k = cloth(h, w, WHITE, 0.012)
@@ -138,10 +143,11 @@ e = h - 1 - yy
 on = 1 - smooth(e, 58, 61)
 hole = np.exp(-(np.sin(xx * np.pi / 8) / 0.5) ** 2) * (np.exp(-((e - 14) / 5) ** 2) + np.exp(-((e - 42) / 7) ** 2))
 c = c * (1 - 0.10 * np.clip(ga, 0, 1) - 0.30 * on * hole - 0.12 * np.exp(-((e - 60) / 1.5) ** 2))[..., None]
-put('lace', np.clip(c, 0, 1), 0.76, k + 4 * ga + 3 * on * (1 - hole), k=0.35)
+edge = e - 7 * abs(np.sin(xx * np.pi / 22))  # scalloped
+put('lace', np.clip(c, 0, 1), 0.60, k + 4 * ga + 3 * on * (1 - hole), k=0.35, a=np.minimum(smooth(edge, 0, 1.5), 1 - on * smooth(hole, 0.55, 0.8)))
 
 # sash: burgundy satin with gold borders; the words run from the shoulder down to the hip, tops of the letters to the neck
-GOLD, SATIN = hexc('d9ad55'), hexc('7d1326')
+GOLD, SATIN = hexc('d9ad55'), hexc('76101f')
 
 
 def text(im, k, s, font, size, x, y, sx=1.0):
@@ -159,8 +165,8 @@ def satin(L, wd, words):
     k = 3
     im = Image.new('L', (L * k, wd * k), 0)
     if words:
-        text(im, k, 'Bitiruvchi', SCRIPT, 90, 372, wd / 2 + 1, 1.22)
-        text(im, k, '2026', SCRIPT, 62, 676, wd / 2, 1.22)
+        text(im, k, 'Bitiruvchi', SCRIPT, 96, 385, wd / 2 + 1, 1.40)
+        text(im, k, '2026', SCRIPT, 70, 735, wd / 2, 1.40)
         dr = ImageDraw.Draw(im)  # a small laurel by the shoulder
         for sg in (-1, 1):
             for q in range(7):
@@ -174,7 +180,7 @@ def satin(L, wd, words):
     g = np.maximum(g, (1 - smooth(np.hypot((xx % 13) - 6.5, d - 13), 2.0, 3.0)) * 0.9)
     sheen = 1 + 0.10 * np.sin(xx / 71 + 0.8 * np.sin(yy / 40)) + 0.05 * np.sin(xx / 23 + yy / 30) + 0.02 * np.sin(yy * 2 * np.pi / 2.7)
     c = mix(SATIN * sheen[..., None], GOLD * (1 + 0.06 * noise(wd, L, 3))[..., None], g)
-    return c, 0.36 - 0.02 * g, g * 0.85, 3 * g + 1.2 * np.sin(xx / 71)
+    return c, 0.30 - 0.02 * g, g * 0.85, 3 * g + 1.2 * np.sin(xx / 71)
 
 
 for name, words in (('sash', True), ('sash_b', False)):
@@ -182,15 +188,29 @@ for name, words in (('sash', True), ('sash_b', False)):
     c, r_, m_, hg = satin(h, w, words)
     turn = lambda a: np.rot90(a, -1)
     put(name, np.clip(turn(c), 0, 1), turn(r_), turn(hg), m=turn(m_), k=0.3)
-# pin: the year and the word on a gold plate; epaulette: gold braid with a burgundy middle
+# pin: the year cut out of gold, a ribbon with the word under it, laurel on both sides
 yy, xx, w, h = grid('pin')
-im = Image.new('L', (w * 4, h * 4), 0)
-text(im, 4, '2026', BOLD, 44, w / 2, 30)
-text(im, 4, 'BITIRUVCHI', BOLD, 18, w / 2, 64)
-g = np.asarray(im.resize((w, h), Image.LANCZOS), float) / 255
-d = np.minimum(np.minimum(xx, w - 1 - xx), np.minimum(yy, h - 1 - yy))
-g = np.maximum(g, np.exp(-((d - 5) / 1.3) ** 4))
-put('pin', mix(np.ones((h, w, 3)) * GOLD, hexc('4a2a10'), g * 0.92), 0.32, -4 * g, m=0.85 * (1 - 0.6 * g), k=0.4)
+k = 4
+im, rib, ink = (Image.new('L', (w * k, h * k), 0) for _ in range(3))
+text(im, k, '2026', BOLD, 104, w / 2, 62, 1.02)
+d = ImageDraw.Draw(im)
+for sg in (-1, 1):
+    for q in range(8):
+        a = np.radians(-62 + q * 17)
+        cx, cy = w / 2 + sg * 128 * np.cos(a), 78 - 62 * np.sin(a)
+        d.ellipse([(cx - 9) * k, (cy - 6) * k, (cx + 9) * k, (cy + 6) * k], fill=255)
+d.rectangle([70 * k, 96 * k, 230 * k, 118 * k], fill=255)
+b = [(14 + i * 272 / 40, 112 + 13 * np.sin(np.pi * i / 40)) for i in range(41)]
+poly = [(x * k, y * k) for x, y in b] + [(x * k, (y + 42) * k) for x, y in b[::-1]]
+ImageDraw.Draw(rib).polygon(poly, fill=255)
+text(ink, k, 'BITIRUVCHI', BOLD, 31, w / 2, 145, 1.10)
+im, rib, ink = (np.asarray(q.resize((w, h), Image.LANCZOS), float) / 255 for q in (im, rib, ink))
+al = np.maximum(im, rib)
+inner = blur(al, 2.0)
+c = GOLD * (0.80 + 0.35 * smooth(inner, 0.5, 1.0))[..., None]
+c = c * (1 - 0.35 * (blur(rib, 1.5) - rib).clip(0, 1) * 2)[..., None]
+c = mix(c, hexc('5b1020'), ink * 0.95)
+put('pin', np.clip(c, 0, 1), 0.28, 7 * blur(al, 1.5) + 4 * blur(rib, 1.0) - 3 * ink, m=0.8 * (1 - ink), k=0.4, a=al)
 yy, xx, w, h = grid('gold2')
 br = np.sin((xx + 2 * abs(yy - h / 2)) * 2 * np.pi / 7)
 c = GOLD * (1 + 0.16 * br)[..., None]
@@ -205,26 +225,12 @@ hemd = h - 1 - yy
 s = stitch(hemd - 22, xx) * 0.5
 c = SUIT * ((1 + soft + 0.03 * noise(h, w, 0.7)) * (1 - 0.4 * np.exp(-hemd / 2.0)))[..., None]
 put('plaid', np.clip(c, 0, 1), 0.70, noise(h, w, 0.8) * 0.6 - 1.2 * s, k=0.3)
-# hair: long strands gathered in locks, nearly black with a warm sheen
-yy, xx, w, h = grid('hair')
-wav = xx + 5 * np.sin(yy / 46 + xx / 60) + 2 * np.sin(yy / 19)
-col = np.arange(w + 40)
-fine = blur(rng.normal(0, 1, w + 40), 0.8); fine /= fine.std()
-lock = blur(rng.normal(0, 1, w + 40), 4.5); lock /= lock.std()
-at = lambda a: np.interp(wav + 15, col, a)
-st = 0.6 * at(fine) + 0.8 * at(lock)
-shine = np.exp(-((yy - 70) / 34) ** 2) * 0.35 + np.exp(-((yy - 235) / 60) ** 2) * 0.18
-c = hexc('211713') * np.clip(1 + 0.24 * st + shine, 0.35, 2)[..., None]
-c = c * (0.62 + 0.38 * smooth(yy, 0, 14))[..., None]
-put('hair', np.clip(c, 0, 1), np.clip(0.70 - 0.03 * st, 0.6, 0.8), 1.4 * at(fine) + 2.6 * at(lock), k=0.35)
 yy, xx, w, h = grid('band')
 c, k = cloth(h, w, SUIT * 0.96, 0.05)
 s = stitch(yy - 4, xx) + stitch(yy - h + 5, xx)
 put('band', mix(c, SUIT * 1.35, s * 0.5), 0.88, k * 4 + 2 * s, k=0.35)
 # legs: skin like her hands, dark shorts above the knee
 yy, xx, w, h = grid('leg')
-hand = np.asarray(Image.open(f'{W}/student_f1_cf001_body_map.png').convert('RGB').crop((0, 0, int(0.205 * N), int(0.2 * N))), float).reshape(-1, 3) / 255
-SKIN = np.median(hand[hand.sum(1) > 1.4], 0)
 knee = np.exp(-((yy / h - 0.32) / 0.05) ** 2) * np.exp(-((abs(xx / w - 0.5) - 0.5) / 0.10) ** 2)
 c = SKIN * (1 + 0.015 * noise(h, w, 9) + 0.01 * noise(h, w, 1))[..., None] * (1 - knee[..., None] * np.array([0.03, 0.08, 0.09]))
 c = mix(c, SUIT, 1 - smooth(yy / h, 0.205, 0.215))
@@ -259,7 +265,7 @@ C[y:y + h, x:x + w] = np.asarray(skin.crop((0, 0, int(0.205 * N), int(0.26 * N))
 R[y:y + h, x:x + w] = 0.62
 
 save = lambda a, f: Image.fromarray((np.clip(a, 0, 1) * 255).round().astype(np.uint8)).save(f'{W}/{f}.png')
-save(C, 'uniform_base')
+save(np.dstack([C, A]), 'uniform_base')
 save(np.stack([np.ones((N, N)), R, M], -1), 'uniform_orm')
 n = np.stack([NX, NY, np.ones((N, N))], -1)
 n /= np.linalg.norm(n, axis=2, keepdims=True)

@@ -1,8 +1,8 @@
 """Graduates' dress, step 2: python 2-girl.py <work dir> <plain|frill> [lo]
 
 White airy blouse with full gathered sleeves (plain round neck, or a high neck and frilled shoulders), black knee-length
-A-line skirt with soft folds, long loose hair in place of the pony-tail, burgundy graduate's sash with a gold epaulette and chains, a pin with a little bell,
-Mary Jane shoes. Cut from the unfolded T-shirt of the Rocketbox pupil (its uv chart is a real sewing pattern), so the
+A-line skirt with soft folds, burgundy graduate's sash with a gold epaulette and chains, a pin with a little bell,
+pumps. Cut from the unfolded T-shirt of the Rocketbox pupil (its uv chart is a real sewing pattern), so the
 weights come from the same cloth. Metres, y up, z forward, x+ her left.
 """
 import json
@@ -75,7 +75,7 @@ def outward(v, f, c=None):
 
 # ---------------------------------------------------------------- skirt profile, needed by everything above it
 SY = [0.30, 0.39, 0.48, 0.57, 0.66, 0.74, 0.80, 0.86, 0.90]
-SX, SF, SB = [0.194, 0.187, 0.178, 0.168, 0.157, 0.147, 0.137, 0.120, 0.113], [0.132, 0.129, 0.121, 0.107, 0.090, 0.086, 0.084, 0.081, 0.077], [0.160, 0.154, 0.147, 0.140, 0.132, 0.126, 0.119, 0.101, 0.094]
+SX, SF, SB = [0.156, 0.155, 0.153, 0.152, 0.149, 0.143, 0.132, 0.113, 0.106], [0.124, 0.121, 0.114, 0.103, 0.090, 0.086, 0.084, 0.081, 0.077], [0.140, 0.139, 0.138, 0.136, 0.131, 0.126, 0.118, 0.099, 0.090]
 
 
 def oval(a, y, e=2.2):
@@ -275,6 +275,7 @@ radial = lambda v, rx, rz: np.hypot(v[:, 0] / rx, (v[:, 2] - NECK[1]) / np.where
 # ---------------------------------------------------------------- blouse
 bv, bf, bs, bw, _ = torso(0.0045, ys=np.array([0.855, 0.885, 0.899, 0.909, 0.921, 0.940, 0.970, 1.0, 1.03, 1.06, 1.0868]))
 bv = loosen(bv, 0.0, 0, 0.9)
+bv[:, 0] *= lerp(bv[:, 1], [0.86, 0.93, 1.02, 1.09], [0.91, 0.91, 0.96, 1.0])  # tucked in at the waist
 if True:  # soft cloth pushed up over the waistband
     a, y = np.arctan2(bv[:, 0], bv[:, 2] + 0.02), bv[:, 1]
     puff = 0.010 * np.exp(-((y - 0.935) / 0.035) ** 2) * (1 + 0.35 * np.sin(a * 9 + 1) + 0.25 * np.sin(a * 5))
@@ -351,7 +352,18 @@ for sd, sg in (('L', 1), ('R', -1)):
     f = quads(6, N + 1)
     f = outward(v, f, np.repeat(g[:, :-1].mean(1), N + 1, 0)[f[:, 0]] * 1.0)
     add(v, f, uv, arm_w(v), 'cuff', 50)
-    CUFF = ring(1.88, 0.0312)
+    if FRILL:
+        m = 29 if LO else 57
+        aa = ang[0] + np.linspace(0, 2 * np.pi, m)
+        rows = []
+        for t, r_ in ((2.02, 0.0300), (2.07, 0.0345), (2.13, 0.0420), (2.20, 0.0500)):
+            q = frame(t)
+            wob = 0.0055 * sm(t, 2.02, 2.20) * np.sin(np.arange(m) * np.pi / 2)
+            rows.append(q[0] + (q[2] * np.cos(aa)[:, None] + q[3] * np.sin(aa)[:, None]) * (r_ + wob)[:, None])
+        v = np.concatenate(rows)
+        f = quads(4, m)
+        f = outward(v, f, np.repeat([q_.mean(0) for q_ in rows], m, 0)[f[:, 0]])
+        add(v, f, [[abs((x * 4 + 1) % 2 - 1), e] for e in (0.02, 0.35, 0.7, 0.99) for x in np.linspace(0, 1, m)], arm_w(v), 'lace', 80, 'frill')
 
 
 def stud(c, n, r, h, w, reg, seg=10):
@@ -412,7 +424,7 @@ if FRILL:
         for e in (0.0, 0.35, 0.7, 1.0):  # stands up out of the seam, then falls over the top of the sleeve
             wave = np.sin(np.arange(m) * np.pi / 2 + 0.6) * 0.0055 * e
             fan = np.c_[np.zeros(m), np.zeros(m), np.clip((c[:, 2] - c[:, 2].mean()) / 0.05, -1, 1)] * 0.010 * e
-            rows.append(c + np.c_[np.full(m, sg * 0.046 * e), np.full(m, 0.017 * np.sin(np.pi * e * 0.8) - 0.012 * e * e + 0.003), np.zeros(m)] * full[:, None] + np.c_[wave * 0.35 * sg, wave, wave * 0] * full[:, None] + fan * full[:, None] - [sg * 0.004 * (e == 0), 0, 0])
+            rows.append(c + np.c_[np.full(m, sg * 0.056 * e), np.full(m, 0.017 * np.sin(np.pi * e * 0.8) - 0.012 * e * e + 0.003), np.zeros(m)] * full[:, None] + np.c_[wave * 0.35 * sg, wave, wave * 0] * full[:, None] + fan * full[:, None] - [sg * 0.004 * (e == 0), 0, 0])
         v = np.concatenate(rows)
         f = quads(4, m)
         add(v, outward(v, f, v[f].mean(1) - [0, 1.0, 0]), [[abs((q * 4 + 1) % 2 - 1), e] for e in (0.02, 0.35, 0.7, 0.99) for q in u], np.tile(ww, (4, 1)), 'lace', 80, 'frill')
@@ -443,7 +455,7 @@ sk_v, sk_f = [], []
 top_y, hem_y = 0.905, 0.380  # the knee is at 0.409: the hem just covers it
 uv = []
 for y in ys:
-    amp = lerp(y, [0.36, 0.55, 0.72, 0.84], [0.0105, 0.0060, 0.0018, 0.0])
+    amp = lerp(y, [0.36, 0.55, 0.72, 0.84], [0.0035, 0.0025, 0.0010, 0.0])
     for i in range(M + 1):
         a = i / M * 2 * np.pi
         r = oval(a, y) + amp * (np.cos(a * 9 + 0.5 * np.sin(a * 2)) + 0.35 * np.sin(a * 4 + 1)) + 0.022 * max(0, -np.cos(a)) * sm(-y, -0.6, -0.36)
@@ -481,11 +493,11 @@ for sd, sg in (('L', 1), ('R', -1)):
     w[:, NI[f'Bip01_{sd}_Thigh']], w[:, NI[f'Bip01_{sd}_Calf']], w[:, NI[f'Bip01_{sd}_Foot']] = 1 - k, k * (1 - a), k * a
     f = quads(len(ly), M + 1)
     add(v, outward(v, f, np.repeat(np.c_[sg * cx, ly, cz], M + 1, 0)[f[:, 0]]), [[0.05 + 0.9 * i / M, j / (len(ly) - 1)] for j in range(len(ly)) for i in range(M + 1)], w, 'leg')
-    K = 0.82
+    K, first = 0.82, len(parts) - 1
     ank = np.array([sg * 0.099, 0, -0.048])
     dr, sdv = np.array([sg * np.sin(0.24), 0, np.cos(0.24)]), np.array([np.cos(0.24), 0, -sg * np.sin(0.24)])
     ds = np.array([-0.058, -0.052, -0.035, -0.012, 0.015, 0.045, 0.075, 0.105, 0.135, 0.160, 0.178, 0.188, 0.192]) * K
-    hw = lerp(ds / K, [-0.058, -0.052, -0.035, 0, 0.04, 0.09, 0.12, 0.145, 0.165, 0.18, 0.188, 0.192], [0.012, 0.022, 0.030, 0.033, 0.034, 0.040, 0.042, 0.041, 0.036, 0.028, 0.019, 0.008]) * K
+    hw = lerp(ds / K, [-0.058, -0.052, -0.035, 0, 0.04, 0.09, 0.12, 0.145, 0.165, 0.18, 0.188, 0.192], [0.012, 0.022, 0.029, 0.031, 0.031, 0.037, 0.039, 0.037, 0.030, 0.021, 0.014, 0.006]) * K
     tp = lerp(ds / K, [-0.058, -0.05, -0.03, 0, 0.03, 0.065, 0.09, 0.12, 0.15, 0.175, 0.192], [0.066, 0.092, 0.112, 0.114, 0.100, 0.080, 0.067, 0.056, 0.048, 0.040, 0.029]) * K
     bt = lerp(ds / K, [-0.058, -0.03, 0, 0.05, 0.09, 0.12, 0.16, 0.192], [0.030, 0.026, 0.025, 0.022, 0.014, 0.011, 0.012, 0.018]) * K
 
@@ -519,38 +531,17 @@ for sd, sg in (('L', 1), ('R', -1)):
     v[:, 1] = np.minimum(v[:, 1], 0.082)
     f = quads(len(v) // n, n)
     q = along(v)[f].mean(1)
-    f = f[(q < 0.098) & (v[f][:, :, 1].mean(1) > 0.028)]
+    f = f[(q < 0.110) & (v[f][:, :, 1].mean(1) > 0.028)]
     add(v, outward(v, f, axis(v)[f[:, 0]]), np.c_[(v[:, 0] * sg - 0.05) / 0.12, 0.85 + 0.1 * (v[:, 1] / 0.09)].clip(0, 1), foot_w(v), 'leg', 70)
     # shoe with a low cut front
     v, n = foot(0.0042)
-    line = lambda q: lerp(along(q) / K, [-0.07, -0.045, 0.0, 0.04, 0.075, 0.094, 0.104, 0.116], [0.080, 0.074, 0.060, 0.052, 0.050, 0.056, 0.072, 0.2]) * K
+    line = lambda q: lerp(along(q) / K, [-0.07, -0.045, 0.0, 0.04, 0.075, 0.108, 0.120, 0.134], [0.080, 0.074, 0.056, 0.044, 0.039, 0.042, 0.056, 0.2]) * K
     f = outward(v, quads(len(v) // n, n), axis(v)[quads(len(v) // n, n)[:, 0]])
     at = np.c_[v, (along(v) + 0.05) / 0.22, v[:, 1] / 0.11]
     at, f = clip(at, f, line(v) - v[:, 1])
     v = at[:, :3]
     add(v, f, at[:, 3:5].clip(0, 1), foot_w(v), 'shoe', 60)
     binding(v, f, foot_w(v), 'strap', 0.0022, 0.0009, 0.3, pick=lambda p: p[:, 1].mean() > 0.03, under=0.003, step=0.012)
-    # strap over the instep and its buckle
-    a = np.linspace(-1.75, 1.75, 15)
-    rows = []
-    for D, lift in ((0.0400, 0.0025), (0.0405, 0.0048), (0.0500, 0.0048), (0.0505, 0.0025)):
-        h, t, q = (lerp(D, ds, z) for z in (hw, tp, bt))
-        r = []
-        for x in a:
-            s, c = np.sin(x), np.cos(x)
-            m, hh = (t + q) / 2, (t - q) / 2 + lift
-            yy = c * hh if c > 0 else -abs(c) ** (2 / 3.2) * hh
-            ww = np.sign(s) * abs(s) ** (1 if c > 0 else 2 / 3.2) * (h + lift) * (1 - 0.32 * np.clip(yy / hh, 0, 1))
-            p = ank + dr * D + sdv * ww
-            p[1] = m + yy
-            r.append(p)
-        rows.append(r)
-    v = np.array(rows).reshape(-1, 3)
-    f = quads(4, 15)
-    add(v, outward(v, f, axis(v)[f[:, 0]]), [[i / 14, e] for e in (0, 0.2, 0.8, 1) for i in range(15)], foot_w(v), 'strap', 50)
-    c = np.array(rows[1][4 if sg < 0 else 10]) * 0.5 + np.array(rows[2][4 if sg < 0 else 10]) * 0.5
-    nn = c - (ank + dr * 0.045 + [0, 0.045, 0])
-    stud(c, nn, 0.0052, 0.0022, foot_w(c[None])[0], 'gold', 8)
     # sole and heel
     M = 26
     an = np.arange(M) / M * 2 * np.pi
@@ -572,6 +563,13 @@ for sd, sg in (('L', 1), ('R', -1)):
     if np.cross(t0[:, 1] - t0[:, 0], t0[:, 2] - t0[:, 0])[:, 1].sum() > 0:
         f = f[:, ::-1]
     add(bot, f, np.tile([0.5, 0.5], (M, 1)), foot_w(bot), 'sole', 40)
+
+    # low heel: the back of the foot stands a little higher
+    for i in range(first, len(parts)):
+        v = parts[i][0].copy()
+        floor = (parts[i][5] == 'sole') & (v[:, 1] < 0.002) & (along(v) < 0.020 * K)
+        v[:, 1] += 0.024 * (1 - sm(along(v), 0.022 * K, 0.105 * K)) * (1 - sm(v[:, 1], 0.10, 0.30)) * ~floor
+        parts[i] = (parts[i][0] * 0 + v, *parts[i][1:])
 
 # ---------------------------------------------------------------- the sash: right shoulder to left hip and round the back
 body_v, body_f = np.vstack([blouse_all, sk_v]), np.vstack([bf0, sk_f + len(blouse_all)])
@@ -615,7 +613,7 @@ def on_body(a, off, lift):
 
 for side in (1, -1):  # front with the words, then the back
     a = np.linspace(0, np.pi, MS // 2 + 1) * side
-    half = 0.0335 - 0.0075 * np.exp(-(a / 0.55) ** 2)  # gathered on the shoulder
+    half = 0.0405 - 0.0095 * np.exp(-(a / 0.55) ** 2)  # gathered on the shoulder
     puffed = 0.0095 * sm(abs(a), 1.7, 2.5) + 0.004 * LO * np.exp(-(a / 0.6) ** 2)  # clear of the blouse where it is pushed up over the waistband
     rows = [on_body(a, half * q, l + puffed) for q, l in ((-1, 0.0022), (-0.94, 0.0048), (0, 0.0056), (0.94, 0.0048), (1, 0.0022))]
     c = rows[2]
@@ -627,12 +625,12 @@ for side in (1, -1):  # front with the words, then the back
     uv = [[q, x] for q in (0.0, 0.03, 0.5, 0.97, 1.0) for x in L / L[-1]]
     add(v, outward(v, f, np.tile(MID - [0, 0, 0.02], (len(f), 1))), uv, bw[cKDTree(blouse_all).query(v)[1]], 'sash' if side > 0 else 'sash_b', 80, 'sash')
 # two loose ends from the hip, one over the other
-for q, (a0, ln, lift, tilt) in enumerate(((0.86, 0.135, 0.0170, 0.06), (1.04, 0.105, 0.0140, -0.04))):
+for q, (a0, ln, lift, tilt) in enumerate(((0.84, 0.190, 0.0170, 0.06), (1.04, 0.150, 0.0140, -0.04))):
     g = []
     for e in np.linspace(0, 1, 8):
         for t in (-1, -0.35, 0.35, 1):
             y = 0.887 - e * (ln + 0.020 * t * (1 if q == 0 else -1))
-            aa = a0 + tilt * e + t * 0.030 / 0.16 * (0.75 + 0.25 * min(e * 4, 1))
+            aa = a0 + tilt * e + t * 0.036 / 0.16 * (0.75 + 0.25 * min(e * 4, 1))
             r = oval(aa, y) + lift + 0.012 * sm(-y, -0.86, -0.70) + 0.0025 * np.cos(t * 4 + e * 5 + q)
             g.append([np.sin(aa) * r, y, np.cos(aa) * r])
     v = np.array(g)
@@ -658,130 +656,99 @@ ey = np.array([-0.93, -0.36, 0])  # out along the shoulder
 ez = np.cross(ey, ex); ez *= np.sign(ez[1])
 ew = near_t((top_ + ey * 0.006)[None])[0]
 ec = top_ + ey * 0.004 + ez * 0.001
-box(ec, ex * 0.019, ey * 0.040, ez * 0.0022, 'gold2', ew, 'pin')
-if not LO:
-    for k, (sag, out_) in enumerate(((0.030, 0.020), (0.046, 0.028), (0.062, 0.034))):
+box(ec, ex * 0.023, ey * 0.047, ez * 0.0022, 'gold2', ew, 'pin')
+if True:
+    for k, (sag, out_) in enumerate(((0.046, 0.028), (0.068, 0.035)) if LO else ((0.030, 0.020), (0.046, 0.028), (0.062, 0.034), (0.076, 0.038))):
         t = np.linspace(-1, 1, 15)
         c = ec + ey * 0.036 + np.outer(t, ex) * (0.030 + 0.006 * k) + ex * 0.010
         c = c + np.outer(1 - t ** 2, ey * out_ + [0, -sag, 0]) + np.outer(1 - t ** 2, [-0.006, 0, 0])
         tg = np.gradient(c, axis=0); tg /= np.linalg.norm(tg, axis=1, keepdims=True)
         n1 = np.cross(tg, ey); n1 /= np.linalg.norm(n1, axis=1, keepdims=True)
         n2 = np.cross(tg, n1)
-        v = np.concatenate([c + (n1 * np.cos(x) + n2 * np.sin(x)) * 0.0017 for x in np.arange(4) / 3 * 2 * np.pi])
+        v = np.concatenate([c + (n1 * np.cos(x) + n2 * np.sin(x)) * 0.0021 for x in np.arange(4) / 3 * 2 * np.pi])
         f = quads(4, 15)
         arm_ = arm_w(c); kk = (0.55 * (1 - t ** 2))[:, None]
         add(v, outward(v, f, np.tile(c, (4, 1))[f[:, 0]]), [[0.1 + 0.8 * j / 14, 0.05 + 0.1 * r] for r in range(4) for j in range(15)], np.tile(ew * (1 - kk) + arm_ * kk, (4, 1)), 'gold2', 80, 'chain')
+if FRILL:  # two ruffles down the front, flat where the sash lies on them
+    for sg in (1, -1):
+        m = 25 if LO else 49
+        y = np.linspace(1.138, 0.935, m)
+        rows = []
+        for e in (0.0, 0.5, 1.0):
+            x = sg * (0.012 + 0.027 * e * (1 + 0.10 * np.sin(np.arange(m) * np.pi / 2)))
+            z = fz_all(np.c_[x, y])
+            p = np.c_[x, y, z]
+            free = sm(abs((p - MID) @ UPW), 0.040, 0.056)
+            p[:, 2] += 0.0030 + (0.010 * e + 0.0045 * e * np.sin(np.arange(m) * np.pi / 2)) * free
+            rows.append(p)
+        v = np.concatenate(rows)
+        ok = ~np.isnan(v).any(1)
+        f = quads(3, m)
+        f = f[ok[f].all(1)]
+        v = np.nan_to_num(v)
+        f = outward(v, f, v[f].mean(1) - [0, 0, 1.0])
+        add(v, f, [[abs((q * 3 + 1) % 2 - 1), e] for e in (0.02, 0.5, 0.99) for q in np.linspace(0, 1, m)], near_t(v), 'lace', 80, 'frill')
 # ---------------------------------------------------------------- pin where a pocket badge goes: year, bow and a little bell
 z_ = lambda x, y: float(fz_all(x, y))
-pc = np.array([0.070, 1.075, 0]); pc[2] = z_(pc[0], pc[1])
+pc = np.array([0.069, 1.082, 0]); pc[2] = z_(pc[0], pc[1])
 nz = np.cross([0.01, 0, z_(0.075, 1.075) - z_(0.065, 1.075)], [0, 0.01, z_(0.07, 1.08) - z_(0.07, 1.07)]); nz /= np.linalg.norm(nz)
 ux = np.cross([0, 1.0, 0], nz); ux /= np.linalg.norm(ux)
 uy = np.cross(nz, ux)
 pw_ = near_t(pc[None])[0]
-box(pc + nz * 0.0035, ux * 0.0205, uy * 0.0125, nz * 0.0020, 'pin', pw_, 'pin', 0.93)
+q = [pc + ux * x * 0.037 + uy * y * 0.0235 for y in (1, 0, -1) for x in (-1, -0.5, 0, 0.5, 1)]
+v = np.array([[p[0], p[1], max(z_(p[0], p[1]) + 0.005, (pc + nz * 0.004)[2] - 0.006)] for p in q])
+f = quads(3, 5)
+add(v, outward(v, f, np.tile(pc - nz, (len(f), 1))), [[(x + 1) / 2, (1 - y) / 2] for y in (1, 0, -1) for x in (-1, -0.5, 0, 0.5, 1)], np.tile(pw_, (15, 1)), 'pin', 80, 'pin')
 for sg in (-1, 1):  # bow under it
-    c = pc - uy * 0.0155 + nz * 0.004
-    v = np.array([c + ux * sg * x + uy * y + nz * z for x, y, z in ((0, 0.002, 0.002), (0, -0.002, 0.002), (0.017, 0.0075, 0.0035), (0.017, -0.0065, 0.0035), (0.009, 0, 0.0065), (0.002, -0.002, 0.001), (0.009, -0.026, 0.002), (0.016, -0.022, 0.002), (0.005, 0.001, 0.001))])
+    c = pc - uy * 0.0295 + nz * 0.006
+    v = np.array([c + (ux * sg * x + uy * y) * 1.45 + nz * z * 1.2 for x, y, z in ((0, 0.002, 0.002), (0, -0.002, 0.002), (0.017, 0.0075, 0.0035), (0.017, -0.0065, 0.0035), (0.009, 0, 0.0065), (0.002, -0.002, 0.001), (0.009, -0.026, 0.002), (0.016, -0.022, 0.002), (0.005, 0.001, 0.001))])
     f = np.array([[0, 4, 2], [0, 1, 4], [1, 3, 4], [2, 4, 3], [5, 6, 7], [5, 7, 8]])
     add(v, outward(v, f, np.tile(c - nz, (len(f), 1))), [[0.5 + 0.2 * (q % 2), 0.3 + 0.04 * q] for q in range(9)], np.tile(pw_, (9, 1)), 'sash_b', 40, 'pin')
-bc = pc - uy * 0.023 + nz * 0.0095
+bc = pc - uy * 0.040 + nz * 0.0125
 pr = [(0.0008, 0.004), (0.0032, 0.0025), (0.0042, -0.001), (0.0052, -0.0055), (0.0075, -0.0085), (0.0070, -0.0092), (0.0005, -0.0070)]
-v = np.array([bc + (ux * np.cos(x) + nz * np.sin(x)) * r_ + uy * y for r_, y in pr for x in np.arange(9) / 8 * 2 * np.pi])
+v = np.array([bc + ((ux * np.cos(x) + nz * np.sin(x)) * r_ + uy * y) * 1.25 for r_, y in pr for x in np.arange(9) / 8 * 2 * np.pi])
 f = quads(len(pr), 9)
 add(v, outward(v, f, np.tile(bc - uy * 0.003, (len(f), 1))), [[0.3 + 0.3 * j / 8, 0.62 + 0.3 * i / 6] for i in range(len(pr)) for j in range(9)], np.tile(pw_, (len(v), 1)), 'gold2', 50, 'pin')
 
-# ---------------------------------------------------------------- long hair, parted in the middle, falling behind the shoulders
-h = d['prims']['cf001_head']
-hp, hu = np.array(h['pos']), np.array(h['uv'])
-tail = (hu[:, 0] > 0.52) & (hu[:, 1] > 0.6) & (hp[:, 2] < -0.10)
-ear = (abs(hp[:, 0]) > 0.068) & (hp[:, 1] < 1.35) & (hp[:, 2] < 0)
-HC = np.array([0, 1.335, -0.045])
-sc = hp[~tail & ~ear & (hp[:, 1] > 1.27)] - HC
-sr = np.linalg.norm(sc, axis=1)
-st = cKDTree(sc / sr[:, None])
-
-
-def scalp(q):
-    q = q / np.linalg.norm(q, axis=-1, keepdims=True)
-    dd, i = st.query(q, 8)
-    w_ = 1 / (dd + 0.05) ** 2
-    return q, (sr[i] * w_).sum(-1) / w_.sum(-1)
-
-
-bk = bs[:, 1] < VB
-back_z = NearestNDInterpolator(blouse_all[bk][:, :2], blouse_all[bk][:, 2])
-C_ = 13 if LO else 25
-TOP = np.linspace(0, 1, 8)
-#        height, x and z of the front edge, z at the middle of the back
-LEV = [(1.325, 0.0860, -0.012, -0.140), (1.29, 0.0890, -0.020, -0.141), (1.25, 0.0870, -0.034, -0.137), (1.21, 0.0850, -0.056, -0.134), (1.175, 0.0880, -0.088, -0.136),
-       (1.145, 0.0930, -0.108, -0.142), (1.10, 0.0950, -0.118, -0.146), (1.06, 0.0920, -0.12, -0.146), (1.02, 0.0850, -0.12, -0.144), (0.985, 0.0760, -0.12, -0.140)]
-for sg in (1, -1):
-    u = np.linspace(0, 1, C_)
-    ph = u * np.pi / 2
-    al_ = sg * (1 - u)  # runs on from one half to the other at the back
-    lock = np.sin(al_ * 31 + 1) * 0.6 + np.sin(al_ * 17 + 2) * 0.4
-    e = np.radians(37 + 85 * u)
-    p0 = np.c_[np.full(C_, sg * 0.004), np.sin(e), np.cos(e)]
-    lev = lambda y, xf, zf, zb: np.c_[sg * xf * np.cos(ph) ** 0.75, np.full(C_, y), zf + (zb - zf) * np.sin(ph) ** 0.85]
-    p1 = lev(*LEV[0]) - HC
+# ---------------------------------------------------------------- white satin headband with a bow
+if FRILL:
+    H = json.load(open(f'{W}/head_05.json'))
+    hp = np.array(H['head']['pos'] + H['opacity']['pos'])
+    O, tilt = np.array([0, 1.345, -0.045]), 0.20
+    fw, upv = np.array([0, -np.sin(tilt), np.cos(tilt)]), np.array([0, np.cos(tilt), np.sin(tilt)])
+    th = np.linspace(-1.72, 1.72, 17 if LO else 33)
+    loc = np.c_[(hp - O)[:, 0], (hp - O) @ upv, (hp - O) @ fw]
+    an_, rd = np.arctan2(loc[:, 0], loc[:, 1]), np.hypot(loc[:, 0], loc[:, 1])
     rows = []
-    for t in TOP[:-1]:
-        q, r = scalp(p0 / np.linalg.norm(p0, axis=1, keepdims=True) * (1 - t) + p1 / np.linalg.norm(p1, axis=1, keepdims=True) * t)
-        want = np.maximum(r + 0.0045 + 0.0095 * sm(t, 0, 0.22), np.linalg.norm(p1, axis=1) * sm(t, 0.55, 1.0))
-        rows.append(HC + q * (want + 0.0016 * lock * sm(t, 0.1, 0.6))[:, None])
-    for n_, l in enumerate(LEV):
-        q = lev(*l)
-        y = l[0]
-        out_ = np.c_[sg * np.cos(ph), np.zeros(C_), -np.sin(ph)]
-        q = q + out_ * ((0.0016 + 0.0030 * sm(-y, -1.3, -1.05)) * lock)[:, None]
-        q[:, 0] += 0.0055 * np.sin(y * 42 + al_ * 5) * sm(-y, -1.24, -1.08)
-        if n_ == len(LEV) - 1:  # the locks end in points of different length
-            q[:, 1] += 0.016 * np.sin(al_ * 23) + 0.020 * (np.arange(C_) % 2) + 0.045 * (1 - u) ** 2
-        lim = back_z(np.c_[q[:, 0] * 0.96, q[:, 1]]) - 0.0125
-        k_ = 1 - sm(y, 1.15, 1.18)
-        q[:, 2] = np.where(q[:, 2] > lim, q[:, 2] * (1 - k_) + lim * k_, q[:, 2])
-        rows.append(q)
-    g = np.array(rows)
-    a_, b_ = len(TOP) - 4, len(TOP) + 3
-    for it in range(5):  # no kink where the scalp ends
-        g[a_:b_] = g[a_:b_] * 0.5 + (g[a_ - 1:b_ - 1] + g[a_ + 1:b_ + 1]) * 0.25
-    turn_ = g[:, :1] * [0.88, 1, 1] + [0, 0, -0.010]  # the front edge is turned under
-    turn_[:2] = g[:2, :1] + [0, -0.002, -0.003]
-    g = np.concatenate([turn_, g], 1)
-    v = g.reshape(-1, 3)
-    LL = np.r_[0, np.cumsum(np.linalg.norm(np.diff(g, axis=0), axis=2).mean(1))]
-    f = quads(len(rows), C_ + 1)
-    f = outward(v, f, np.c_[np.zeros(len(f)), v[f][:, :, 1].mean(1), np.full(len(f), -0.06)])
-    w = np.zeros((len(v), NJ))
-    k_, m_ = sm(v[:, 1], 1.13, 1.28), sm(v[:, 1], 1.06, 1.17)
-    w[:, NI['Bip01_Head']], w[:, NI['Bip01_Neck']], w[:, NI['Bip01_Spine2']] = k_, (1 - k_) * m_, (1 - k_) * (1 - m_)
-    add(v, f, [[(q_ if sg > 0 else 1 - q_) * 0.5 + (0 if sg > 0 else 0), l / LL[-1]] for l in LL for q_ in np.r_[0, 0.02 + 0.98 * u]], w, 'hair', 80, 'hair')
-
-if not FRILL:  # one lock over her left shoulder, ending above the pin
-    fr = bs[:, 1] > VF
-    front_z = NearestNDInterpolator(blouse_all[fr][:, :2], blouse_all[fr][:, 2])
-    ky = np.array([1.34, 1.30, 1.26, 1.22, 1.19, 1.17, 1.155, 1.14, 1.125, 1.11, 1.097])
-    kx = np.array([0.074, 0.0840, 0.083, 0.078, 0.076, 0.079, 0.084, 0.087, 0.086, 0.084, 0.084])
-    kz = np.array([-0.020, -0.022, -0.026, -0.022, -0.008, 0.012, 0, 0, 0, 0, 0])
-    for i in range(6, len(ky)):
-        kz[i] = max(front_z(kx[i], ky[i]) + 0.012, -0.01)
-    kz[5] = max(kz[5], kz[6] - 0.006)
-    kw = np.array([0.004, 0.018, 0.021, 0.022, 0.022, 0.022, 0.021, 0.019, 0.016, 0.010, 0.001])
-    t = np.linspace(0, len(ky) - 1, 12 if LO else 25)
-    q = np.stack([lerp(t, np.arange(len(ky)), z_) for z_ in (kx, ky, kz, kw)], 1)
-    for it in range(4):
-        q[1:-1] = q[1:-1] * 0.5 + (q[:-2] + q[2:]) * 0.25
-    q[:, 0] += 0.004 * np.sin(q[:, 1] * 60) * sm(-q[:, 1], -1.2, -1.1)
-    A_ = np.linspace(-1, 1, 5 if LO else 9)
-    g = np.array([[[x + z_ * k_ * 0.75, y, z + z_ * (-0.55 * k_) * sm(y, 1.10, 1.2) + 0.007 * (1 - k_ * k_) * min(1, z_ / 0.012) + 0.0012 * np.sin(k_ * 9)] for k_ in A_] for x, y, z, z_ in q])
-    v = g.reshape(-1, 3)
-    f = quads(len(q), len(A_))
-    f = outward(v, f, v[f].mean(1) - [0.3, 0, 1.0])
-    w = np.zeros((len(v), NJ))
-    k_, m_ = sm(v[:, 1], 1.16, 1.29), sm(v[:, 1], 1.09, 1.19)
-    w[:, NI['Bip01_Head']], w[:, NI['Bip01_Neck']], w[:, NI['Bip01_Spine2']] = k_, (1 - k_) * m_, (1 - k_) * (1 - m_)
-    add(v, f, [[0.55 + 0.17 * (k_ + 1) / 2, 0.25 + 0.7 * i / (len(q) - 1)] for i in range(len(q)) for k_ in A_], w, 'hair', 80, 'hair')
-
+    for z0 in (-0.0085, -0.0045, 0.0045, 0.0085):
+        r = np.array([rd[(abs(an_ - t) < 0.13) & (abs(loc[:, 2] - z0) < 0.012)].max(initial=0.07) for t in th])
+        r = np.convolve(np.pad(r, 2, 'edge'), np.ones(5) / 5, 'valid') + (0.0030 if abs(z0) < 0.006 else -0.0005)
+        rows.append(O + np.c_[np.sin(th) * r] * [1, 0, 0] + (np.cos(th) * r)[:, None] * upv + z0 * fw)
+    v, hw_ = np.concatenate(rows), np.zeros((1, NJ))
+    hw_[0, NI['Bip01_Head']] = 1
+    f = quads(4, len(th))
+    add(v, outward(v, f, np.tile(O, (len(f), 1))), [[(t + 1.72) / 3.44, e] for e in (0.3, 0.4, 0.6, 0.7) for t in th], np.tile(hw_, (len(v), 1)), 'cuff', 80, 'pin')
+    t0 = 0.95  # bow on her left
+    j = np.argmin(abs(th - t0))
+    bn = np.sin(t0) * np.array([1.0, 0, 0]) + np.cos(t0) * upv
+    bu = np.cos(t0) * np.array([1.0, 0, 0]) - np.sin(t0) * upv
+    bc = (rows[1][j] + rows[2][j]) / 2 + bn * 0.003
+    for sg in (-1, 1):
+        m = 7
+        g = []
+        for e in np.linspace(0, 1, m):
+            wd_, lift = 0.005 + 0.013 * np.sin(np.pi * min(e, 0.8) / 1.6), 0.013 * np.sin(np.pi * e) + 0.001
+            for q, r_ in ((-1, 0), (0, 0.003), (1, 0)):
+                g.append(bc + sg * bu * 0.040 * e + fw * wd_ * q + bn * (lift + r_ * np.sin(np.pi * e)))
+        for q_, layer in ((0, 1), (1, 0.15)):
+            v = np.array(g)
+            v -= np.outer((v - bc) @ bn, bn) * (1 - layer)
+            f = outward(v, quads(m, 3), np.tile(bc - bn * 0.05, (len(quads(m, 3)), 1)))
+            add(v, f, [[0.2 + 0.6 * e, 0.3 + 0.2 * q] for e in np.linspace(0, 1, m) for q in range(3)], np.tile(hw_, (len(v), 1)), 'cuff', 80, 'pin')
+        v = np.array([bc + bn * 0.001 + sg * bu * (0.004 + 0.022 * e + 0.008 * q * (0.3 + e)) - fw * 0.0 + fw * (-0.030 * e) - bn * 0.006 * e for e in (0, 0.5, 1) for q in (-1, 1)])
+        f = outward(v, quads(3, 2), np.tile(bc - bn * 0.05, (4, 1)))
+        add(v, f, [[0.3 + 0.2 * q, 0.2 + 0.3 * e] for e in range(3) for q in range(2)], np.tile(hw_, (6, 1)), 'cuff', 80, 'pin')
+    box(bc + bn * 0.005, bu * 0.0055, fw * 0.0075, bn * 0.0050, 'cuff', hw_[0], 'pin')
 # ---------------------------------------------------------------- her hands stay as they are
 for sg in (1, -1):
     m = (U[T][:, :, 1].mean(1) < 0.245) & ((U[T][:, :, 0].mean(1) > 0.82) if sg > 0 else (U[T][:, :, 0].mean(1) < 0.18)) & (P[T][:, :, 1].mean(1) > 0.5)
@@ -803,7 +770,7 @@ for v, f, uv, w, crease, name, nor in parts:
     for i, t in enumerate(f):
         for x in t:
             lst[k[x]].append(i)
-    if name in ('plaid', 'hair', 'sash', 'pin', 'chain') or LO and name in ('torso', 'band'):  # not to be simplified
+    if name in ('plaid', 'sash', 'pin', 'chain', 'frill') or LO and name in ('torso', 'band'):  # not to be simplified
         out.setdefault('keep', []).append([len(out['idx']), len(out['idx']) + 3 * len(f)])
     cr, seen = np.cos(np.radians(crease)), {}
     base = len(out['pos'])

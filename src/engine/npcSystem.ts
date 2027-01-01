@@ -808,7 +808,7 @@ export function buildNpcSystem(data: NpcWorldData): NpcSystemHandle {
       avatar: null,
       avatarHeight:
         role === 'student'
-          ? (isFemale ? 1.52 : 1.53) + (idx % 3) * 0.035
+          ? (isFemale ? 1.56 : 1.53) + (idx % 3) * 0.035
           : role === 'teacher'
             ? (isFemale ? 1.66 : 1.76)
             : role === 'guard'
