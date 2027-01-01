@@ -106,14 +106,14 @@ const GLYPHS: Record<string, { w: number; s: number[][][] }> = {
 /** Strokes of the whole sentence on a 1024 x 608 screen, with the hand's wobble in them; long strokes take longer. */
 function sentence(lines: string[]): { pts: [number, number][]; len: number }[] {
   const out: { pts: [number, number][]; len: number }[] = [];
-  const H = 168;
+  const H = 160;
   const jit = () => (Math.random() - 0.5) * 6;
   lines.forEach((word, row) => {
     const gap = 0.15;
     const width = [...word].reduce((n, ch) => n + (GLYPHS[ch]?.w ?? 0.5) + gap, -gap) * H;
     let x = (1024 - width) / 2 + (row ? 10 : -20);
     // the line climbs a little, as a hand writes when nobody holds it
-    const y0 = 62 + row * 262;
+    const y0 = 70 + row * 262;
     for (const ch of word) {
       const gl = GLYPHS[ch];
       if (!gl) continue;
