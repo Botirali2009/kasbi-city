@@ -1,0 +1,56 @@
+# Pictures and checks for a work branch, made where a real browser can be installed.
+# Runs on pushes to the branches named below; the pictures and the log go to the branch "shots/<branch>" (replaced each run).
+name: Branch shots
+on:
+  push:
+    branches: [claude/1-bob-katta-voqealar, claude/bitiruvchi-model]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: shots-${{ github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  shots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install
+        run: |
+          npm install --no-audit --no-fund --legacy-peer-deps
+          npm install --no-save --no-audit --no-fund --legacy-peer-deps playwright
+          npx playwright install --with-deps chromium
+      - name: Build
+        run: npx tsc --noEmit -p . && npx vite build
+      - name: Story events
+        if: github.ref_name == 'claude/1-bob-katta-voqealar'
+        run: |
+          mkdir -p out/gy && cp docs/tools/story-tests/*.mjs out/
+          (python3 -m http.server 4205 --directory dist >/dev/null 2>&1 &) ; sleep 1
+          cd out
+          for v in "1280 720 0 pc" "844 390 1 tel"; do timeout 900 node ev.mjs $v 2>&1 | tee -a log.txt || echo "FAILED $v" | tee -a log.txt; done
+          mv gy/*.png . ; rmdir gy; rm -f *.mjs
+      - name: Graduate girl
+        if: github.ref_name == 'claude/bitiruvchi-model'
+        run: |
+          mkdir -p out
+          (python3 -m http.server 4173 --directory dist >/dev/null 2>&1 &) ; sleep 1
+          timeout 900 node docs/tools/girl-shots.mjs out 2>&1 | tee out/log.txt || echo FAILED | tee -a out/log.txt
+          echo "== this branch" | tee -a out/log.txt
+          timeout 600 node docs/tools/perf-bench.mjs low --phone "Pixel 7" 2>&1 | tee -a out/log.txt || true
+          git fetch -q origin main && git worktree add -q ../main origin/main
+          (cd ../main && npm install --no-audit --no-fund --legacy-peer-deps >/dev/null 2>&1 && npx vite build >/dev/null 2>&1)
+          pkill -f "http.server 4173" || true
+          (python3 -m http.server 4173 --directory ../main/dist >/dev/null 2>&1 &) ; sleep 1
+          echo "== main" | tee -a out/log.txt
+          (cd ../main && timeout 600 node "$GITHUB_WORKSPACE/docs/tools/perf-bench.mjs" low --phone "Pixel 7" 2>&1) | tee -a out/log.txt || true
+      - name: Publish
+        run: |
+          cd out
+          git init -q -b shots && git add -A
+          git -c user.name="kasbi-city shots" -c user.email="actions@users.noreply.github.com" commit -qm "Shots of ${{ github.ref_name }} at ${{ github.sha }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" shots:refs/heads/shots/${{ github.ref_name }}
