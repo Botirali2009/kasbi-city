@@ -42,6 +42,19 @@ export const CANTEEN_IN: Line[] = [
   { who: 'guard', via: 'intercom', text: "Osh hidi kelyaptimi? Oshpaz opa ertaga uchun hammasini tayyorlab ketgan. Qozonga tegma." },
   { who: 'guard', via: 'intercom', text: "Hammasi joyida bo'lsa, oshxonadan chiqib, zinadan ko'taril. G'alati narsa ko'rsang, tushgan zinangdan ortga qayt." },
 ];
+export const YARD_WAY: Line = { who: 'me', via: 'thought', text: "G'arbiy zina yana yopiq. O'rtadagi zina ochiq... Hovli orqali aylanib o'taman." };
+export const YARD_GUARD: Line[] = [{ who: 'guard', via: 'voice', text: "Hovliga chiqyapsanmi? Darvoza qulf, u yoqqa urinma. Mushukka ham non berma, semirib ketdi." }];
+export const YARD_IN: Line[] = [
+  { who: 'me', via: 'thought', text: "Ertangi sahna... Hali yarmi ham bitmabdi." },
+  { who: 'me', via: 'thought', text: "Oshxona tarafdagi yon eshikning chirog'i yoniq. Hammasi joyida bo'lsa, o'sha yerdan kiraman. Bo'lmasa, kelgan yo'limdan ortga." },
+];
+export const CAT_LOOK: Line[] = [{ who: 'me', via: 'thought', text: "Bu mushuk menga \"yana sen-a\" degandek qarayapti." }];
+export const GYM_WAY: Line = { who: 'me', via: 'thought', text: "G'arbiy zina yopiq, ko'prik ham. Pastga tushib, sport zali tomondan aylanib o'taman." };
+export const GYM_IN: Line[] = [
+  { who: 'me', via: 'thought', text: "Shu yerda Sardor bilan har kuni to'p o'ynardik. Ertadan keyin bu ham tugaydi." },
+  { who: 'guard', via: 'intercom', text: "Sport zalidamisan? To'pni joyiga qo'y, ertalab jismoniy tarbiya o'qituvchisi sanaydi." },
+  { who: 'me', via: 'thought', text: "Hammasi joyida bo'lsa, yo'lakdagi yon zinadan ko'tarilaman. Bo'lmasa, tushgan zinamdan ortga." },
+];
 export const LIBRARY_IN: Line[] = [{ who: 'guard', via: 'intercom', text: "Kutubxonaga kirdingmi? Kitoblarga tegma, kutubxonachi opa ertalab sanaydi." }];
 export const LIBRARY_LIST: Line[] = [{ who: 'me', via: 'thought', text: "\"Dilnoza K. — O'tkan kunlar\". Kitobni qaytarmabdi... ertaga ham kelmaydimi?" }];
 

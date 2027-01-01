@@ -63,3 +63,7 @@ Tutun shakllari: Kenney, "Smoke Particle Assets" (https://opengameart.org/conten
 ## Muzey globusi (public/models/story/props/old_globe.glb)
 
 Qit'alar chizig'i: Natural Earth 1:50m (ommaviy mulk, https://www.naturalearthdata.com), world-atlas (Michael Bostock, ISC) to'plami orqali. Ranglar, tog'lar va daryolar o'zimizda chizilgan (`docs/tools/props/textures.py`).
+
+Story, school yard: `crickets.mp3` ("Crickets Ambient Noise - Loopable") and `mew.mp3` ("Cat Purr/Meow") from OpenGameArt, both CC0. The cat model is our own (`docs/tools/cat/sculpt.py`).
+
+Story, sports hall: `ball.mp3` cut from "ball basketball drop" by shakaharu (https://freesound.org/s/88498/) and `whistle.mp3` from "Referee whistle blow, gymnasium" by SpliceSound (https://freesound.org/s/218318/), both CC0 1.0.

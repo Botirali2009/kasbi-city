@@ -153,6 +153,8 @@ interface Chair {
 export class Canteen {
   readonly group = new THREE.Group();
   readonly loaf: THREE.Group;
+  /** Leaves of the door from the bridge to the front yard. */
+  readonly south: THREE.Group[] = [];
   readonly prints: THREE.InstancedMesh;
   readonly cloths: THREE.InstancedMesh;
   readonly water = new THREE.Group();
@@ -283,10 +285,15 @@ export class Canteen {
 
     // ---- the side doors of the way back stay shut
     for (const s of [-1, 1]) {
-      const leaves = merge([box(-0.37, 1.13, 0, 0.72, 2.24, 0.05), box(0.37, 1.13, 0, 0.72, 2.24, 0.05)]);
-      add(mesh(leaves, wood), -36.5, 0, s * 1.8);
-      add(mesh(merge([box(0, 1.13, -s * 0.03, 0.02, 2.24, 0.012), box(-0.09, 1.05, -s * 0.055, 0.02, 0.3, 0.025), box(0.09, 1.05, -s * 0.055, 0.02, 0.3, 0.025), box(-0.37, 0.12, -s * 0.028, 0.64, 0.2, 0.008), box(0.37, 0.12, -s * 0.028, 0.64, 0.2, 0.008)]), steel), -36.5, 0, s * 1.8);
-      blockers.push([-37.3, s * 1.8 - 0.06, -35.7, s * 1.8 + 0.06, F1, F1 + 2.3]);
+      for (const k of [-1, 1]) {
+        const leaf = new THREE.Group();
+        const x = -k * 0.37;
+        leaf.add(mesh(box(x, 1.13, 0, 0.73, 2.24, 0.05), wood), mesh(merge([-1, 1].flatMap((f) => [box(-k * 0.65, 1.05, f * 0.055, 0.02, 0.3, 0.025), box(x, 0.12, f * 0.028, 0.64, 0.2, 0.008)])), steel));
+        add(leaf, -36.5 + k * 0.74, 0, s * 1.8);
+        if (s > 0) this.south.push(leaf);
+      }
+      // the one to the yard is opened when the way leads there
+      if (s < 0) blockers.push([-37.3, -1.86, -35.7, -1.74, F1, F1 + 2.3]);
     }
 
     // ---- muddy footprints from the counter to the middle of the room, and no further

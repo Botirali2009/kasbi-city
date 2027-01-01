@@ -1,23 +1,11 @@
 import { FRIDGE_AT, TAP } from './canteen';
-import { flip, none, thing, type Change } from './changes';
+import { flip, near, none, sound, thing, type Change } from './changes';
 import { F1 } from './levels';
 import type { MaktabGame } from './MaktabGame';
 import { FRIDGE, KITCHEN } from './night';
 
-/** How loud something at (x, z) of the canteen is where the player stands. */
-export function near(g: MaktabGame, at: { x: number; z: number }, reach: number): number {
-  if (g.pos.x > -33.5 || g.pos.y > F1 + 2.6) return 0;
-  const d = Math.hypot(g.pos.x - at.x, g.pos.z - at.z);
-  return Math.max(0, 1 - d / reach) ** 2;
-}
-
-const heard = { tap: 0, fridge: 0 };
-/** Follow the player's distance, without a new order to the mixer in every frame. */
-function sound(g: MaktabGame, name: keyof typeof heard, vol: number): void {
-  if (Math.abs(vol - heard[name]) < 0.012 && (vol > 0 || heard[name] === 0)) return;
-  heard[name] = vol;
-  g.audio.setLoop(name, vol, 0.15);
-}
+/** Heard only down in the canteen. */
+const here = (g: MaktabGame, at: { x: number; z: number }, reach: number) => (g.pos.x > -33.5 || g.pos.y > F1 + 2.6 || g.outside ? 0 : near(g, at, reach));
 
 let t = 0;
 
@@ -41,7 +29,7 @@ export const CANTEEN: Change[] = [
     },
     tick: (g, dt) => {
       g.canteen.flow((t += dt));
-      sound(g, 'tap', 0.9 * near(g, TAP, 21));
+      sound(g, 'tap', 0.9 * here(g, TAP, 21));
     },
   }),
   flip('o_lid_open', 2, (g, normal) => g.canteen.setLid(normal)),
@@ -61,4 +49,4 @@ export const CANTEEN: Change[] = [
 ];
 
 /** The fridge hums as long as it is on. */
-export const hum = (g: MaktabGame) => sound(g, 'fridge', g.fridgeOn ? 0.75 * near(g, FRIDGE_AT, 17) : 0);
+export const hum = (g: MaktabGame) => sound(g, 'fridge', g.fridgeOn ? 0.75 * here(g, FRIDGE_AT, 17) : 0);
