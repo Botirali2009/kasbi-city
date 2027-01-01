@@ -20,12 +20,17 @@ const res = await p.evaluate(() => {
   g.startInCorridor(3);
   g.stairLoop = () => {};
   g.updateBarriers = () => {};
+  // every mesh drawn with the ground's grass gets a flat magenta of its own, which no texture load can undo
   const grass = g.school.matLib.mats.grass;
-  grass.map = null;
-  grass.color.setRGB(1, 0, 1);
-  grass.emissive?.setRGB(1, 0, 1);
-  grass.emissiveIntensity = 3;
-  grass.needsUpdate = true;
+  const magenta = new grass.constructor.prototype.constructor({ color: 0xff00ff, emissive: 0xff00ff, emissiveIntensity: 4, roughness: 1 });
+  let painted = 0;
+  g.scene.traverse((o) => {
+    if (o.isMesh && o.material === grass) {
+      o.material = magenta;
+      painted++;
+    }
+  });
+  console.log('painted', painted);
   const gl = g.renderer.getContext();
   const W = gl.drawingBufferWidth, H = gl.drawingBufferHeight;
   const px = new Uint8Array(W * H * 4);
@@ -68,9 +73,9 @@ const res = await p.evaluate(() => {
     look(h.x, h.y, h.z, h.yaw, -0.25);
     h.shot = g.renderer.domElement.toDataURL('image/jpeg', 0.8);
   }
-  return { spots, hits };
+  return { spots, hits, painted };
 });
-console.log(`q=${Q}: ${res.spots} spots, ${res.hits.length} views with ground grass inside`);
+console.log(`q=${Q}: ${res.painted} grass meshes, ${res.spots} spots, ${res.hits.length} views with ground grass inside`);
 const byRoute = {};
 for (const h of res.hits) (byRoute[h.route] ??= []).push(`${h.x},${h.y},${h.z} yaw ${h.yaw}: ${h.n}px`);
 for (const [r, l] of Object.entries(byRoute)) console.log(`  route ${r}: ${l.length} views\n    ` + l.slice(0, 25).join('\n    '));

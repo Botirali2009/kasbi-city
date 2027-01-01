@@ -12,8 +12,9 @@ import { Events, type EventName } from './events';
 import { Things } from './things';
 import { Traces } from './traces';
 import { wetFloorSign } from './dressing';
+import { balconyBanner, waySigns, wellWalls } from './signs';
 import { checkpointFor, clearStory, loadStory, saveStory, TARGET, type StorySave } from './save';
-import { C_THOUGHT, COUNT_LINES, HALL_BELLS, HALL_IN, HALL_SHUT, BREATH, CALL_AGAIN, CAT_LOOK, GYM_IN, GYM_WAY, CANTEEN_IN, CANTEEN_WAY, ELSEWHERE, LIBRARY_IN, LIBRARY_LIST, WEST_SHUT, YARD_GUARD, YARD_IN, YARD_WAY, MARK_LINE, MISTAKE_LINES, START, TRACE_TOLD } from './script';
+import { C_THOUGHT, COUNT_LINES, HALL_BELLS, HALL_IN, HALL_SHUT, BREATH, CALL_AGAIN, CAT_LOOK, GYM_IN, GYM_WAY, CANTEEN_IN, CANTEEN_WAY, ELSEWHERE, LIBRARY_IN, LIBRARY_LIST, WEST_SHUT, YARD_GUARD, YARD_IN, YARD_WAY, MARK_LINE, MISTAKE_LINES, START, TRACE_TOLD, WAY_BACK } from './script';
 import { EAST, SHAFT_DX, STOREY, WEST } from './shaft';
 import { EYE, type Blocker } from './walker';
 import { F1, F2, NightSchool } from './world';
@@ -64,6 +65,7 @@ const CALLED_AGAIN = 102;
 const CAT_SEEN = 103;
 const GUARD_ASKED = 104;
 const TRACE_SEEN = 105;
+const WRONG_WAY = 120;
 
 /** The lit screen shines on the fingers that hold it; the beam of the torch passes them by. */
 function glowArm(arm: THREE.Object3D) {
@@ -212,6 +214,7 @@ export class MaktabGame {
     this.clocks = new Clocks(this.school.loose, this.scene);
     this.makeChalk();
     this.school.night.patch(this.scene);
+    this.scene.add(waySigns(F2), balconyBanner(F2), wellWalls([WEST, EAST], F1 - 0.05, F2 + 2 * STOREY + 1.6));
     this.school.board.set(0);
 
     this.resize();
@@ -325,9 +328,22 @@ export class MaktabGame {
     if (this.ringT >= 0) this.answer();
   }
 
+  /** The red button, or E during a call: what is left of it is not said. */
+  hangUp(): void {
+    if (this.callStart < 0) return;
+    this.lines = [];
+    this.audio.stopVoice();
+    this.line = null;
+    this.cb.onLine(null);
+    const d = this.lineDone;
+    this.lineDone = null;
+    d?.();
+  }
+
   /** E or the button: answer the telephone, else photograph what is before the camera. */
   act(): void {
     if (this.ringT >= 0) return this.answer();
+    if (this.callStart >= 0) return this.hangUp();
     const t = this.target;
     if (!t || this.shooting || this.phase !== 'playing') return;
     this.shooting = true;
@@ -975,6 +991,11 @@ export class MaktabGame {
   }
 
   private updateGuide() {
+    // the very first time up: gone the wrong way along the corridor
+    if (!this.inLoop && this.hasKey && this.inLoopArea() && this.pos.x > 15 && this.farX > 0 && !this.told.includes(WRONG_WAY) && !this.line) {
+      this.told.push(WRONG_WAY);
+      this.say([WAY_BACK]);
+    }
     if (this.guided || !this.inLoopArea()) return;
     const atStairs = Math.abs(this.pos.x) > 25.5;
     if (atStairs && this.farX < 20 && !this.line) {
@@ -997,7 +1018,12 @@ export class MaktabGame {
     this.timers.push({ at: this.time + sec, fn });
   }
 
-  say(lines: Line[], done?: () => void) {
+  say(lines: Line[], done?: () => void, call = false) {
+    // nothing cuts into a telephone call: it is said once the call is over
+    if (!call && (this.callStart >= 0 || this.ringT >= 0)) {
+      this.whenQuiet(() => this.say(lines, done));
+      return;
+    }
     this.lines = lines.slice();
     this.lineDone = done ?? null;
     for (const l of lines) if (isVoiced(l)) void this.audio.loadVoice(voiceId(l));
@@ -1018,6 +1044,8 @@ export class MaktabGame {
   private nextLine() {
     const prev = this.line;
     let l = this.lines.shift() ?? null;
+    // standing by his desk you hear him, not the speakers
+    if (l && l.who === 'guard' && l.via === 'intercom' && !l.text.startsWith('Interkom') && this.guardNear()) l = { ...l, via: 'voice' };
     if (prev?.via === 'intercom' && l?.via !== 'intercom') this.audio.intercom(false);
     this.audio.stopVoice();
     this.voiced = false;
@@ -1093,12 +1121,16 @@ export class MaktabGame {
     this.audio.phoneRing(false);
     this.callStart = this.time;
     this.setPhone({ mode: 'call', who: 'friend', seconds: 0, time: this.clock() });
-    this.say(this.call, () => {
-      const seconds = Math.round(this.time - this.callStart);
-      this.callStart = -1;
-      this.setPhone({ mode: 'ended', who: 'friend', seconds, time: this.clock() });
-      this.after(1.6, () => this.setPhone(null));
-    });
+    this.say(
+      this.call,
+      () => {
+        const seconds = Math.round(this.time - this.callStart);
+        this.callStart = -1;
+        this.setPhone({ mode: 'ended', who: 'friend', seconds, time: this.clock() });
+        this.after(1.6, () => this.setPhone(null));
+      },
+      true,
+    );
   }
 
   private updateGuard(dt: number) {
@@ -1112,7 +1144,8 @@ export class MaktabGame {
     const far = this.pos.distanceTo(g.root.position);
     g.root.visible = far < 26 && (this.pos.y < F2 - 0.5 || (Math.abs(this.pos.x) < 14 && this.pos.z > -1.7));
     if (!g.root.visible) return;
-    g.talking = !!this.line && this.line.who === 'guard' && this.line.via === 'voice' && (!this.voiced || this.audio.voicePlaying);
+    // on the intercom he talks into the handset at his desk, and from the balcony he is seen doing it
+    g.talking = !!this.line && this.line.who === 'guard' && (this.line.via === 'voice' || this.line.via === 'intercom') && (!this.voiced || this.audio.voicePlaying);
     if (this.keyT < 0 || this.keyT > 1.8) g.play(g.talking ? 'Talk' : 'Idle', 0.5);
     const near = far < 4.5 && this.pos.y < F2 - 0.5;
     const cam = this.camera.position;
@@ -1382,6 +1415,13 @@ export class MaktabGame {
 
   get guardPerson() {
     return this.guard;
+  }
+
+  /** Close enough to the guard at his desk to hear him without the speakers. */
+  private guardNear(): boolean {
+    const g = this.guard;
+    if (!g || this.events.guardBusy) return false;
+    return Math.abs(this.pos.y - g.root.position.y) < 1 && this.pos.distanceTo(g.root.position) < 9;
   }
 
   /** Back at the reception desk, where he says he has been all along. */

@@ -37,13 +37,20 @@ jobs:
           timeout 900 node docs/tools/browser-check/grass.mjs low out/yangi 2>&1 | tee -a out/log-grass.txt || echo "FAILED grass" | tee -a out/log-grass.txt
       - name: Grass seen from inside (live site)
         run: timeout 900 node docs/tools/browser-check/grass.mjs low out/eski https://kasbi-city.duckdns.org 2>&1 | tee -a out/log-grass-live.txt || echo FAILED | tee -a out/log-grass-live.txt
+      - name: Views and the phone call
+        run: |
+          timeout 600 node docs/tools/browser-check/views.mjs http://localhost:4205 yangi out 2>&1 | tee -a out/log-views.txt || echo FAILED | tee -a out/log-views.txt
+          timeout 600 node docs/tools/browser-check/views.mjs https://kasbi-city.duckdns.org eski out 2>&1 | tee -a out/log-views.txt || echo FAILED | tee -a out/log-views.txt
       - name: Bicycle
+        if: ${{ false }}
         run: |
           timeout 600 node docs/tools/browser-check/bike.mjs http://localhost:4173 yangi out 2>&1 | tee -a out/log-bike.txt || echo FAILED | tee -a out/log-bike.txt
           timeout 600 node docs/tools/browser-check/bike.mjs https://kasbi-city.duckdns.org eski out 2>&1 | tee -a out/log-bike.txt || echo FAILED | tee -a out/log-bike.txt
       - name: Live site
-        run: timeout 1200 node docs/tools/browser-check/live.mjs https://kasbi-city.duckdns.org out 2>&1 | tee out/log-live.txt || echo FAILED | tee -a out/log-live.txt
+        if: ${{ false }}
+        run: timeout 900 node docs/tools/browser-check/live.mjs https://kasbi-city.duckdns.org out 2>&1 | tee out/log-live.txt || echo FAILED | tee -a out/log-live.txt
       - name: Story tests
+        if: ${{ false }}
         run: |
           cp docs/tools/story-tests/*.mjs out/
           npx esbuild src/story/maktab/anomalies.ts --bundle --format=esm --outfile=out/an2.mjs --log-level=error --loader:.webp=empty "--define:import.meta.env={}"

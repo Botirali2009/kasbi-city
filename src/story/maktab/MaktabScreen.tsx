@@ -201,7 +201,7 @@ export default function MaktabScreen({
               </div>
             </div>
           )}
-          <PhoneOverlay state={hand && !rect ? null : phone} portrait={sardorFace} poster={sardor} onAnswer={() => game.current?.answerPhone()} screenRect={hand ? rect : null} keysHint={!IS_TOUCH} />
+          <PhoneOverlay state={hand && !rect ? null : phone} portrait={sardorFace} poster={sardor} onAnswer={() => game.current?.answerPhone()} onHangUp={() => game.current?.hangUp()} screenRect={hand ? rect : null} keysHint={!IS_TOUCH} />
           <Caption line={line} onSkip={() => game.current?.skipLine()} />
           {key && <Icon name="key" size={52} className="st-in pointer-events-none absolute left-6 top-5" />}
           {IS_TOUCH && (

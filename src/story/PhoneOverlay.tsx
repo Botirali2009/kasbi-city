@@ -49,6 +49,7 @@ export default function PhoneOverlay({
   state,
   portrait,
   onAnswer,
+  onHangUp,
   centered,
   date = '24-may',
   screenRect,
@@ -72,6 +73,8 @@ export default function PhoneOverlay({
   /** The friend's picture, filling the screen while he calls. */
   poster?: string;
   onAnswer?: () => void;
+  /** The red button during a call. */
+  onHangUp?: () => void;
   centered?: boolean;
   date?: string;
   /** Where the 3D phone in the player's hand shows its screen (px): the content is drawn there, without a frame. */
@@ -215,9 +218,15 @@ export default function PhoneOverlay({
                       <Volume2 className="h-5 w-5" />
                     </div>
                   </div>
-                  <div className={`flex h-[58px] w-[58px] items-center justify-center rounded-full ${s.mode === 'ended' ? 'bg-white/15' : 'bg-rose-500'}`}>
+                  <button
+                    type="button"
+                    aria-label="Tugatish"
+                    disabled={s.mode !== 'call' || !onHangUp}
+                    onClick={onHangUp}
+                    className={`flex h-[58px] w-[58px] items-center justify-center rounded-full ${s.mode === 'ended' ? 'bg-white/15' : 'bg-rose-500'} ${s.mode === 'call' && onHangUp ? 'pointer-events-auto' : ''}`}
+                  >
                     <PhoneOff className="h-6 w-6" />
-                  </div>
+                  </button>
                 </div>
               )}
             </div>

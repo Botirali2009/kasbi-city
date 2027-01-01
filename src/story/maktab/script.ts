@@ -6,7 +6,7 @@ export const START: Line[] = [
   { who: 'guard', via: 'voice', text: "Bir gapni eslab qol: tepada g'alati narsa ko'rsang, yon zinadan yuqoriga chiq. Hammasi joyida bo'lsa, narigi zinadan pastga tush." },
   INTRO[5],
   { who: 'guard', via: 'voice', text: "Ko'rsang, o'zing bilasan. Devordagi raqam yigirmaga yetsa, xonang o'sha yerda bo'ladi." },
-  { who: 'guard', via: 'voice', text: "Zina ro'paramda, tepaga chiq. Men shu stolda o'tiraman, kerak bo'lsa interkomdan aytaman." },
+  { who: 'guard', via: 'voice', text: "Zina ro'paramda. Tepaga chiqib o'ngga bur, yo'lakning oxiridagi zinagacha bor. Men shu stolda o'tiraman, kerak bo'lsa interkomdan aytaman." },
 ];
 
 export const COUNT_LINES: Record<number, Line[] | 'sms'> = {
@@ -88,3 +88,5 @@ export const DILNOZA_OLD: { me: boolean; text: string; time?: string }[] = [
   { me: false, text: 'Kechqurun zalni bezaymiz, kelasanmi?', time: '24-may' },
   { me: true, text: 'Kelaman' },
 ];
+/** The first time up, gone east instead of west. */
+export const WAY_BACK: Line = { who: 'me', via: 'thought', text: "Ergash aka o'ngga bur degandi... Narigi zina yo'lakning u boshida." };
