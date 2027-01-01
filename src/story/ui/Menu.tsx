@@ -71,9 +71,9 @@ export function Menu({ children, focusFirst }: { children: ReactNode; focusFirst
   return <div ref={ref} className="st-menu">{children}</div>;
 }
 
-export function Item({ onClick, main, icon, children }: { onClick: () => void; main?: boolean; icon?: ComponentProps<typeof Icon>['name']; children: ReactNode }) {
+export function Item({ onClick, main, plate, icon, children }: { onClick: () => void; main?: boolean; plate?: boolean; icon?: ComponentProps<typeof Icon>['name']; children: ReactNode }) {
   return (
-    <button type="button" className={`st-item ${main ? 'is-main' : ''}`} onClick={onClick}>
+    <button type="button" className={`st-item ${main ? 'is-main' : ''} ${plate ? 'is-plate' : ''}`} onClick={onClick}>
       {icon && <Icon name={icon} size={main ? 40 : 30} />}
       <span>{children}</span>
     </button>
