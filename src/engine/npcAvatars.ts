@@ -30,6 +30,8 @@ export interface NpcAvatarRig {
   pendingDt: number;
   /** Up close the detailed skin replaces the light one on the same skeleton (downloaded on first use). */
   setNear: (near: boolean) => void;
+  /** Ground speed, m/s, that the walk clip covers at its own pace. */
+  walkSpeed: number;
 }
 
 const BASE = '/models/npc/';
@@ -56,6 +58,21 @@ const DOPPI_FIT: Record<string, { up: number; fwd: number; scale: number }> = {
   teacher_m1: { up: 0.166, fwd: 0.007, scale: 1.02 },
   teacher_m2: { up: 0.147, fwd: 0.015, scale: 1.02 },
   janitor: { up: 0.158, fwd: 0.007, scale: 1.02 },
+};
+
+/**
+ * People who bring their own skeleton and clips in one file instead of the shared Rocketbox ones.
+ * The graduate girl (2027): made in Astra, Mixamo skeleton with hair bones, in-place clips
+ * Idle, Walk, Talk, Sit, Wave (in the .lo copy); 1.62 m, facing +Z. One model for every graduate girl on the map.
+ * Made smaller by docs/tools/graduate-pipeline.mjs.
+ */
+const OWN: Record<string, { file: string; clips: Record<NpcAvatarState, string>; walkSpeed: number }> = {
+  graduate: {
+    file: 'npc/bitiruvchi_2027',
+    clips: { walk: 'Walk', idle: 'Idle', sitTable: 'Sit', sitChair: 'Sit', talk: 'Talk', listen: 'Idle', wave: 'Wave', present: 'Talk', look: 'Idle', dust: 'Idle' },
+    // small steps: the 1.2 s cycle of the soft clips
+    walkSpeed: 1.05,
+  },
 };
 
 /** Hip height the clips were recorded at, in the model's own centimetres. */
@@ -93,7 +110,7 @@ export function createNpcAvatarLoader(castShadow: () => boolean) {
   };
 
   /** `name.lo` is the light copy: ~45% of the triangles and 512 px textures (docs/tools/people-pipeline.mjs). */
-  const loadModel = (name: string) => {
+  const loadModel = (name: string, onClips?: (clips: THREE.AnimationClip[]) => void) => {
     let p = models.get(name);
     if (!p) {
       p = loader
@@ -111,6 +128,7 @@ export function createNpcAvatarLoader(castShadow: () => boolean) {
               sm.envMapIntensity = 0.55;
             }
           });
+          onClips?.(g.animations);
           return g.scene;
         })
         .catch(() => null);
@@ -119,7 +137,79 @@ export function createNpcAvatarLoader(castShadow: () => boolean) {
     return p;
   };
 
+  /** Shows the detailed skin of `model` on the bones of `object` up close, the light one otherwise. */
+  const nearSwitch = (object: THREE.Object3D, farSkin: THREE.SkinnedMesh[], model: string): ((near: boolean) => void) => {
+    let nearSkin: THREE.SkinnedMesh[] | null = null;
+    let near = false;
+    const showSkin = () => {
+      const useNear = near && nearSkin !== null && nearSkin.length > 0;
+      farSkin.forEach((m) => (m.visible = !useNear));
+      nearSkin?.forEach((m) => (m.visible = useNear));
+    };
+    return (next: boolean) => {
+      if (next === near) return;
+      near = next;
+      showSkin();
+      if (!near || nearSkin) return;
+      nearSkin = [];
+      void loadModel(model).then((hi) => {
+        if (disposed || !hi) return;
+        const skins: THREE.SkinnedMesh[] = [];
+        hi.traverse((o) => {
+          const src = o as THREE.SkinnedMesh;
+          if (!src.isSkinnedMesh) return;
+          const bones = src.skeleton.bones.map((b) => object.getObjectByName(b.name) as THREE.Bone | undefined);
+          if (bones.some((b) => !b)) return;
+          const mesh = new THREE.SkinnedMesh(src.geometry, src.material);
+          mesh.bind(new THREE.Skeleton(bones as THREE.Bone[], src.skeleton.boneInverses), src.bindMatrix);
+          mesh.castShadow = farSkin[0]?.castShadow ?? false;
+          farSkin[0]?.parent?.add(mesh);
+          mesh.boundingSphere = farSkin[0]?.boundingSphere?.clone() ?? null;
+          skins.push(mesh);
+        });
+        nearSkin = skins;
+        showSkin();
+      });
+    };
+  };
+
+  /** The light copy carries the clips: the same model for everybody who asks for it, each with a skeleton of their own. */
+  const ownClips = new Map<string, THREE.AnimationClip[]>();
+  const requestOwn = (req: NpcAvatarRequest, spec: (typeof OWN)[string]): void => {
+    void loadModel(`${spec.file}.lo`, (clips) => ownClips.set(spec.file, clips)).then((base) => {
+      if (disposed || !base) return;
+      const object = cloneSkinned(base);
+      const shadow = castShadow();
+      object.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(object);
+      const modelHeight = Math.max(0.5, box.max.y - box.min.y);
+      const farSkin: THREE.SkinnedMesh[] = [];
+      object.traverse((o) => {
+        const mesh = o as THREE.SkinnedMesh;
+        if (!mesh.isSkinnedMesh) return;
+        farSkin.push(mesh);
+        mesh.castShadow = shadow;
+        mesh.receiveShadow = false;
+        mesh.updateMatrixWorld(true);
+        const toMesh = mesh.matrixWorld.clone().invert().multiply(object.matrixWorld);
+        mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, modelHeight * 0.5, 0), modelHeight * 0.95).applyMatrix4(toMesh);
+      });
+      const mixer = new THREE.AnimationMixer(object);
+      const actions = new Map<NpcAvatarState, THREE.AnimationAction>();
+      for (const state of Object.keys(spec.clips) as NpcAvatarState[]) {
+        const clip = ownClips.get(spec.file)?.find((c) => c.name === spec.clips[state]);
+        if (clip) actions.set(state, mixer.clipAction(clip));
+      }
+      const rig: NpcAvatarRig = { object, mixer, actions, current: null, modelHeight, pendingDt: 0, setNear: nearSwitch(object, farSkin, spec.file), walkSpeed: spec.walkSpeed };
+      // found again by the picture tests (docs/tools/girl-shots.mjs)
+      object.userData.ownRig = rig;
+      req.onReady(rig);
+    });
+  };
+
   const request = (req: NpcAvatarRequest): void => {
+    const spec = OWN[req.model];
+    if (spec) return requestOwn(req, spec);
     void Promise.all([loadModel(`npc/${req.model}.lo`), loadClips(), DOPPI_FIT[req.model] ? loadModel(DOPPI) : null])
       .then(([base, clips, doppi]) => {
         if (disposed || !base) return;
@@ -156,38 +246,7 @@ export function createNpcAvatarLoader(castShadow: () => boolean) {
           head.add(cap);
         }
 
-        let nearSkin: THREE.SkinnedMesh[] | null = null;
-        let near = false;
-        const showSkin = () => {
-          const useNear = near && nearSkin !== null && nearSkin.length > 0;
-          farSkin.forEach((m) => (m.visible = !useNear));
-          nearSkin?.forEach((m) => (m.visible = useNear));
-        };
-        const setNear = (next: boolean) => {
-          if (next === near) return;
-          near = next;
-          showSkin();
-          if (!near || nearSkin) return;
-          nearSkin = [];
-          void loadModel(`npc/${req.model}`).then((hi) => {
-            if (disposed || !hi) return;
-            const skins: THREE.SkinnedMesh[] = [];
-            hi.traverse((o) => {
-              const src = o as THREE.SkinnedMesh;
-              if (!src.isSkinnedMesh) return;
-              const bones = src.skeleton.bones.map((b) => object.getObjectByName(b.name) as THREE.Bone | undefined);
-              if (bones.some((b) => !b)) return;
-              const mesh = new THREE.SkinnedMesh(src.geometry, src.material);
-              mesh.bind(new THREE.Skeleton(bones as THREE.Bone[], src.skeleton.boneInverses), src.bindMatrix);
-              mesh.castShadow = farSkin[0]?.castShadow ?? shadow;
-              farSkin[0]?.parent?.add(mesh);
-              mesh.boundingSphere = farSkin[0]?.boundingSphere?.clone() ?? null;
-              skins.push(mesh);
-            });
-            nearSkin = skins;
-            showSkin();
-          });
-        };
+        const setNear = nearSwitch(object, farSkin, `npc/${req.model}`);
         const mixer = new THREE.AnimationMixer(object);
         const actions = new Map<NpcAvatarState, THREE.AnimationAction>();
         const hip = object.getObjectByName('Bip01')?.position.y ?? 0;
@@ -201,7 +260,7 @@ export function createNpcAvatarLoader(castShadow: () => boolean) {
           const seated = state === 'sitTable' || state === 'sitChair';
           actions.set(state, mixer.clipAction(short ? clipForLegs(clip, seated ? (legs + 1) / 2 : legs) : clip));
         });
-        req.onReady({ object, mixer, actions, current: null, modelHeight, pendingDt: 0, setNear });
+        req.onReady({ object, mixer, actions, current: null, modelHeight, pendingDt: 0, setNear, walkSpeed: 1.3 });
       })
       .catch(() => {
         // Keep the procedural body when a model cannot load.
@@ -223,12 +282,17 @@ export function setAvatarState(rig: NpcAvatarRig, state: NpcAvatarState, timeSca
   next.timeScale = timeScale;
   if (rig.current === state) return;
   const prev = rig.current ? rig.actions.get(rig.current) : null;
+  // own-clip people share one clip between some states: keep it running
+  if (prev === next) {
+    rig.current = state;
+    return;
+  }
   next.reset();
   next.enabled = true;
   next.setEffectiveWeight(1);
   // Long idle clips start at a random point so a group of people never moves in sync.
   if (state !== 'walk' && state !== 'wave') next.time = Math.random() * next.getClip().duration;
   next.play();
-  if (prev && prev !== next) prev.crossFadeTo(next, 0.35, false);
+  if (prev) prev.crossFadeTo(next, 0.35, false);
   rig.current = state;
 }

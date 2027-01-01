@@ -767,6 +767,8 @@ TECHNICAL RULES
 - **Ko'rinishi:** bitiruvchilar bayram libosi: oq havodor bluzka (keng yig'ma yeng, to'r hoshiya), qora to'g'ri bichim yubka (uchi tizzada), keng qizil atlas "Bitiruvchi 2026" lentasi, tilla pogon va zanjirlar, "2026" nishoni (bant va qo'ng'iroqcha bilan), past poshnali tufli, uzun to'lqinsimon soch. Yuzlar 17 yoshlarga moslangan Rocketbox Female_Adult_08 va 05. `student_f1` yumaloq yoqa; `student_f2` tik yoqa, yelkasi, old tomoni va yeng uchida burma, boshida oq bantli tasma.
 - **Natija:** hammasi 13 100-15 100 uchburchak (yengil nusxa 8 800-9 900; yuzi soddalashtirilmaydi, aks holda ogʻzi qiyshayadi), 1,1 MB (yengili 0,40 MB), tekstura 1024 px (yengilida 512). Bosh `1b-heads.py` bilan olinadi.
 
+**Astra qizlari (5 xil, birin-ketin keladi).** 1-qiz saytda vaqtincha turibdi: `public/models/npc/bitiruvchi_2027.glb` (yaqindan) va `bitiruvchi_2027.lo.glb` (uzoqdan va telefonda, harakatlar shu faylda). Yuzini Astra qayta ishlaydi. Yangi fayl kelsa: `node docs/tools/graduate-pipeline.mjs <astra.glb> public/models/npc bitiruvchi_2027 [wires]`; keyin `npcAvatars.ts` dagi `OWN` va `npcSystem.ts` dagi `STUDENT_F` ro'yxatiga qo'shiladi. Oldingi `student_f1/f2` zaxirada.
+
 ```text
 Make a game-ready 3D character for a realistic browser game (three.js): an Uzbek school graduate, a girl of 17, on her last day of school. She must look like a pretty, friendly, natural real girl, never like a doll, a mannequin, a tired older woman or a wax figure.
 
