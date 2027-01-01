@@ -242,3 +242,15 @@
 }
 /* a telephone speaks in its own plain letters */
 .st .st-phone { font-family: "Plus Jakarta Sans", system-ui, sans-serif; }
+
+/* the phone's screen as something is taken off it: it jumps, splits and goes pale */
+@keyframes st-glitch {
+  0% { transform: none; filter: none; opacity: 1; }
+  12% { transform: translateX(-3px) skewX(4deg); filter: hue-rotate(40deg) contrast(1.6); }
+  20% { transform: translateX(4px); filter: grayscale(1) brightness(1.6); opacity: 0.8; }
+  34% { transform: translateY(2px) skewX(-6deg); filter: invert(0.12) contrast(2); }
+  48% { transform: none; filter: grayscale(1); opacity: 0.55; }
+  62% { transform: translateX(-2px); filter: brightness(2.2) grayscale(1); opacity: 0.35; }
+  100% { transform: none; filter: grayscale(1) brightness(0.6); opacity: 0.1; }
+}
+.st-glitch { animation: st-glitch 0.7s steps(12) both; }

@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { BatteryMedium, ChevronLeft, Delete, Lock, MessageCircle, Mic, Phone, PhoneOff, Send, Signal, User, Volume2, Wifi, X } from 'lucide-react';
+import { BatteryMedium, ChevronLeft, Delete, Lock, MessageCircle, Mic, Pause, Phone, PhoneOff, Play, Send, Signal, User, Volume2, Wifi, X } from 'lucide-react';
 import { NAMES, type PhoneState, type Speaker } from './navbatchi/story';
 
 function Avatar({ who, portrait, size }: { who: Speaker; portrait: string | null; size: number }) {
@@ -18,6 +18,26 @@ function Avatar({ who, portrait, size }: { who: Speaker; portrait: string | null
       style={{ width: size, height: size, background: 'linear-gradient(160deg,#4a4f5c,#22252d)' }}
     >
       <User className="text-white/70" style={{ width: size * 0.5, height: size * 0.5 }} />
+    </div>
+  );
+}
+
+/** A voice message: play button, the shape of the sound, its length; the played part lights up. */
+function VoiceNote({ sec, played }: { sec: number; played: number }) {
+  const bars = [3, 5, 8, 6, 10, 7, 4, 9, 12, 8, 5, 7, 11, 6, 4, 8, 5, 3, 6, 4];
+  const playing = played > 0 && played < 1;
+  const left = Math.max(0, Math.ceil(sec * (1 - played)));
+  return (
+    <div className="flex w-[150px] items-center gap-2 py-[1px]">
+      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/90 text-[#1b1e26]">
+        {playing ? <Pause className="h-3 w-3" fill="currentColor" /> : <Play className="ml-[1px] h-3 w-3" fill="currentColor" />}
+      </span>
+      <span className="flex h-4 flex-1 items-center gap-[2px]">
+        {bars.map((h, i) => (
+          <span key={i} className={`w-[2px] rounded-full ${i / bars.length < played ? 'bg-white' : 'bg-white/35'}`} style={{ height: h + 2 }} />
+        ))}
+      </span>
+      <span className="w-6 shrink-0 text-right text-[10px] tabular-nums text-white/65">0:{String(playing ? left : sec).padStart(2, '0')}</span>
     </div>
   );
 }
@@ -255,7 +275,7 @@ export default function PhoneOverlay({
           )}
 
           {s && s.mode === 'thread' && (
-            <div className="relative flex h-full flex-col">
+            <div key={s.who} className={`relative flex h-full flex-col ${s.glitch ? 'st-glitch' : 'animate-[kn-fade_0.5s_ease-out_both]'}`}>
               <div className="mt-2 flex items-center gap-2 border-b border-white/10 px-3 pb-2">
                 {onClose ? (
                   <button onClick={onClose} className="pointer-events-auto -ml-1 flex h-7 w-7 items-center justify-center rounded-full text-sky-400">
@@ -276,7 +296,7 @@ export default function PhoneOverlay({
                         m.me ? 'rounded-br-[5px] bg-[#2f7cf6] text-white' : 'rounded-bl-[5px] bg-white/[0.13] text-white/95'
                       }`}
                     >
-                      {m.text}
+                      {m.voice ? <VoiceNote sec={m.voice} played={s.play ?? 0} /> : m.text}
                     </div>
                   </div>
                 ))}
