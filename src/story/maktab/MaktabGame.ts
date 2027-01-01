@@ -294,6 +294,7 @@ export class MaktabGame {
     this.setPhase('ready');
     const drawn = this.drawn;
     this.drawn = null;
+    performance.mark(`kt:ready ${drawn?.length ?? 'nothing to keep'}`);
     if (drawn) setTimeout(() => void saveTextures(textureKey(), drawn).catch((e) => console.warn('keeping textures', e)), 4000);
     void this.things.letters();
     void this.things.loadLate((o) => {

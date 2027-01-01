@@ -33,7 +33,7 @@ for (let run = 0; run < 3; run++) {
       r.onerror = () => ok(false);
     }));
     let kept = false;
-    while (!kept && Date.now() - t < 240000) {
+    while (!kept && Date.now() - t < 90000) {
       await p.waitForTimeout(2000);
       kept = await has();
     }

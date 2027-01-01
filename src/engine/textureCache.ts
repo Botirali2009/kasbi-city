@@ -109,13 +109,16 @@ export async function loadTextures(key: string): Promise<Kept[] | null> {
 /** Keep these pictures under this key, and drop the ones kept for older drawing code. */
 export async function saveTextures(key: string, pictures: (HTMLCanvasElement | { data: Uint8Array; width: number; height: number })[]): Promise<void> {
   const packed: Packed[] = [];
+  performance.mark(`kt:save ${pictures.length}`);
   for (const p of pictures) {
+    if (packed.length % 40 === 0) performance.mark(`kt:packed ${packed.length}`);
     // one at a time, so the game keeps running smoothly meanwhile
     if (p instanceof HTMLCanvasElement) {
       const d = p.getContext('2d')!.getImageData(0, 0, p.width, p.height).data;
       packed.push(await pack(d, p.width, p.height));
     } else packed.push(await pack(p.data, p.width, p.height));
   }
+  performance.mark('kt:all packed');
   const db = await open();
   try {
     await new Promise<void>((ok, fail) => {
