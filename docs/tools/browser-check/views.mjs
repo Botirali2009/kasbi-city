@@ -24,6 +24,7 @@ const views = [
   ['lobby-west', -2, F1, 4.5, Math.PI / 2, -0.15],
   ['lobby-flags', 2, F1, 3, Math.PI * 0.75, -0.2],
   ['lobby-floor', 0, F1, 6.5, Math.PI, -0.9],
+  ['lobby-from-door', 0, F1, 6.2, 0, -0.12],
   ['floor1-front-west', -12, F1, 4.5, Math.PI / 2, -0.1],
   ['stairs-top', 5.3, F2, -2.4, Math.PI, -0.05],
   ['stairs-top-left', 5.3, F2, -2.0, -Math.PI / 2, -0.05],
