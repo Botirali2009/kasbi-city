@@ -33,8 +33,8 @@ const QUALITY: Record<QualityPreset, { dpr: number; aniso: number }> = {
 const INNER = 1;
 const LOBBY = 2;
 
-/** Draw the whole school all the time (no hiding by where the camera looks). */
-const SHOW_ALL = true;
+/** Draw the whole school all the time, with no hiding at all (for checking). */
+const SHOW_ALL = false;
 
 export class NightSchool {
   readonly quality: QualityPreset;
@@ -191,6 +191,9 @@ export class NightSchool {
       return y > F2 && y < F3;
     });
     this.outside = this.shell.exterior.treeCells.map((c) => c.group);
+    // at night no cars stand in the street: they cost more to draw than the whole corridor
+    const cars = this.shell.streetYard.group.getObjectByName('sedan-glb-mockups');
+    cars?.parent?.remove(cars);
     const lab = interactables.doorAt(7.1, F2, 1.6);
     if (lab) lab.open = true;
     // its benches can be walked round, not through
@@ -341,7 +344,9 @@ export class NightSchool {
   cull(camera: THREE.PerspectiveCamera, p: THREE.Vector3, dt: number) {
     const s = this.shell;
     if (SHOW_ALL) return this.showAll(camera, p, dt);
-    this.optimizer.updateFrameCulling(camera, p.x, p.y, p.z, false, this.quality, s.zoneTargets, s.interactables, dt, s.gb.rooms, false, 1);
+    // Nothing is hidden by where the camera looks (that left holes in floors and walls): every frame starts with
+    // everything shown, and the rules below hide only what can't be seen from where the player stands tonight.
+    this.showEverything();
     this.doors.update();
     const inside = Math.abs(p.x) < 33.2 && p.z < 7.4 && p.z > -7.6;
     for (const o of this.outside) o.visible = !inside || (Math.abs(p.x) < 13 && p.y < F2 - 1);
@@ -427,6 +432,18 @@ export class NightSchool {
     // these two are built again, as they are tonight, by the story
     s.zoneTargets.library!.visible = s.zoneTargets.assemblyHall!.visible = false;
     s.zoneTargets.basketball!.visible = s.zoneTargets.streetYard!.visible = true;
+  }
+
+  private showEverything() {
+    const s = this.shell;
+    for (const c of this.parts) c.mesh.visible = true;
+    for (const c of s.exterior.treeCells) c.group.visible = true;
+    for (const g of this.roomGroups) {
+      g.visible = true;
+      for (const c of g.children) c.visible = true;
+    }
+    s.corridorFurn.group.visible = s.archDetails.group.visible = true;
+    if (s.zoneTargets.elevator) s.zoneTargets.elevator.visible = true;
   }
 
   /** From outside a dark window shows the night, not the empty shell behind it. */
