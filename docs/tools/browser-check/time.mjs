@@ -19,7 +19,7 @@ for (let run = 0; run < 3; run++) {
   if (run === 0) {
     // wait until the pictures are kept
     const t = Date.now();
-    const kept = await p.waitForFunction(() => new Promise((ok) => {
+    const has = () => p.evaluate(() => new Promise((ok) => {
       const r = indexedDB.open('kasbi-textures');
       // never make the database here: that would get in the way of the game's own
       r.onupgradeneeded = () => r.transaction.abort();
@@ -31,7 +31,12 @@ for (let run = 0; run < 3; run++) {
         q.onerror = () => { db.close(); ok(false); };
       };
       r.onerror = () => ok(false);
-    }), null, { timeout: 180000, polling: 2000 }).then(() => true, () => false);
+    }));
+    let kept = false;
+    while (!kept && Date.now() - t < 240000) {
+      await p.waitForTimeout(2000);
+      kept = await has();
+    }
     const size = await p.evaluate(() => navigator.storage?.estimate?.().then((e) => Math.round(e.usage / 1e6)));
     console.log(`  pictures kept: ${kept} after ${Date.now() - t} ms, storage used ${size} MB`);
     console.log('  ', await p.evaluate(() => performance.getEntriesByType('mark').filter((e) => e.name.startsWith('kt:')).map((e) => e.name).join(' | ')));
