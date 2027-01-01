@@ -1,4 +1,4 @@
-// Schoolgirls' uniform, step 1: node 1-extract.mjs <original student_f1.glb> <work dir>
+// Graduates' dress, step 1: node 1-extract.mjs <original student_f1.glb> <work dir>
 // Bones, rest pose and the painted body to cut the clothes from. Steps 3 and 4 also want the avatar's own pictures there as student_f{1,2}_cf001_{body,head}_{map,normalMap}.png
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
