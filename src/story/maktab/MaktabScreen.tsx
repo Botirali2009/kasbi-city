@@ -223,8 +223,9 @@ export default function MaktabScreen({
           left={<p>Bosh sahifaga chiqasanmi? O‘yin saqlanadi.</p>}
           right={
             <Menu focusFirst>
-              <Item onClick={go(() => setLeaving(false))}>Qolish</Item>
+              <Item plate main onClick={go(() => setLeaving(false))}>Qolish</Item>
               <Item
+                plate
                 onClick={go(() => {
                   game.current?.save();
                   onExit();
