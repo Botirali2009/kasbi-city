@@ -294,7 +294,7 @@ export class MaktabGame {
     this.setPhase('ready');
     const drawn = this.drawn;
     this.drawn = null;
-    if (drawn) setTimeout(() => void saveTextures(textureKey(), drawn).catch(() => undefined), 4000);
+    if (drawn) setTimeout(() => void saveTextures(textureKey(), drawn).catch((e) => console.warn('keeping textures', e)), 4000);
     void this.things.letters();
     void this.things.loadLate((o) => {
       this.school.night.patch(o);

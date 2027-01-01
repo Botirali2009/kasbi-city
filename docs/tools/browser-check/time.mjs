@@ -11,6 +11,7 @@ for (let run = 0; run < 3; run++) {
   await p.goto(`${URL}/?q=${Q}#/ichki-maktab-debug`);
   await p.waitForFunction(() => window.__km?.phase === 'ready', null, { timeout: 300000 });
   const all = Date.now() - t0;
+  p.on('console', (m) => m.type() === 'warning' && console.log('  page:', m.text()));
   const m = await p.evaluate(() => performance.getEntriesByType('measure').filter((e) => /^k[cmnt]:/.test(e.name)).map((e) => [e.name, Math.round(e.duration)]));
   const info = await p.evaluate(() => { const r = window.__km.renderer.info; return `geometries ${r.memory.geometries} textures ${r.memory.textures} programs ${r.programs?.length}`; });
   console.log(`run ${run} q=${Q}: ready after ${all} ms | ${info} | ${await p.evaluate(() => window.__keptTextures)}`);
@@ -20,15 +21,17 @@ for (let run = 0; run < 3; run++) {
     const t = Date.now();
     const kept = await p.waitForFunction(() => new Promise((ok) => {
       const r = indexedDB.open('kasbi-textures');
+      // never make the database here: that would get in the way of the game's own
+      r.onupgradeneeded = () => r.transaction.abort();
       r.onsuccess = () => {
         const db = r.result;
-        if (!db.objectStoreNames.contains('sets')) return ok(false);
-        const q = db.transaction('sets').objectStore('sets').getAllKeys();
-        q.onsuccess = () => ok(q.result.length > 0);
-        q.onerror = () => ok(false);
+        if (!db.objectStoreNames.contains('pixels')) { db.close(); return ok(false); }
+        const q = db.transaction('pixels').objectStore('pixels').getAllKeys();
+        q.onsuccess = () => { db.close(); ok(q.result.length > 0); };
+        q.onerror = () => { db.close(); ok(false); };
       };
       r.onerror = () => ok(false);
-    }), null, { timeout: 120000, polling: 1000 }).then(() => true, () => false);
+    }), null, { timeout: 180000, polling: 2000 }).then(() => true, () => false);
     const size = await p.evaluate(() => navigator.storage?.estimate?.().then((e) => Math.round(e.usage / 1e6)));
     console.log(`  pictures kept: ${kept} after ${Date.now() - t} ms, storage used ${size} MB`);
   }

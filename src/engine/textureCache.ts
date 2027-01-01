@@ -32,6 +32,7 @@ function open(): Promise<IDBDatabase> {
     };
     r.onsuccess = () => ok(r.result);
     r.onerror = () => fail(r.error);
+    r.onblocked = () => fail(new Error('blocked by another tab'));
   });
 }
 

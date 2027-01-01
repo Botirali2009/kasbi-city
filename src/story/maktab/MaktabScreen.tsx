@@ -98,7 +98,10 @@ export default function MaktabScreen({
     };
     // the pictures of the walls and floors kept from the last visit, if there are any
     const wait = new Promise<null>((ok) => setTimeout(() => ok(null), 5000));
-    void Promise.race([loadTextures(textureKey()).catch(() => null), wait]).then((kept) => {
+    void Promise.race([loadTextures(textureKey()).catch((e) => {
+        console.warn('kept textures', e);
+        return null;
+      }), wait]).then((kept) => {
       if (gone) return;
       useKeptTextures(kept);
       begin();
