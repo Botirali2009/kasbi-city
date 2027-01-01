@@ -36,6 +36,7 @@ export function useKeptTextures(pictures: ImageBitmap[] | null): void {
 
 /** What was drawn, once the textures are made; null if nothing was, or nobody asked. */
 export function drawnTextures(): (HTMLCanvasElement | { data: Uint8Array; width: number; height: number })[] | null {
+  (globalThis as { __keptTextures?: string }).__keptTextures = `kept ${kept?.length ?? 0}, used ${slot}, made ${record?.length ?? 0}, still replaying ${!!replay}`;
   // nothing new to keep when every picture came from the last visit
   if (!record?.length || (kept && replay && slot === kept.length)) return null;
   return record.map((r) => (r instanceof HTMLCanvasElement ? r : { data: r.image.data as Uint8Array, width: r.image.width, height: r.image.height }));

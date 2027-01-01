@@ -67,7 +67,9 @@ export function createMaterialLibrary(
   isSoftwareGl: boolean,
   quality: QualityPreset = 'low',
 ): MaterialLibrary {
+  const tb = performance.now();
   const textures = createTextureBundle(anisotropy, isTouchDevice() ? 0.5 : 1);
+  performance.measure('kt:drawn', { start: tb, end: performance.now() });
   const { sets } = textures;
   const externalPbr = new PbrTextureManager(quality, anisotropy);
 
