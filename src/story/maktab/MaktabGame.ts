@@ -12,6 +12,8 @@ import { Events, type EventName } from './events';
 import { Things } from './things';
 import { Traces } from './traces';
 import { wetFloorSign } from './dressing';
+import { drawnTextures, releaseKeptTextures } from '../../engine/pbrTextures';
+import { saveTextures, textureKey } from '../../engine/textureCache';
 import { balconyBanner, routeSigns, rulePlates, waySigns, wellWalls } from './signs';
 import { checkpointFor, clearStory, loadStory, saveStory, TARGET, type StorySave } from './save';
 import { C_THOUGHT, COUNT_LINES, HALL_BELLS, HALL_IN, HALL_SHUT, BREATH, CALL_AGAIN, CAT_LOOK, GYM_IN, GYM_WAY, CANTEEN_IN, CANTEEN_WAY, ELSEWHERE, LIBRARY_IN, LIBRARY_LIST, WEST_SHUT, YARD_GUARD, YARD_IN, YARD_WAY, MARK_LINE, MISTAKE_LINES, START, TRACE_TOLD, WAY_BACK } from './script';
@@ -178,6 +180,7 @@ export class MaktabGame {
   private lineT = 0;
   private lineDone: (() => void) | null = null;
   private foreArms: Record<string, THREE.Object3D | null> = {};
+  private drawn: ReturnType<typeof drawnTextures> = null;
   private routeSigns = routeSigns(F2);
   private voiced = false;
   private sayToken = 0;
@@ -209,6 +212,9 @@ export class MaktabGame {
     const built = performance.now();
     this.school = new NightSchool(this.renderer, this.scene);
     performance.measure('km:school', { start: built, end: performance.now() });
+    // pictures drawn on this visit are kept for the next one, once the game is ready
+    this.drawn = drawnTextures();
+    releaseKeptTextures();
     this.renderer.setPixelRatio(this.school.dpr);
     this.looseSign.position.set(-13.2, F2, -0.55);
     this.looseSign.rotation.y = 1.2;
@@ -286,6 +292,9 @@ export class MaktabGame {
     if (this.disposed) return;
     this.cb.onProgress(1);
     this.setPhase('ready');
+    const drawn = this.drawn;
+    this.drawn = null;
+    if (drawn) setTimeout(() => void saveTextures(textureKey(), drawn).catch(() => undefined), 4000);
     void this.things.letters();
     void this.things.loadLate((o) => {
       this.school.night.patch(o);
