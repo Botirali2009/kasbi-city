@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { renderPortrait } from '../navbatchi/people';
 import type { Line, PhoneState } from '../navbatchi/story';
 import PhoneOverlay from '../PhoneOverlay';
 import Caption from '../ui/Caption';
 import { Backdrop } from '../ui/Home';
+import sardor from '../ui/art/sardor.webp';
+import sardorFace from '../ui/art/sardor-s.webp';
 import chapterArt from '../ui/art/chapter1.webp';
 import { DragIcon, Icon, StickIcon } from '../ui/icons';
 import { click, Item, Journal, Menu, Settings } from '../ui/Menu';
@@ -64,7 +65,6 @@ export default function MaktabScreen({
   const [phone, setPhone] = useState<PhoneState>(null);
   const [rect, setRect] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const [hand, setHand] = useState(false);
-  const [portrait, setPortrait] = useState<string | null>(null);
   const [key, setKey] = useState(false);
   const [torch, setTorch] = useState(true);
   const [joy, setJoy] = useState<Joystick | null>(null);
@@ -106,10 +106,7 @@ export default function MaktabScreen({
     }
     game.current = g;
     if (debug) (window as unknown as { __km: MaktabGame }).__km = g;
-    let alive = true;
-    void renderPortrait().then((u) => alive && setPortrait(u));
     return () => {
-      alive = false;
       game.current = null;
       g.dispose();
     };
@@ -199,7 +196,7 @@ export default function MaktabScreen({
               </div>
             </div>
           )}
-          <PhoneOverlay state={hand && !rect ? null : phone} portrait={portrait} onAnswer={() => game.current?.answerPhone()} screenRect={hand ? rect : null} keysHint={!IS_TOUCH} />
+          <PhoneOverlay state={hand && !rect ? null : phone} portrait={sardorFace} poster={sardor} onAnswer={() => game.current?.answerPhone()} screenRect={hand ? rect : null} keysHint={!IS_TOUCH} />
           <Caption line={line} onSkip={() => game.current?.skipLine()} />
           {key && <Icon name="key" size={52} className="st-in pointer-events-none absolute left-6 top-5" />}
           {IS_TOUCH && (
@@ -219,11 +216,21 @@ export default function MaktabScreen({
       {phase === 'paused' && !album && (
         <Journal
           left={
-            <Menu focusFirst>
-              <Item onClick={go(() => game.current?.resume())}>Davom etish</Item>
-              {Object.keys(photos).length > 0 && <Item onClick={go(() => setAlbum(true))}>Suratlar</Item>}
-              <Item onClick={go(onExit)}>Bosh sahifa</Item>
-            </Menu>
+            <>
+              <Menu focusFirst>
+                <Item onClick={go(() => game.current?.resume())}>Davom etish</Item>
+                {Object.keys(photos).length > 0 && <Item onClick={go(() => setAlbum(true))}>Suratlar</Item>}
+                <Item onClick={go(onExit)}>Bosh sahifa</Item>
+              </Menu>
+              {/* the latest photographs lie on the page */}
+              <div className="st-few">
+                {Object.keys(photos).slice(-3).map((id) => (
+                  <button key={id} type="button" tabIndex={-1} aria-label="Suratlar" onClick={go(() => setAlbum(true))}>
+                    <Print src={photos[id]} />
+                  </button>
+                ))}
+              </div>
+            </>
           }
           right={<Settings value={settings} onChange={onSettings} />}
         />

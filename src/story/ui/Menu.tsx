@@ -1,4 +1,5 @@
-import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, type ComponentProps, type CSSProperties, type ReactNode } from 'react';
+import { DragIcon, Icon, StickIcon } from './icons';
 import { keepSettings, type StorySettings } from './settings';
 
 /** A small recorded click under every menu choice. */
@@ -34,9 +35,10 @@ export function Menu({ children, focusFirst }: { children: ReactNode; focusFirst
   return <div ref={ref} className="st-menu">{children}</div>;
 }
 
-export function Item({ onClick, main, children }: { onClick: () => void; main?: boolean; children: ReactNode }) {
+export function Item({ onClick, main, icon, children }: { onClick: () => void; main?: boolean; icon?: ComponentProps<typeof Icon>['name']; children: ReactNode }) {
   return (
     <button type="button" className={`st-item ${main ? 'is-main' : ''}`} onClick={onClick}>
+      {icon && <Icon name={icon} size={main ? 40 : 30} />}
       <span>{children}</span>
     </button>
   );
@@ -72,6 +74,47 @@ export function Settings({ value, onChange }: { value: StorySettings; onChange: 
     <div className="st-sliders">
       <Slider label="Ovoz" value={value.volume} onChange={(volume) => set({ ...value, volume })} />
       <Slider label="Qarash tezligi" value={value.look} onChange={(look) => set({ ...value, look })} />
+      <Slider label="Yorug'lik" value={value.light} onChange={(light) => set({ ...value, light })} />
     </div>
+  );
+}
+
+const KEYS: [string[], string][] = [
+  [['W', 'A', 'S', 'D'], 'yurish'],
+  [['Shift'], 'yugurish'],
+  [['F'], 'fonar'],
+  [['E'], 'suratga olish'],
+  [['Esc'], 'pauza'],
+];
+
+/** How to play, noted down on the other page. */
+export function HowTo() {
+  if (window.matchMedia('(pointer: coarse)').matches)
+    return (
+      <ul className="st-keys">
+        <li>
+          <StickIcon stroke="#2b2420" /> chap barmoq yurgizadi
+        </li>
+        <li>
+          <StickIcon stroke="#2b2420" far /> chetigacha sursang, yugurasan
+        </li>
+        <li>
+          <DragIcon stroke="#2b2420" /> {"o'ng barmoq qaratadi"}
+        </li>
+      </ul>
+    );
+  return (
+    <ul className="st-keys">
+      {KEYS.map(([keys, what]) => (
+        <li key={what}>
+          <span>
+            {keys.map((k) => (
+              <kbd key={k}>{k}</kbd>
+            ))}
+          </span>
+          {what}
+        </li>
+      ))}
+    </ul>
   );
 }

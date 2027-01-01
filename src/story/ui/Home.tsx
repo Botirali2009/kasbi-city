@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { loadStory } from '../maktab/save';
+import { loadStory, TARGET } from '../maktab/save';
 import bell from './art/bell.webp';
 import chapter1 from './art/chapter1.webp';
 import chapter2 from './art/chapter2.webp';
@@ -10,7 +10,7 @@ import tallB from './art/tall-b.webp';
 import wideA from './art/wide-a.webp';
 import wideB from './art/wide-b.webp';
 import { Icon } from './icons';
-import { click, Item, Journal, Menu, Settings } from './Menu';
+import { click, HowTo, Item, Journal, Menu, Settings } from './Menu';
 import type { StorySettings } from './settings';
 
 const CHAPTERS = [
@@ -95,6 +95,11 @@ export default function Home({
     f();
   };
   const back = go(() => setView('menu'));
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => e.code === 'Escape' && setView('menu');
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, []);
   return (
     <div
       ref={root}
@@ -115,20 +120,33 @@ export default function Home({
         <Menu>
           {save ? (
             <>
-              <Item main onClick={go(() => onStart(false))}>Davom etish</Item>
-              <Item onClick={go(() => setView('sure'))}>Yangidan boshlash</Item>
+              <Item main icon="key" onClick={go(() => onStart(false))}>Davom etish</Item>
+              <Item icon="bell" onClick={go(() => setView('sure'))}>Yangidan boshlash</Item>
             </>
           ) : (
-            <Item main onClick={go(() => onStart(true))}>Boshlash</Item>
+            <Item main icon="key" onClick={go(() => onStart(true))}>Boshlash</Item>
           )}
-          <Item onClick={go(() => setView('settings'))}>Sozlamalar</Item>
+          <Item icon="gear" onClick={go(() => setView('settings'))}>Sozlamalar</Item>
         </Menu>
         <ol className="st-cards">
           {CHAPTERS.map(({ name, art }, i) => (
-            <li key={name} className={`st-card ${i ? 'is-shut' : ''}`}>
-              <img src={art} alt="" draggable={false} />
-              {i > 0 && <Icon name="lock" size={30} className="st-card-lock" />}
-              <span>{name}</span>
+            <li key={name}>
+              <button
+                type="button"
+                tabIndex={-1}
+                className={`st-card ${i ? 'is-shut' : ''}`}
+                onClick={(e) => {
+                  click(settings.volume);
+                  if (!i) return onStart(!save);
+                  const lock = e.currentTarget.querySelector('.st-card-lock');
+                  lock?.animate([0, -14, 11, -7, 0].map((r) => ({ transform: `rotate(${r}deg)` })), 360);
+                }}
+              >
+                <img src={art} alt="" draggable={false} />
+                {i > 0 && <Icon name="lock" size={30} className="st-card-lock" />}
+                <span>{name}</span>
+                {!i && save && <i className="st-way" style={{ width: `${(save.checkpoint / TARGET) * 100}%` }} />}
+              </button>
             </li>
           ))}
         </ol>
@@ -137,14 +155,12 @@ export default function Home({
         <Icon name="leave" />
       </button>
       {view === 'settings' && (
-        <Journal
-          left={<Settings value={settings} onChange={onSettings} />}
-          right={
-            <Menu focusFirst>
-              <Item onClick={back}>Orqaga</Item>
-            </Menu>
-          }
-        />
+        <>
+          <Journal left={<Settings value={settings} onChange={onSettings} />} right={<HowTo />} />
+          <button type="button" aria-label="Orqaga" onClick={back} className="st-round absolute left-5 top-5">
+            <Icon name="back" />
+          </button>
+        </>
       )}
       {view === 'sure' && (
         <Journal

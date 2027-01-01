@@ -64,6 +64,22 @@ const CAT_SEEN = 103;
 const GUARD_ASKED = 104;
 const TRACE_SEEN = 105;
 
+/** The lit screen shines on the fingers that hold it; the beam of the torch passes them by. */
+function glowArm(arm: THREE.Object3D) {
+  const own = (m: THREE.Material) => {
+    const c = m.clone() as THREE.MeshStandardMaterial;
+    if (!c.emissive) return c;
+    c.emissiveMap = c.map;
+    c.emissive.set(0xb9c8e0);
+    c.emissiveIntensity = 0.3;
+    return c;
+  };
+  arm.traverse((o) => {
+    const m = o as THREE.SkinnedMesh;
+    if (m.isSkinnedMesh) m.material = Array.isArray(m.material) ? m.material.map(own) : own(m.material);
+  });
+}
+
 export class MaktabGame {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(70, 1, 0.05, 140);
@@ -224,6 +240,7 @@ export class MaktabGame {
           this.camera.updateMatrixWorld(true);
           pb.pose();
           pb.arm.visible = false;
+          glowArm(pb.arm);
           this.school.night.patch(pb.body.root);
           this.school.night.patch(pb.arm);
           this.cb.onHand();
@@ -278,7 +295,8 @@ export class MaktabGame {
     if (this.phase === 'playing') this.setPhase('paused');
   }
 
-  applySettings(s: { volume: number; look: number }): void {
+  applySettings(s: { volume: number; look: number; light: number }): void {
+    this.renderer.toneMappingExposure = 1.1 * 1.7 ** ((s.light - 50) / 50);
     this.audio.setVolume(s.volume / 100);
     // 0 is a third of the normal speed, 100 is three times
     this.lookSpeed = 3 ** ((s.look - 50) / 50);

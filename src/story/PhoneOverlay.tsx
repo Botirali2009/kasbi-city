@@ -37,6 +37,7 @@ export default function PhoneOverlay({
   onBack,
   onClose,
   keysHint,
+  poster,
 }: {
   state: PhoneState;
   /** A chip under a text was tapped. */
@@ -48,6 +49,8 @@ export default function PhoneOverlay({
   /** Show the number keys (1, 2) on reply chips: for a keyboard. */
   keysHint?: boolean;
   portrait: string | null;
+  /** The friend's picture, filling the screen while he calls. */
+  poster?: string;
   onAnswer?: () => void;
   centered?: boolean;
   date?: string;
@@ -64,9 +67,11 @@ export default function PhoneOverlay({
   if (show && !screenRect) lastRect.current = null;
   const s = state ?? (screenRect ? lastState.current : null);
   const inHand = !!screenRect;
+  const calling = !!s && (s.mode === 'ringing' || s.mode === 'call' || s.mode === 'ended');
+  const full = calling && s.who === 'friend' ? poster : undefined;
   return (
     <div
-      className={`pointer-events-none absolute z-30 ${inHand ? 'transition-opacity duration-300' : 'transition-all duration-500 ease-out'} ${
+      className={`st-phone pointer-events-none absolute z-30 ${inHand ? 'transition-opacity duration-300' : 'transition-all duration-500 ease-out'} ${
         inHand ? '' : centered ? 'left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2' : 'right-3 top-20 origin-top-right scale-[0.72] md:right-8 md:top-auto md:bottom-24 md:scale-100'
       } ${show ? 'opacity-100' : centered || inHand ? 'opacity-0' : 'translate-y-8 opacity-0'}`}
       style={
@@ -120,6 +125,12 @@ export default function PhoneOverlay({
               }}
             />
           )}
+          {full && (
+            <>
+              <img src={full} alt="" className="absolute inset-0 h-full w-full object-cover" />
+              <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(4,10,16,0.55),transparent_16%,transparent_38%,rgba(4,12,18,0.72)_62%,rgba(3,8,12,0.94))]" />
+            </>
+          )}
           {/* island */}
           <div className="absolute left-1/2 top-2 h-[22px] w-[74px] -translate-x-1/2 rounded-full bg-black" />
           {/* status bar */}
@@ -133,8 +144,8 @@ export default function PhoneOverlay({
           </div>
 
           {s && (s.mode === 'ringing' || s.mode === 'call' || s.mode === 'ended') && (
-            <div className="relative flex h-full flex-col items-center pt-14">
-              <div className="relative">
+            <div className={`relative flex h-full flex-col items-center ${full ? (s.mode === 'ringing' ? 'pt-[222px]' : 'pt-[216px]') : 'pt-14'}`}>
+              <div className={full ? 'hidden' : 'relative'}>
                 {s.mode === 'ringing' && (
                   <>
                     <span className="absolute inset-0 animate-ping rounded-full bg-emerald-400/25" />
@@ -176,7 +187,7 @@ export default function PhoneOverlay({
                 </div>
               ) : (
                 <div className="absolute bottom-10 flex w-full flex-col items-center gap-5">
-                  <div className="flex gap-6 text-white/80">
+                  <div className={full ? 'hidden' : 'flex gap-6 text-white/80'}>
                     <div className="flex h-12 w-12 items-center justify-center rounded-full bg-white/10">
                       <Mic className="h-5 w-5" />
                     </div>
