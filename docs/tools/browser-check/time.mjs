@@ -9,7 +9,7 @@ for (let run = 0; run < 2; run++) {
   await p.goto(`${URL}/?q=${Q}#/ichki-maktab-debug`);
   await p.waitForFunction(() => window.__km?.phase === 'ready', null, { timeout: 300000 });
   const all = Date.now() - t0;
-  const m = await p.evaluate(() => performance.getEntriesByType('measure').filter((e) => /^k[cm]:/.test(e.name)).map((e) => [e.name, Math.round(e.duration)]));
+  const m = await p.evaluate(() => performance.getEntriesByType('measure').filter((e) => /^k[cmn]:/.test(e.name)).map((e) => [e.name, Math.round(e.duration)]));
   const info = await p.evaluate(() => { const r = window.__km.renderer.info; return `geometries ${r.memory.geometries} textures ${r.memory.textures} programs ${r.programs?.length}`; });
   console.log(`run ${run} q=${Q}: ready after ${all} ms | ${info}`);
   for (const [n, d] of m.sort((a, b) => b[1] - a[1])) console.log(`  ${n} ${d} ms`);
