@@ -97,7 +97,7 @@ export default function MaktabScreen({
       if (debug) (window as unknown as { __km: MaktabGame }).__km = g;
     };
     // the pictures of the walls and floors kept from the last visit, if there are any
-    const wait = new Promise<null>((ok) => setTimeout(() => ok(null), 5000));
+    const wait = new Promise<null>((ok) => setTimeout(() => ok(null), /ichki-maktab-debug/.test(location.hash) ? 60000 : 5000));
     void Promise.race([loadTextures(textureKey()).catch((e) => {
         console.warn('kept textures', e);
         return null;

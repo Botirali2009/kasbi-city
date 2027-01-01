@@ -89,12 +89,14 @@ function pack(data: Uint8Array | Uint8ClampedArray, w: number, h: number): Promi
 export async function loadTextures(key: string): Promise<Kept[] | null> {
   const t = performance.now();
   const db = await open();
+  performance.measure('kt:open', { start: t, end: performance.now() });
   try {
     const all = await new Promise<Packed[] | undefined>((ok, fail) => {
       const r = db.transaction(STORE).objectStore(STORE).get(key);
       r.onsuccess = () => ok(r.result as Packed[] | undefined);
       r.onerror = () => fail(r.error);
     });
+    performance.measure('kt:read', { start: t, end: performance.now() });
     if (!all?.length) return null;
     const out = await Promise.all(all.map(unpack));
     performance.measure('kt:kept', { start: t, end: performance.now() });

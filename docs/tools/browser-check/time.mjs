@@ -7,7 +7,7 @@ const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftsha
 const ctx = await b.newContext({ viewport: { width: 1280, height: 720 } });
 for (let run = 0; run < 3; run++) {
   const p = await ctx.newPage();
-  p.on('console', (m) => m.type() === 'warning' && console.log('  page:', m.text()));
+  p.on('console', (m) => m.type() === 'warning' && !m.text().includes('willReadFrequently') && console.log('  page:', m.text()));
   const t0 = Date.now();
   await p.goto(`${URL}/?q=${Q}#/ichki-maktab-debug`);
   await p.waitForFunction(() => window.__km?.phase === 'ready', null, { timeout: 300000 });
