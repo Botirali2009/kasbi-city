@@ -1,0 +1,21 @@
+import { createRequire } from 'node:module';
+const { chromium } = createRequire(import.meta.url)('playwright');
+const b=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
+const p=await b.newPage({viewport:{width:320,height:180}});p.on('pageerror',e=>console.log('ERR',e.message));
+await p.goto(`http://localhost:4205/?q=low#/ichki-maktab-debug`);
+await p.waitForFunction(()=>window.__km?.phase==='ready'&&window.__km.things.bag,null,{timeout:50000});
+console.log(await p.evaluate(()=>{const g=window.__km;const log=[];g.startInCorridor();cancelAnimationFrame(g.raf);g.loop=()=>{};g.renderer.render=()=>{};g.school.cull=()=>{};
+ const said=new Set();const go=(x,z,max=14)=>{let t=0;while(Math.hypot(g.pos.x-x,g.pos.z-z)>0.25&&t<max){const x0=g.pos.x;g.yaw=Math.atan2(-(x-g.pos.x),-(z-g.pos.z));g.keys.add('KeyW');g.keys.add('ShiftLeft');g.phase='playing';g.step(1/30);t+=1/30;if(g.line)said.add(g.line.text.slice(0,30));if(Math.abs(g.pos.x-x0)>20)return 'WRAP'}return t>=max?`STUCK@${g.pos.x.toFixed(1)},${g.pos.z.toFixed(1)}`:'ok'};
+ const at=()=>`[n=${g.count} route=${g.route} rooms=${g.rooms} ch=${g.change?.id??'-'}]`;
+ const stairs=()=>[go(-28.5,0),go(-28.5,-6.6),go(28.4,-6.5),go(28.4,-1.2),go(26,0)].join(' ')+at();
+ g.hasKey=true;g.locked=false;g.count=5;g.force(null);
+ g.debugView(-20,4.25,0,0,0);log.push('K->6: '+stairs());
+ log.push('west stairs shut: '+go(-20,0,20)+' '+go(-28.5,0)+' '+go(-28.5,-5,4)+' '+go(-28.5,0));
+ const lib=()=>[go(-20,0,20),go(-34,0),go(-47.8,0),go(-47.8,-16.9),go(-50.6,-16.9),go(-52.2,-13.6),go(-50.6,-16.6),go(-47.8,-16.9)].join(' ')+' shut='+g.school.barriers.westDown.on+at();
+ log.push('library: '+lib());log.push('hall shut: '+go(-47.8,0)+' '+go(-51,0,4)+' '+go(-47.8,0));log.push('back: '+go(-34,0)+' '+stairs());
+ log.push('save '+localStorage.getItem('kasbi_story_v1'));
+ for(let i=0;i<3;i++){g.force(null);const L=g.route==='L';log.push((L?'lib '+lib()+' '+go(-47.8,0)+' '+go(-34,0):'cor '+go(-20,0,20))+' '+stairs())}
+ g.route==='L'&&lib()&&go(-47.8,0)&&go(-34,0);g.force('lamp_red');log.push('mistake '+stairs());
+ log.push('spine end: '+(g.setRoute('L'),go(-20,0,20),go(-34,0),go(-47.8,0),go(-47.8,-30,8)));
+ log.push('said: '+[...said].join(' | '));return log.join('\n')}));
+await b.close();

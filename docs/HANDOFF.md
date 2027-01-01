@@ -2,6 +2,8 @@
 
 Yangilangan: 2026-12-29. Bu hujjat Claude Duet'dagi "gta-in-uzbekistan" kanalida qilingan hamma ishni jamlaydi, Claude Code shu yerdan davom ettiradi.
 
+> **2027-01-01:** hikoya o'yini ishi vaqtincha topshirildi, oxirgi holat: `docs/DAVOM-ETISH-SESSIYA.md`.
+
 ## 1. Loyiha nima
 
 - Kasbi tumani ixtisoslashtirilgan maktabi (Oqqamish MFY) va keyin butun tuman — brauzerda ishlaydigan, GTA 4 uslubidagi 3D o'yin.

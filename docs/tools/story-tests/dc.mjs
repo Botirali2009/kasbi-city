@@ -1,0 +1,12 @@
+import { createRequire } from 'node:module';
+const { chromium } = createRequire(import.meta.url)('playwright');
+const b=await chromium.launch({args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
+const p=await b.newPage({viewport:{width:320,height:200}});p.on('pageerror',e=>console.log('ERR',e.message));
+await p.goto(`http://localhost:4205/?q=low#/ichki-maktab-debug`);
+await p.waitForFunction(()=>window.__km?.phase==='ready',null,{timeout:50000});
+console.log(await p.evaluate(()=>{const g=window.__km;g.startInCorridor();cancelAnimationFrame(g.raf);g.loop=()=>{};g.phase='playing';g.stairLoop=()=>{};const o=[];
+const R=g.renderer,pl=g.school.parts;const part=new Map(pl.map(c=>[c.mesh,c.part+c.floor]));
+const view=(x,z,tx,tz,lab)=>{for(let k=0;k<3;k++){g.debugView(x,4.25,z,Math.atan2(x-tx,z-tz),0);g.eyeY=4.25;g.step(.001)}g.applyCamera();g.camera.updateMatrixWorld();
+ const c={};const hooked=[];g.scene.traverse(m=>{if(m.isMesh||m.isSprite||m.isLine||m.isPoints){const old=m.onAfterRender;let q=m,path=[];for(;q&&q!==g.scene;q=q.parent)path.push(q.name||q.type);const key=part.get(m)||path.slice(-2).reverse().join('/');m.onAfterRender=()=>{c[key]=(c[key]||0)+1};hooked.push([m,old])}});
+ R.render(g.scene,g.camera);hooked.forEach(([m,f])=>m.onAfterRender=f);o.push(lab+' '+g.drawInfo.calls+' '+Object.entries(c).sort((a,b)=>b[1]-a[1]).slice(0,16).map(e=>e.join(':')).join(' '))};
+view(10,0,-20,0,'x10 W');view(16,0,-20,0,'x16 W');view(7.6,3,6.2,2.6,'lab door');view(25,0,0,0,'x25 W');return o.join('\n\n')}));await b.close();
