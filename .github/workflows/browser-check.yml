@@ -1,0 +1,61 @@
+# A full check in a real browser (software drawing): the live site, the story tests, grass indoors, the bicycle.
+# Runs on pushes to the branches named below; pictures and the log go to "shots/<branch>".
+name: Browser check
+on:
+  push:
+    branches: [test/brauzer-sinov]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: browser-check-${{ github.ref_name }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install
+        run: |
+          npm install --no-audit --no-fund --legacy-peer-deps
+          npm install --no-save --no-audit --no-fund --legacy-peer-deps playwright
+          npx playwright install --with-deps chromium
+      - name: Build
+        run: npx tsc --noEmit -p . && npx vite build
+      - name: Serve
+        run: |
+          (python3 -m http.server 4205 --directory dist >/dev/null 2>&1 &)
+          (python3 -m http.server 4173 --directory dist >/dev/null 2>&1 &)
+          sleep 1
+          mkdir -p out/gy
+      - name: Grass seen from inside (this branch)
+        run: |
+          for q in high low; do timeout 900 node docs/tools/browser-check/grass.mjs $q out 2>&1 | tee -a out/log-grass.txt || echo "FAILED grass $q" | tee -a out/log-grass.txt; done
+      - name: Grass seen from inside (live site)
+        run: timeout 900 node docs/tools/browser-check/grass.mjs high out/live https://kasbi-city.duckdns.org 2>&1 | tee -a out/log-grass-live.txt || echo FAILED | tee -a out/log-grass-live.txt
+      - name: Bicycle
+        run: |
+          timeout 600 node docs/tools/browser-check/bike.mjs http://localhost:4173 yangi out 2>&1 | tee -a out/log-bike.txt || echo FAILED | tee -a out/log-bike.txt
+          timeout 600 node docs/tools/browser-check/bike.mjs https://kasbi-city.duckdns.org eski out 2>&1 | tee -a out/log-bike.txt || echo FAILED | tee -a out/log-bike.txt
+      - name: Live site
+        run: timeout 1200 node docs/tools/browser-check/live.mjs https://kasbi-city.duckdns.org out 2>&1 | tee out/log-live.txt || echo FAILED | tee -a out/log-live.txt
+      - name: Story tests
+        run: |
+          cp docs/tools/story-tests/*.mjs out/
+          npx esbuild src/story/maktab/anomalies.ts --bundle --format=esm --outfile=out/an2.mjs --log-level=error --loader:.webp=empty "--define:import.meta.env={}"
+          cd out
+          for t in wt traces-sim wg wh wo wl wz st stz sto sth stg dc; do echo "== $t" >> log-story.txt; timeout 300 node $t.mjs >> log-story.txt 2>&1 || echo "FAILED $t" >> log-story.txt; done
+          for v in "1280 720 0 pc" "844 390 1 tel"; do echo "== ev $v" >> log-story.txt; timeout 900 node ev.mjs $v >> log-story.txt 2>&1 || echo "FAILED ev $v" >> log-story.txt; done
+          mv gy/*.png . 2>/dev/null; rmdir gy 2>/dev/null; rm -f *.mjs
+          tail -c 20000 log-story.txt
+      - name: Publish
+        if: always()
+        run: |
+          cd out
+          git init -q -b shots && git add -A
+          git -c user.name="kasbi-city shots" -c user.email="actions@users.noreply.github.com" commit -qm "Browser check of ${{ github.ref_name }} at ${{ github.sha }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" shots:refs/heads/shots/${{ github.ref_name }}

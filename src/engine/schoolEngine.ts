@@ -246,6 +246,8 @@ type MapMode = 'school' | 'highway' | 'kasbi';
 
 /** From the bicycle the eyes rest on the road a little ahead, with the handlebar at the bottom of the picture. */
 const RIDER_PITCH = -0.47;
+/** How far the head turns from the road on the bicycle (radians): a little past the shoulder, not round to the back. */
+const RIDER_TURN = 1.75;
 
 export class SchoolEngine {
   private container: HTMLElement;
@@ -3139,14 +3141,16 @@ export class SchoolEngine {
     const h = this.riderHead;
     const moved = this.targetYaw - h.seenYaw;
     h.still = Math.abs(moved) > 1e-5 || Math.abs(this.targetPitch - h.seenPitch) > 1e-5 ? 0 : h.still + dt;
-    h.turn = clamp(h.turn + moved, -2.1, 2.1);
+    h.turn = clamp(h.turn + moved, -RIDER_TURN, RIDER_TURN);
     const speed = this.transport?.getActiveVehicle()?.speedKmh ?? 0;
     if (h.still > 1.2 && speed > 4) {
       const back = 1 - Math.exp(-2.2 * dt);
       h.turn -= h.turn * back;
       this.targetPitch += (RIDER_PITCH - this.targetPitch) * back;
     }
-    this.targetPitch = clamp(this.targetPitch, -1.25, 1);
+    // Turned aside, the eyes stay up on the street: looking down there only shows your own shoulder.
+    const aside = THREE.MathUtils.smoothstep(Math.abs(h.turn), 0.7, 1.35);
+    this.targetPitch = clamp(this.targetPitch, -1.25 + aside * 1.07, 1);
     this.pitch += (this.targetPitch - this.pitch) * (1 - Math.exp(-20 * dt));
     this.yaw = ahead + h.turn;
     h.seenYaw = this.targetYaw = this.yaw;
@@ -4223,6 +4227,11 @@ export class SchoolEngine {
             this.camera.position.copy(rideCam.cameraPos);
             this.camera.position.x += Math.sin(rideCam.vehicleYaw) * nod;
             this.camera.position.z += Math.cos(rideCam.vehicleYaw) * nod;
+            // Turning the head to look aside puts the eyes out past the shoulder, as a rider leans to look.
+            const out = THREE.MathUtils.smoothstep(Math.abs(this.riderHead.turn), 0.5, 1.4) * 0.12;
+            this.camera.position.x -= Math.sin(this.yaw) * out;
+            this.camera.position.z -= Math.cos(this.yaw) * out;
+            this.camera.position.y += out * 0.35;
             this.camera.rotation.set(this.pitch, this.yaw, rideCam.headRoll);
           } else {
             this.camera.position.lerp(rideCam.cameraPos, lerpAmt);
