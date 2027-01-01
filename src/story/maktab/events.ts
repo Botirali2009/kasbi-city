@@ -106,14 +106,14 @@ const GLYPHS: Record<string, { w: number; s: number[][][] }> = {
 /** Strokes of the whole sentence on a 1024 x 608 screen, with the hand's wobble in them; long strokes take longer. */
 function sentence(lines: string[]): { pts: [number, number][]; len: number }[] {
   const out: { pts: [number, number][]; len: number }[] = [];
-  const H = 140;
+  const H = 168;
   const jit = () => (Math.random() - 0.5) * 6;
   lines.forEach((word, row) => {
-    const gap = 0.24;
+    const gap = 0.15;
     const width = [...word].reduce((n, ch) => n + (GLYPHS[ch]?.w ?? 0.5) + gap, -gap) * H;
-    let x = (1024 - width) / 2 + (row ? 24 : -30);
+    let x = (1024 - width) / 2 + (row ? 10 : -20);
     // the line climbs a little, as a hand writes when nobody holds it
-    const y0 = 100 + row * 230;
+    const y0 = 62 + row * 262;
     for (const ch of word) {
       const gl = GLYPHS[ch];
       if (!gl) continue;
@@ -212,7 +212,7 @@ class BoardWriting {
       if (left <= 0) break;
       started++;
       // the pen of the board: a soft edge under a sharp dark line
-      for (const [w, col] of [[19, 'rgba(30,38,60,0.35)'], [13, 'rgba(12,16,28,0.95)']] as const) {
+      for (const [w, col] of [[24, 'rgba(30,38,60,0.35)'], [16, 'rgba(12,16,28,0.95)']] as const) {
         c.lineWidth = w;
         c.strokeStyle = col;
         c.beginPath();
