@@ -269,10 +269,10 @@ export class Hall {
     this.bells = new THREE.InstancedMesh(bell, std({ color: 0xffffff, roughness: 0.75, side: THREE.DoubleSide }), 23);
     const cord: THREE.Vector3[] = [];
     const sag = (x: number) => F2 + STAGE - 0.1 - 0.16 * Math.sin((((x + 62.6) % 2.6) / 2.6) * Math.PI);
-    for (let i = 0; i <= 160; i++) cord.push(new THREE.Vector3(-62.6 + (10.4 * i) / 160, sag(-62.6 + (10.4 * i) / 160.01), 4.56));
+    for (let i = 0; i <= 160; i++) cord.push(new THREE.Vector3(-62.6 + (10.4 * i) / 160, sag(-62.6 + (10.4 * i) / 160.01), 4.5));
     for (let i = 0; i < 23; i++) {
       const x = -62.3 + i * 0.4455;
-      this.bellAt.push(new THREE.Matrix4().makeRotationZ(((i * 37) % 11) * 0.02 - 0.1).setPosition(x, sag(x), 4.545));
+      this.bellAt.push(new THREE.Matrix4().makeRotationZ(((i * 37) % 11) * 0.02 - 0.1).setPosition(x, sag(x), 4.485));
       this.bells.setColorAt(i, i % 2 ? WHITE : new THREE.Color(0xd9ab3e));
     }
     this.setGarland(true);
@@ -283,6 +283,9 @@ export class Hall {
     group.add(this.flag);
     blockers.push(this.flagBox);
     this.setFlag(true);
+    // the hall has a flag of its own; here this one takes its place
+    const own = school.getObjectByName('hall_flag');
+    if (own) own.visible = false;
 
     this.list = new THREE.Mesh(new THREE.PlaneGeometry(0.54, 0.764), std({ map: this.lists[0], roughness: 0.9 }));
     put(easel(this.list), -55.35, 0, 4.0, 0.12);
@@ -300,7 +303,7 @@ export class Hall {
     for (let i = 0; i < 420; i++) {
       e.set((rnd(i) - 0.5) * 0.5, rnd(i + 0.3) * 6.28, (rnd(i + 0.6) - 0.5) * 0.5);
       const spread = (rnd(i + 0.1) + rnd(i + 0.2) - 1) * 1.05;
-      this.confetti.setMatrixAt(i, m.compose(new THREE.Vector3(-57.4 + spread * 1.7, F2 + 0.012, 0.9 + (rnd(i + 0.8) - 0.5) * 5.2), q.setFromEuler(e), new THREE.Vector3(1, 1, 1)));
+      this.confetti.setMatrixAt(i, m.compose(new THREE.Vector3(-57.4 + spread * 1.7, F2 + 0.02, 0.9 + (rnd(i + 0.8) - 0.5) * 5.2), q.setFromEuler(e), new THREE.Vector3(1, 1, 1)));
       this.confetti.setColorAt(i, hues[i % 5]);
     }
     this.confetti.visible = false;

@@ -1552,8 +1552,8 @@ function buildLeftBlock(gb: GeometryBuilder): void {
   // Stage placed cleanly on the SOUTH wall (z = 4.65..8.65, height 0.86m) + 3-tier rear seating risers!
   {
     const S = y2 + 0.86;
-    // Stage structural deck (matte black fascia, warm varnished wood top, subtle black edge trim)
-    gb.box(-64.4, y2, 4.65, -50.4, S - 0.04, 8.65, 'metal');
+    // Stage structural deck (its panelled front is in src/world/hallStage.ts)
+    gb.box(-64.4, y2, 4.65, -50.4, S - 0.04, 8.65, 'wood');
     gb.box(-64.44, S - 0.04, 4.6, -50.36, S, 8.65, { d: 'metal', py: 'desk' });
     gb.addPlat(-64.4, 4.65, -50.4, 8.65, S);
     gb.addCol(-64.4, 4.65, -50.4, 8.65, y2, y2 + 0.55);
@@ -1566,7 +1566,7 @@ function buildLeftBlock(gb: GeometryBuilder): void {
       for (let k = 0; k < 4; k++) {
         const h = S - 0.215 * (k + 1);
         if (h > y2 + 0.02) {
-          gb.box(xa, y2, 4.65 - (k + 1) * 0.28, xb, h, 4.65 - k * 0.28, { d: 'metal', py: 'wood' });
+          gb.box(xa, y2, 4.65 - (k + 1) * 0.28, xb, h, 4.65 - k * 0.28, 'wood');
         }
       }
       gb.addRamp(xa, 3.53, xb, 4.65, y2, S);
@@ -1580,8 +1580,8 @@ function buildLeftBlock(gb: GeometryBuilder): void {
       [-11.85, -8.6, 0.48],
     ];
     risers.forEach(([rz0, rz1, rh]) => {
-      gb.box(-65.65, y2, rz0, -58.2, y2 + rh, rz1, { d: 'metal', py: 'floorRoom' });
-      gb.box(-56.6, y2, rz0, -49.15, y2 + rh, rz1, { d: 'metal', py: 'floorRoom' });
+      gb.box(-65.65, y2, rz0, -58.2, y2 + rh, rz1, { d: 'wood', py: 'floorRoom' });
+      gb.box(-56.6, y2, rz0, -49.15, y2 + rh, rz1, { d: 'wood', py: 'floorRoom' });
       gb.addPlat(-65.65, rz0, -58.2, rz1, y2 + rh);
       gb.addPlat(-56.6, rz0, -49.15, rz1, y2 + rh);
     });
@@ -1592,9 +1592,9 @@ function buildLeftBlock(gb: GeometryBuilder): void {
       const za = -4.0 - t0 * 4.6;
       const zb = -4.0 - t1 * 4.6;
       const rh = 0.48 * ((t0 + t1) * 0.5);
-      gb.box(-58.2, y2, zb, -56.6, y2 + rh, za, { d: 'metal', py: 'carpet' });
+      gb.box(-58.2, y2, zb, -56.6, y2 + rh, za, { d: 'wood', py: 'floorRoom' });
     }
-    gb.box(-58.2, y2, -11.85, -56.6, y2 + 0.48, -8.6, { d: 'metal', py: 'carpet' });
+    gb.box(-58.2, y2, -11.85, -56.6, y2 + 0.48, -8.6, { d: 'wood', py: 'floorRoom' });
     gb.addRamp(-58.2, -8.6, -56.6, -4.0, y2 + 0.48, y2);
     gb.addPlat(-58.2, -11.85, -56.6, -8.6, y2 + 0.48);
 

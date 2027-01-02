@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { buildHallStage } from './hallStage';
 import { cushion } from './schoolKit';
 import type { GeometryBuilder } from '../engine/geometryBuilder';
 import type { QualityPreset } from '../types/scene';
@@ -37,128 +38,96 @@ function safeMerge(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
   return merged ?? new THREE.BoxGeometry(0.1, 0.1, 0.1);
 }
 
-/**
- * Generates a realistic wavy pleated velvet curtain BufferGeometry using sinusoidal vertical drapery folds.
- */
-function createPleatedCurtainGeo(width: number, height: number, pleats: number, depth: number): THREE.BufferGeometry {
-  const segX = Math.max(16, pleats * 6);
-  const segY = 10;
-  const geo = new THREE.PlaneGeometry(width, height, segX, segY);
-  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const u = (x + width * 0.5) / width;
-    const v = (y + height * 0.5) / height; // 0 = bottom, 1 = top
-    // Deeper waves toward bottom drape, slightly gathered at top hem
-    const waveAmp = depth * (0.55 + 0.45 * (1 - v));
-    const wave = Math.sin(u * pleats * Math.PI * 2) * waveAmp + Math.sin(u * pleats * Math.PI * 4) * (waveAmp * 0.14);
-    pos.setZ(i, wave);
-  }
-  geo.computeVertexNormals();
-  return geo;
-}
-
-/** Creates a subtle woven acoustic fabric texture for auditorium wall baffles. */
-function createAcousticFabricTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 128;
-  const g = c.getContext('2d')!;
-  g.fillStyle = '#3b4252';
-  g.fillRect(0, 0, 128, 128);
-  for (let y = 0; y < 128; y += 4) {
-    g.fillStyle = y % 8 === 0 ? 'rgba(255,255,255,0.055)' : 'rgba(0,0,0,0.08)';
-    g.fillRect(0, y, 128, 2);
-  }
-  for (let x = 0; x < 128; x += 6) {
-    g.fillStyle = 'rgba(255,255,255,0.03)';
-    g.fillRect(x, 0, 1, 128);
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(2, 4);
-  return tex;
-}
-
-/** Creates a crisp logo-free presentation backdrop graphic for the Assembly Hall LED/projection screen. */
+/** The picture on the big screen, in the proportions of the screen. */
 function createAssemblyScreenTexture(): THREE.CanvasTexture {
+  const W = 2048;
+  const H = 587;
   const c = document.createElement('canvas');
-  c.width = 1024;
-  c.height = 384;
+  c.width = W;
+  c.height = H;
   const g = c.getContext('2d')!;
+  const sky = g.createRadialGradient(W / 2, H * 0.42, 40, W / 2, H / 2, W * 0.56);
+  sky.addColorStop(0, '#24539c');
+  sky.addColorStop(0.45, '#14346f');
+  sky.addColorStop(1, '#081532');
+  g.fillStyle = sky;
+  g.fillRect(0, 0, W, H);
 
-  // Rich ceremonial navy-to-royal-blue gradient
-  const grad = g.createLinearGradient(0, 0, 1024, 384);
-  grad.addColorStop(0, '#0a1936');
-  grad.addColorStop(0.5, '#133063');
-  grad.addColorStop(1, '#0b1c3b');
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 1024, 384);
-
-  // Subtle geometric stage light rays & architectural rings
-  g.strokeStyle = 'rgba(217, 178, 92, 0.22)';
-  g.lineWidth = 2;
-  for (let r = 80; r <= 240; r += 40) {
+  // a net of eight-pointed stars, as in Uzbek carving, fading towards the middle
+  const star = (x: number, y: number, r: number, turn = 0) => {
     g.beginPath();
-    g.arc(512, 192, r, 0, Math.PI * 2);
+    for (let i = 0; i <= 16; i++) {
+      const a = (i * Math.PI) / 8 + turn;
+      const k = i % 2 ? r * 0.765 : r;
+      g.lineTo(x + Math.cos(a) * k, y + Math.sin(a) * k);
+    }
+    g.closePath();
+    g.stroke();
+  };
+  const step = 98;
+  g.lineWidth = 2;
+  for (let y = 0; y <= H + step; y += step)
+    for (let x = 0; x <= W + step; x += step) {
+      const side = Math.min(1, Math.max(0, (Math.abs(x - W / 2) - 560) / 420));
+      if (side <= 0) continue;
+      g.strokeStyle = `rgba(232,196,110,${0.3 * side})`;
+      star(x, y, step * 0.5);
+      star(x, y, step * 0.27, Math.PI / 8);
+    }
+
+  g.fillStyle = '#d9b255';
+  g.fillRect(0, 22, W, 5);
+  g.fillRect(0, H - 27, W, 5);
+  g.fillRect(0, 34, W, 1.5);
+  g.fillRect(0, H - 36, W, 1.5);
+
+  // an open book under a rising sun
+  g.save();
+  g.translate(W / 2, 150);
+  g.strokeStyle = g.fillStyle = '#f1cf7c';
+  g.lineWidth = 5;
+  g.lineCap = g.lineJoin = 'round';
+  g.beginPath();
+  g.arc(0, 6, 30, Math.PI, 0);
+  g.fill();
+  for (let i = 0; i < 9; i++) {
+    const a = Math.PI + (i / 8) * Math.PI;
+    g.beginPath();
+    g.moveTo(Math.cos(a) * 42, 6 + Math.sin(a) * 42);
+    g.lineTo(Math.cos(a) * (i % 2 ? 56 : 66), 6 + Math.sin(a) * (i % 2 ? 56 : 66));
     g.stroke();
   }
-
-  // Ornamental gold top & bottom framing ribbons
-  g.fillStyle = '#d4af37';
-  g.fillRect(36, 28, 952, 4);
-  g.fillRect(36, 352, 952, 4);
-  g.fillStyle = 'rgba(56, 189, 248, 0.28)';
-  g.fillRect(36, 36, 952, 2);
-  g.fillRect(36, 346, 952, 2);
-
-  // Clean geometric star emblem (no commercial logos)
-  g.save();
-  g.translate(512, 114);
-  g.strokeStyle = '#f3d27a';
-  g.lineWidth = 3;
-  g.beginPath();
-  for (let i = 0; i < 8; i++) {
-    const a = (i * Math.PI) / 4;
-    const x1 = Math.cos(a) * 34;
-    const y1 = Math.sin(a) * 34;
-    const x2 = Math.cos(a + Math.PI / 8) * 18;
-    const y2 = Math.sin(a + Math.PI / 8) * 18;
-    if (i === 0) g.moveTo(x1, y1);
-    else g.lineTo(x1, y1);
-    g.lineTo(x2, y2);
+  for (const s of [-1, 1]) {
+    g.beginPath();
+    g.moveTo(0, 32);
+    g.quadraticCurveTo(s * 34, 8, s * 84, 20);
+    g.lineTo(s * 84, 62);
+    g.quadraticCurveTo(s * 34, 50, 0, 74);
+    g.closePath();
+    g.stroke();
   }
-  g.closePath();
-  g.stroke();
   g.restore();
 
   g.textAlign = 'center';
-  g.fillStyle = '#f8fafc';
-  g.font = 'bold 38px sans-serif';
-  g.fillText('KASBI TUMAN IXTISOSLASHTIRILGAN MAKTABI', 512, 214);
-
-  g.fillStyle = '#f3d27a';
-  g.font = '600 22px sans-serif';
-  g.fillText('FAOLLAR ZALI · TANTANALI TADBIRLAR VA TAQDIMOTLAR', 512, 260);
-
-  // Bottom minimalist status wave graphic
-  g.strokeStyle = 'rgba(56, 189, 248, 0.65)';
-  g.lineWidth = 2.5;
-  g.beginPath();
-  for (let x = 180; x <= 844; x += 8) {
-    const sy = 310 + Math.sin(x * 0.03) * 10 * Math.sin(((x - 180) / 664) * Math.PI);
-    if (x === 180) g.moveTo(x, sy);
-    else g.lineTo(x, sy);
+  g.textBaseline = 'middle';
+  g.fillStyle = '#ffffff';
+  g.font = '700 76px Georgia, "Times New Roman", serif';
+  g.fillText('Kasbi tuman', W / 2, 300);
+  g.fillText('ixtisoslashtirilgan maktabi', W / 2, 388);
+  g.fillStyle = '#f1cf7c';
+  g.font = '600 38px Georgia, "Times New Roman", serif';
+  g.fillText('Faollar zali', W / 2, 484);
+  for (const s of [-1, 1]) {
+    g.fillRect(W / 2 + (s < 0 ? -330 : 150), 482, 180, 3);
+    g.strokeStyle = '#f1cf7c';
+    star(W / 2 + s * 130, 483, 11);
   }
-  g.stroke();
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.minFilter = THREE.LinearFilter;
   tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = 4;
   return tex;
 }
 
@@ -225,18 +194,12 @@ export function assemblyRowFloorY(baseY: number, row: number): number {
 }
 
 /**
- * Builds the Stage 3 Assembly Hall (Faollar zali):
- * - Wavy pleated velvet curtains (side drapes, wings, overhead valance with gold trim)
- * - Giant interactive LED/projection screen (toggleable ON/OFF with E)
- * - Sculpted speaker podium with gooseneck microphone + flanking PA speakers on tripods
- * - Overhead aluminum lattice lighting truss with 8 stage projectors & quality-scaled real SpotLights
- * - Wall-mounted stage lighting control panel (toggleable ON/OFF with E)
- * - 234 instanced folding upholstered auditorium chairs (crimson velvet, oak shells & armrests, steel legs)
- * - Ceiling-mounted cinema projector, acoustic fabric wall panels, warm wall sconces, green EXIT icon sign, and split AC units.
+ * The assembly hall (Faollar zali): the stage and the walls come from hallStage.ts; here are the big screen,
+ * the lighting truss with its lamps, the control panel, 234 folding chairs, the projector, the EXIT sign and the AC units.
  */
 export function buildAssemblyHall(
   gb: GeometryBuilder,
-  _mats: Record<string, THREE.Material>,
+  mats: Record<string, THREE.Material>,
   initialQuality: QualityPreset,
 ): AssemblyHallHandle {
   const group = new THREE.Group();
@@ -265,32 +228,22 @@ export function buildAssemblyHall(
   let stageLightsOn = true;
 
   // Shared calibrated PBR materials
-  const velvetCurtainMat = new THREE.MeshStandardMaterial({
-    color: 0x7b1224,
-    roughness: 0.88,
-    metalness: 0.02,
-    side: THREE.DoubleSide,
-  });
-  const goldTrimMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, roughness: 0.34, metalness: 0.78 });
   const trussMat = new THREE.MeshStandardMaterial({ color: 0xc2cbd6, roughness: 0.28, metalness: 0.82 });
   const darkMetalMat = new THREE.MeshStandardMaterial({ color: 0x1b2028, roughness: 0.38, metalness: 0.62 });
   const speakerGrilleMat = new THREE.MeshStandardMaterial({ color: 0x2a313d, roughness: 0.66, metalness: 0.4 });
   const seatVelvetMat = new THREE.MeshStandardMaterial({ color: 0x16806c, roughness: 0.84, metalness: 0.03 });
-  const seatWoodMat = new THREE.MeshStandardMaterial({ color: 0x7a4e30, roughness: 0.56, metalness: 0.04 });
-  const brassMat = new THREE.MeshStandardMaterial({ color: 0xc89f48, roughness: 0.28, metalness: 0.82 });
+  const seatWoodMat = new THREE.MeshStandardMaterial({ color: 0x8a5834, roughness: 0.56, metalness: 0.04, emissive: 0x8a5834, emissiveIntensity: 0.14 });
   const acWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf1f4f8, roughness: 0.32, metalness: 0.06 });
-
-  const acousticTex = createAcousticFabricTexture();
-  const acousticMat = new THREE.MeshStandardMaterial({ map: acousticTex, roughness: 0.9, metalness: 0.0 });
 
   const screenTex = createAssemblyScreenTexture();
   const screenOnMat = new THREE.MeshStandardMaterial({
-    map: screenTex,
+    // the picture is light: the stage lamps leave no spots on it
+    color: 0x000000,
     emissiveMap: screenTex,
     emissive: new THREE.Color(0xffffff),
-    emissiveIntensity: 0.62,
-    roughness: 0.24,
-    metalness: 0.06,
+    emissiveIntensity: 1,
+    roughness: 1,
+    envMapIntensity: 0,
   });
   const screenOffMat = new THREE.MeshStandardMaterial({
     color: 0x0d121a,
@@ -318,13 +271,6 @@ export function buildAssemblyHall(
   });
   const projLensOffMat = new THREE.MeshStandardMaterial({ color: 0x1f2937, roughness: 0.2, metalness: 0.4 });
 
-  const sconceGlowMat = new THREE.MeshStandardMaterial({
-    color: 0xfff3d4,
-    emissive: 0xffcf7d,
-    emissiveIntensity: 1.15,
-    roughness: 0.32,
-  });
-
   const exitTex = createExitIconTexture();
   const exitMat = new THREE.MeshStandardMaterial({
     map: exitTex,
@@ -337,17 +283,12 @@ export function buildAssemblyHall(
   const panelLedMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
 
   disposables.push(
-    velvetCurtainMat,
-    goldTrimMat,
     trussMat,
     darkMetalMat,
     speakerGrilleMat,
     seatVelvetMat,
     seatWoodMat,
-    brassMat,
     acWhiteMat,
-    acousticTex,
-    acousticMat,
     screenTex,
     screenOnMat,
     screenOffMat,
@@ -355,7 +296,6 @@ export function buildAssemblyHall(
     lensOffMat,
     projLensOnMat,
     projLensOffMat,
-    sconceGlowMat,
     exitTex,
     exitMat,
     panelLedMat,
@@ -367,44 +307,8 @@ export function buildAssemblyHall(
     arr.push(b);
   };
 
-  // --- 1. Heavy Pleated Velvet Stage Curtains & Valance (Lambrekin) ---
-  {
-    const curtainH = top - S - 0.12;
-    const curtainY = S + curtainH * 0.5;
-    const sideCurtainGeo = createPleatedCurtainGeo(2.55, curtainH, 7, 0.085);
-    const wingCurtainGeo = createPleatedCurtainGeo(1.15, curtainH, 4, 0.06);
-    const valanceGeo = createPleatedCurtainGeo(14.0, 0.72, 22, 0.065);
-    const goldBandGeo = new THREE.BoxGeometry(14.02, 0.045, 0.06);
-    disposables.push(sideCurtainGeo, wingCurtainGeo, valanceGeo, goldBandGeo);
-
-    // Grand main side curtains framing the giant screen
-    const leftDrape = new THREE.Mesh(sideCurtainGeo, velvetCurtainMat);
-    leftDrape.position.set(-63.15, curtainY, 8.22);
-    leftDrape.castShadow = true;
-    const rightDrape = new THREE.Mesh(sideCurtainGeo, velvetCurtainMat);
-    rightDrape.position.set(-51.65, curtainY, 8.22);
-    rightDrape.castShadow = true;
-
-    // Front proscenium side drapes at stage edge (z = 4.92)
-    const frontLeft = new THREE.Mesh(wingCurtainGeo, velvetCurtainMat);
-    frontLeft.position.set(-63.82, curtainY, 4.92);
-    const frontRight = new THREE.Mesh(wingCurtainGeo, velvetCurtainMat);
-    frontRight.position.set(-50.98, curtainY, 4.92);
-
-    // Mid-stage theatrical side wing curtains (kulisalar)
-    const wingLeft = new THREE.Mesh(wingCurtainGeo, velvetCurtainMat);
-    wingLeft.position.set(-63.75, curtainY, 6.55);
-    const wingRight = new THREE.Mesh(wingCurtainGeo, velvetCurtainMat);
-    wingRight.position.set(-51.05, curtainY, 6.55);
-
-    // Overhead pleated velvet valance (lambrekin) + gold bullion trim band
-    const valance = new THREE.Mesh(valanceGeo, velvetCurtainMat);
-    valance.position.set(-57.4, top - 0.4, 4.86);
-    const goldTrim = new THREE.Mesh(goldBandGeo, goldTrimMat);
-    goldTrim.position.set(-57.4, top - 0.76, 4.86);
-
-    group.add(leftDrape, rightDrape, frontLeft, frontRight, wingLeft, wingRight, valance, goldTrim);
-  }
+  // --- 1. Frame, curtains, lectern, loudspeakers, flag, flowers, runner and wall panelling
+  const stage = buildHallStage(gb, zone, group, disposables, mats.flagUz, initialQuality === 'low');
 
   // --- 2. Giant Interactive Stage Projection / LED Screen ---
   const screenBezelGeo = new THREE.BoxGeometry(zone.screenW + 0.18, zone.screenH + 0.18, 0.08);
@@ -418,43 +322,12 @@ export function buildAssemblyHall(
   screenMesh.rotation.y = Math.PI; // faces North (-z) toward audience!
   group.add(screenBezel, screenMesh);
 
-  // --- 3. Sculpted Speaker Podium (Minbar/Tribuna) with Gooseneck Microphone ---
+  // --- 3. Gooseneck microphone of the lectern ---
   {
     const px = -53.45;
     const pz = 5.38;
     const podGrp = new THREE.Group();
     podGrp.position.set(px, S, pz);
-
-    const podWoodGeos: THREE.BufferGeometry[] = [];
-    // Stepped plinth base
-    pushBox(podWoodGeos, 0, 0.035, 0, 0.78, 0.07, 0.62);
-    // Main angled lectern column & front modesty panel
-    pushBox(podWoodGeos, 0, 0.57, -0.18, 0.68, 1.02, 0.055);
-    pushBox(podWoodGeos, -0.31, 0.56, 0.02, 0.05, 1.0, 0.42);
-    pushBox(podWoodGeos, 0.31, 0.56, 0.02, 0.05, 1.0, 0.42);
-    pushBox(podWoodGeos, 0, 0.64, 0.05, 0.58, 0.035, 0.36); // inner shelf
-    // Slanted lectern reading desk top (sloped gently toward speaker standing at +Z facing audience -Z)
-    const topDeck = new THREE.BoxGeometry(0.8, 0.042, 0.56);
-    topDeck.rotateX(-0.18);
-    topDeck.translate(0, 1.11, 0.0);
-    podWoodGeos.push(topDeck);
-    // Paper stop lip along speaker edge
-    pushBox(podWoodGeos, 0, 1.075, 0.25, 0.78, 0.045, 0.024);
-
-    const podMesh = new THREE.Mesh(safeMerge(podWoodGeos), seatWoodMat);
-    podMesh.castShadow = true;
-    podMesh.receiveShadow = true;
-    disposables.push(podMesh.geometry);
-    podGrp.add(podMesh);
-
-    // Gold horizontal trim accent on front of podium
-    const trimGeo = new THREE.BoxGeometry(0.56, 0.028, 0.02);
-    disposables.push(trimGeo);
-    const trim1 = new THREE.Mesh(trimGeo, goldTrimMat);
-    trim1.position.set(0, 0.88, -0.215);
-    const trim2 = new THREE.Mesh(trimGeo, goldTrimMat);
-    trim2.position.set(0, 0.82, -0.215);
-    podGrp.add(trim1, trim2);
 
     // Sculpted Gooseneck Condenser Microphone (TubeGeometry + foam capsule)
     const micCurve = new THREE.CatmullRomCurve3([
@@ -475,49 +348,12 @@ export function buildAssemblyHall(
     group.add(podGrp);
   }
 
-  // --- 4. Flanking PA Speaker Columns on Tripod Stands ---
-  {
-    const spkPositions: Array<[number, number, number]> = [
-      [-63.25, S, 5.28],
-      [-51.55, S, 5.28],
-    ];
-    const poleGeos: THREE.BufferGeometry[] = [];
-    const cabGeos: THREE.BufferGeometry[] = [];
-    const grilleGeos: THREE.BufferGeometry[] = [];
-
-    spkPositions.forEach(([sx, sy, sz]) => {
-      // 3 splayed tripod legs + central telescoping pole
-      for (let k = 0; k < 3; k++) {
-        const a = (k * Math.PI * 2) / 3 + 0.35;
-        const leg = new THREE.CylinderGeometry(0.014, 0.016, 0.68, 8);
-        leg.rotateZ(0.46);
-        leg.rotateY(a);
-        leg.translate(sx + Math.cos(a) * 0.18, sy + 0.3, sz + Math.sin(a) * 0.18);
-        poleGeos.push(leg);
-      }
-      const mast = new THREE.CylinderGeometry(0.02, 0.022, 1.32, 10);
-      mast.translate(sx, sy + 0.72, sz);
-      poleGeos.push(mast);
-
-      // Speaker acoustic cabinet facing North (-z)
-      pushBox(cabGeos, sx, sy + 1.66, sz, 0.46, 0.72, 0.38);
-      pushBox(grilleGeos, sx, sy + 1.66, sz - 0.195, 0.4, 0.64, 0.02);
-    });
-
-    const poleMesh = new THREE.Mesh(safeMerge(poleGeos), darkMetalMat);
-    const cabMesh = new THREE.Mesh(safeMerge(cabGeos), darkMetalMat);
-    const grMesh = new THREE.Mesh(safeMerge(grilleGeos), speakerGrilleMat);
-    cabMesh.castShadow = true;
-    group.add(poleMesh, cabMesh, grMesh);
-    disposables.push(poleMesh.geometry, cabMesh.geometry, grMesh.geometry);
-  }
-
   // --- 5. Overhead Aluminum Lighting Truss (Yoritish fermasi) + 8 Stage Projectors + Real SpotLights ---
   const projectorLensMeshes: THREE.Mesh[] = [];
   const stageSpotLights: THREE.SpotLight[] = [];
   {
     const trussY = top - 0.56;
-    const trussZ = 4.92;
+    const trussZ = 5.42; // behind the valance
     const x0 = -63.8;
     const x1 = -51.0;
     const trussGeos: THREE.BufferGeometry[] = [];
@@ -585,9 +421,9 @@ export function buildAssemblyHall(
       { x: -61.2, tx: -61.0, tz: 6.8, color: 0xdceeff }, // Stage-west accent wash (High)
     ];
     spotSpecs.forEach((sp) => {
-      const sl = new THREE.SpotLight(sp.color, 18, 14, Math.PI * 0.28, 0.55, 1.4);
-      sl.position.set(sp.x, trussY - 0.28, trussZ + 0.12);
-      sl.target.position.set(sp.tx, S + 0.2, sp.tz);
+      const sl = new THREE.SpotLight(sp.color, 24, 16, Math.PI * 0.28, 0.55, 1.4);
+      sl.position.set(sp.x, top - 0.34, 1.5); // from the ceiling of the hall, so that the fronts are lit
+      sl.target.position.set(sp.tx, S + 0.9, sp.tz);
       sl.castShadow = false; // keeps shadow pass budget strictly <= 1 sun shadow caster!
       group.add(sl, sl.target);
       stageSpotLights.push(sl);
@@ -728,48 +564,8 @@ export function buildAssemblyHall(
     group.add(pGrp);
   }
 
-  // --- 9. Acoustic Fabric Wall Panels + Warm Wall Sconces (Bra) + EXIT Icon + Split AC Units ---
+  // --- 9. EXIT icon and split AC units ---
   {
-    const fabricGeos: THREE.BufferGeometry[] = [];
-    const slatGeos: THREE.BufferGeometry[] = [];
-    const sconceBodyGeos: THREE.BufferGeometry[] = [];
-    const sconceGlowGeos: THREE.BufferGeometry[] = [];
-
-    // East wall acoustic bays (x = -49.14, clear of doorway z = -1.35..1.35 and panel z = 3.25)
-    [-9.8, -6.8, -3.6, 2.3].forEach((bz) => {
-      const w = bz === 2.3 ? 1.2 : 2.1;
-      pushBox(fabricGeos, -49.14, y + 1.95, bz, 0.045, 2.2, w);
-      pushBox(slatGeos, -49.15, y + 1.95, bz - w * 0.5 - 0.04, 0.055, 2.24, 0.05);
-      pushBox(slatGeos, -49.15, y + 1.95, bz + w * 0.5 + 0.04, 0.055, 2.24, 0.05);
-    });
-    // West wall acoustic piers between windows (x = -65.65)
-    [-10.6, -5.75, -0.25, 4.35].forEach((bz) => {
-      pushBox(fabricGeos, -65.65, y + 1.95, bz, 0.045, 2.2, 1.5);
-      pushBox(slatGeos, -65.64, y + 1.95, bz - 0.79, 0.055, 2.24, 0.05);
-      pushBox(slatGeos, -65.64, y + 1.95, bz + 0.79, 0.055, 2.24, 0.05);
-    });
-    // North rear wall acoustic panels (z = -11.92)
-    [-63.0, -59.5, -55.3, -51.8].forEach((bx) => {
-      pushBox(fabricGeos, bx, y + 2.15, -11.92, 2.4, 2.0, 0.045);
-    });
-
-    // Warm architectural wall sconces (bra chiroqlar) along East & West walls
-    [-8.3, -5.2, -2.0, 3.9].forEach((sz) => {
-      // East wall sconce
-      pushBox(sconceBodyGeos, -49.17, y + 2.35, sz, 0.09, 0.28, 0.14);
-      pushBox(sconceGlowGeos, -49.2, y + 2.35, sz, 0.05, 0.22, 0.11);
-      // West wall sconce
-      pushBox(sconceBodyGeos, -65.62, y + 2.35, sz - 0.6, 0.09, 0.28, 0.14);
-      pushBox(sconceGlowGeos, -65.59, y + 2.35, sz - 0.6, 0.05, 0.22, 0.11);
-    });
-
-    const fabMesh = new THREE.Mesh(safeMerge(fabricGeos), acousticMat);
-    const slatMesh = new THREE.Mesh(safeMerge(slatGeos), seatWoodMat);
-    const scBodyMesh = new THREE.Mesh(safeMerge(sconceBodyGeos), brassMat);
-    const scGlowMesh = new THREE.Mesh(safeMerge(sconceGlowGeos), sconceGlowMat);
-    group.add(fabMesh, slatMesh, scBodyMesh, scGlowMesh);
-    disposables.push(fabMesh.geometry, slatMesh.geometry, scBodyMesh.geometry, scGlowMesh.geometry);
-
     // Illuminated Green Running-Person EXIT Sign above main East auditorium double doors
     const exitFrameGeo = new THREE.BoxGeometry(0.05, 0.28, 0.54);
     const exitFaceGeo = new THREE.PlaneGeometry(0.48, 0.24);
@@ -807,6 +603,7 @@ export function buildAssemblyHall(
     projectorLensMeshes.forEach((m) => {
       m.material = stageLightsOn ? lensOnMat : lensOffMat;
     });
+    stage.setLights(stageLightsOn);
     panelLedMat.color.setHex(stageLightsOn ? 0x22c55e : 0xf59e0b);
     stageSpotLights.forEach((sl, idx) => {
       if (!stageLightsOn) {
