@@ -189,6 +189,7 @@ export class MaktabGame {
   private waking = false;
   private snore = 0;
   private dozeNear = 0;
+  private selfieCam: THREE.PerspectiveCamera | null = null;
   // ---- the end of the chapter: the last walk to 202, the room, the morning after
   private finale: 'none' | 'wait' | 'door' | 'morning' = 'none';
   private finT = 0;
@@ -1793,7 +1794,6 @@ export class MaktabGame {
    * away. She is put there only for the picture.
    */
   snapBehind(): string {
-    const c = this.camera;
     const el = this.renderer.domElement;
     const fx = -Math.sin(this.yaw);
     const fz = -Math.cos(this.yaw);
@@ -1805,16 +1805,13 @@ export class MaktabGame {
     const arm = this.player?.arm.visible ?? false;
     const body = this.player?.body.root.visible ?? false;
     if (this.player) this.player.arm.visible = this.player.body.root.visible = false;
-    const { fov, aspect } = c;
-    const rot = c.rotation.clone();
-    const light = this.torch.intensity;
-    c.rotation.set(0.06, this.yaw + Math.PI, 0);
-    // from where you stand now, held a little below the eyes
-    c.position.set(this.pos.x, this.eyeY + EYE - 0.12, this.pos.z);
-    c.fov = 64;
-    c.aspect = 0.75;
-    c.updateProjectionMatrix();
+    // the phone's own camera, held a little below the eyes, looking back past your shoulder
+    const c = (this.selfieCam ??= new THREE.PerspectiveCamera(64, 0.75, 0.05, 80));
+    c.rotation.order = 'YXZ';
+    c.rotation.set(0.04, this.yaw + Math.PI, 0);
+    c.position.set(this.pos.x + fx * 0.25, this.eyeY + EYE - 0.15, this.pos.z + fz * 0.25);
     c.updateMatrixWorld(true);
+    const light = this.torch.intensity;
     // the glow of the screen, the only light on her
     this.torch.intensity = 0.55;
     this.school.cull(c, this.pos, 0);
@@ -1846,9 +1843,6 @@ export class MaktabGame {
     x.fillStyle = v;
     x.fillRect(0, 0, 300, 400);
     this.renderer.setViewport(0, 0, el.width / ratio, el.height / ratio);
-    Object.assign(c, { fov, aspect });
-    c.rotation.copy(rot);
-    c.updateProjectionMatrix();
     this.torch.intensity = light;
     this.girlHolder.visible = was.visible;
     this.girlHolder.position.set(was.x, was.y, was.z);

@@ -5,9 +5,11 @@ fs.mkdirSync(`${OUT}/snd`, { recursive: true });
 const api = 'https://commons.wikimedia.org/w/api.php';
 const UA = { 'User-Agent': 'kasbi-city-sound-check/1.0 (https://github.com/Botirali2009/kasbi-city)' };
 const seen = new Map();
-for (const q of ['chalk blackboard', 'chalk writing', 'chalkboard', 'writing on blackboard', 'chalk board sound', 'marker whiteboard writing', 'chalk']) {
-  const u = `${api}?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=40&gsrsearch=${encodeURIComponent(q + ' filetype:audio')}&prop=imageinfo&iiprop=url|size|mime|extmetadata&iiextmetadatafilter=LicenseShortName|Artist|ImageDescription`;
+for (const q of ['chalk blackboard ogg', 'chalk blackboard wav', 'chalkboard writing sound', 'chalk on blackboard', 'chalk blackboard', 'chalk writing', 'chalkboard', 'writing on blackboard', 'chalk board sound', 'marker whiteboard writing', 'chalk']) {
+  const u = `${api}?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=40&gsrsearch=${encodeURIComponent(q)}&prop=imageinfo&iiprop=url|size|mime|extmetadata&iiextmetadatafilter=LicenseShortName|Artist|ImageDescription`;
   const r = await fetch(u, { headers: UA }).then((r) => r.json()).catch((e) => ({ error: String(e) }));
+  const pages = Object.values(r?.query?.pages ?? {});
+  console.log(q, r.error ? JSON.stringify(r.error).slice(0, 200) : `${pages.length} files, audio ${pages.filter((p) => p.imageinfo?.[0]?.mime?.startsWith('audio')).length}`);
   for (const p of Object.values(r?.query?.pages ?? {})) {
     const ii = p.imageinfo?.[0];
     if (!ii || !ii.mime?.startsWith('audio') || seen.has(p.title)) continue;

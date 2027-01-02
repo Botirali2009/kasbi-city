@@ -27,8 +27,15 @@ const behind = (g: MaktabGame, x: number, z: number) => {
 };
 
 // ---- her at the far end of the corridor: a second, and at the turn she is gone
-/** Under a lamp that is on, far enough to be only a shape. */
-const GIRL_X = lampX(NIGHT_LAMPS.findIndex((on, i) => on > 0 && lampX(i) > -20));
+/** Under the nearest lamp that is on, some fourteen metres ahead: near enough to see, far enough to be only a shape. */
+let girlX = 0;
+const girlAhead = (x: number) => {
+  let best = lampX(0);
+  NIGHT_LAMPS.forEach((on, i) => {
+    if (on > 0 && lampX(i) <= x - 14) best = Math.max(best, lampX(i));
+  });
+  return best;
+};
 let girlT = -1;
 let girlSeen = 0;
 const girlEnd: Change = {
@@ -47,12 +54,13 @@ const girlEnd: Change = {
     if (girlT < 0) {
       if (onCorridor(g) && g.pos.x > 6 && west(g)) {
         girlT = 0;
-        g.showGirlAt(GIRL_X, 0.45, Math.PI / 2, 12);
+        girlX = girlAhead(g.pos.x);
+        g.showGirlAt(girlX, 0.45, Math.PI / 2, 9);
       }
       return;
     }
     girlT += dt;
-    if (g.inView(GIRL_X, F2 + 1.2, 0.45)) girlSeen += dt;
+    if (g.inView(girlX, F2 + 1.2, 0.45)) girlSeen += dt;
     if (girlT < 50 && (girlSeen > 1.1 || girlT > 9)) {
       g.showGirl(false);
       if (girlSeen > 1.1) g.blinkOut(0.22);
