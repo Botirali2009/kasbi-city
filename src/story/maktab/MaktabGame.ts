@@ -1985,6 +1985,11 @@ export class MaktabGame {
   }
 
   /** One frame from an exact place. */
+  /** The photograph of the two notes, as the phone gets it (for the browser check). */
+  debugNotes(): string {
+    return notesPicture();
+  }
+
   debugView(x: number, y: number, z: number, yaw: number, pitch = 0): void {
     this.place(x, y, z, yaw, pitch);
     this.vx = this.vz = 0;

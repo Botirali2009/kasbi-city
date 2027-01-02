@@ -93,6 +93,10 @@ for (const [id, route, [x, y, z, yaw, pitch], sec, again] of process.argv[4] ===
   });
   fs.writeFileSync(`${OUT}/creepy-selfie-picture.jpg`, Buffer.from(url.split(',')[1], 'base64'));
 }
+{
+  const url = await p.evaluate(() => window.__km.debugNotes());
+  fs.writeFileSync(`${OUT}/notes-picture.${url.startsWith('data:image/png') ? 'png' : 'jpg'}`, Buffer.from(url.split(',')[1], 'base64'));
+}
 // the guard's room off the lobby: from the lobby, inside, its camera screen, him asleep and woken
 const look = (fx, fz, tx, tz) => Math.atan2(-(tx - fx), -(tz - fz));
 for (const [name, [x, z, tx, tz, pitch], doze, wake] of [
