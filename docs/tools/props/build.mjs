@@ -85,6 +85,7 @@ async function write(name, atlas, nodes, extra = {}) {
   const mat = (m) => {
     if (mats[m]) return mats[m];
     const x = (mats[m] = doc.createMaterial(m));
+    if (m.endsWith('_2s')) x.setDoubleSided(true);
     if (extra[m]) return extra[m](x, doc), x;
     const t = (k) => doc.createTexture(`${atlas}_${k}`).setImage(readFileSync(`${TEX}/${atlas}_${k}.png`)).setMimeType('image/png');
     return x.setBaseColorTexture(t('base')).setMetallicRoughnessTexture(t('orm')).setNormalTexture(t('normal')).setRoughnessFactor(1).setMetallicFactor(1);
@@ -980,4 +981,76 @@ const pageMat = (m, doc) => m.setBaseColorTexture(doc.createTexture('page').setI
   // rolled edge and lining
   cap.add(loft([ring((a) => oval(a, 1, 0, 0)), ring((a) => oval(a, 0.985, 0, -0.0012)), ring((a) => oval(a, 0.968, 0, 0.0005)), ring((a) => oval(a, 0.93, 0.8, BH)), ring(() => [0, H - 0.006, 0])], [0, 0.1, 0.2, 0.7, 1], true, true), IN, N, { keepUv: true, shade: (p) => 0.9 - 0.6 * Math.min(1, Math.max(0, p.y) / 0.03) });
   await write('doppi', 'doppi', [['doppi', 'doppi', cap]]);
+}
+
+// ================================================================ ceremony bell: a new souvenir one, mouth down; origin at the middle of the mouth, clapper at its hook
+{
+  const N = 1024, BRASS = [6, 6, 496, 556], WOOD = [514, 6, 246, 556], SATIN = [780, 6, 236, 1012], STEEL = [6, 582, 236, 156];
+  const lathe = (p, n) => {
+    const g = new THREE.LatheGeometry(p.map((q) => new THREE.Vector2(...q)), n), U = g.attributes.uv, L = [0];
+    // v by true length, so the spun lines keep their width
+    for (let i = 1; i < p.length; i++) L.push(L[i - 1] + Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]));
+    for (let i = 0; i < U.count; i++) U.setY(i, L[i % p.length] / L.at(-1));
+    return g;
+  };
+  const bell = new Part(), bow = new Part(), tongue = new Part();
+  const outer = [[0.0545, 0.0006], [0.0552, 0.0022], [0.0532, 0.0058], [0.0516, 0.0115], [0.0506, 0.0128], [0.0496, 0.0122], [0.0432, 0.055], [0.0385, 0.086], [0.0352, 0.0965], [0.0285, 0.1035], [0.0185, 0.107], [0.0135, 0.1085], [0.0125, 0.112], [0.0125, 0.131], [0.0148, 0.1322], [0.0148, 0.1352], [0.0115, 0.1362]];
+  const inner = [[0, 0.1], [0.018, 0.0992], [0.0315, 0.0925], [0.0368, 0.082], [0.0502, 0.005], [0.0526, 0.0004]];
+  bell.add(lathe([...inner, ...outer], 30), BRASS, N, { keepUv: true, shade: (p, f) => (f.x * p.x + f.z * p.z < -1e-7 || (f.y < -0.5 && p.y > 0.05) ? 0.62 - 0.42 * Math.min(1, p.y / 0.085) : p.y > 0.1 && p.y < 0.118 ? 0.75 : 1) });
+  bell.add(lathe([[0.0108, 0.1355], [0.0122, 0.141], [0.0108, 0.147], [0.0112, 0.153], [0.0142, 0.17], [0.0166, 0.19], [0.0172, 0.207], [0.016, 0.222], [0.0128, 0.2335], [0.0072, 0.2388], [0, 0.24]], 16), WOOD, N, { keepUv: true, shade: (p) => (p.y < 0.138 ? 0.6 : p.y > 0.144 && p.y < 0.15 ? 0.82 : 1) });
+
+  // ---- the bow
+  const wall = (y) => { let i = outer.length - 1; while (i > 0 && outer[i - 1][1] > y) i--; const [a, b] = [outer[Math.max(0, i - 1)], outer[i]], t = (y - a[1]) / (b[1] - a[1] || 1); return a[0] + (b[0] - a[0]) * Math.min(1, Math.max(0, t)); };
+  const Y = 0.1215, Z = 0.0165, W = 5;
+  const strip = (rows, v0, v1, shade) => bow.add(loft(rows, rows.map((_, j) => v0 + ((v1 - v0) * j) / (rows.length - 1)), false), SATIN, N, { keepUv: true, shade });
+  const width = (out) => 0.0048 + 0.0132 * Math.sin(Math.min(1, out * 1.15) * Math.PI / 2) - 0.0022 * out ** 6;
+  const loop = (s, size, lift, k0) => {
+    const M = 12;
+    strip(Array.from({ length: M + 1 }, (_, j) => {
+      const t = j / M, a = t * Math.PI * 2, out = (1 - Math.cos(a)) / 2; // 0 at the knot, 1 at the far end
+      const x = s * size * out ** 0.8, z = Z + 0.001 + Math.sin(a) * 0.0155 * Math.sin(Math.PI * Math.min(1, out * 0.9 + 0.1)) - out * 0.008;
+      return Array.from({ length: W + 1 }, (_, i) => {
+        const u = (i / W) * 2 - 1, half = width(out), fold = Math.cos(u * Math.PI * 2) * 0.0026 * (1 - out) ** 0.55;
+        return [x - s * 0.0045 * out * u * u, Y + lift * out + u * half * (1 + 0.07 * s) - 0.004 * out * out, z + fold * Math.sign(Math.sin(a) || 1) + 0.002 * out * u];
+      });
+    }), k0, k0 + 0.42, (p) => {
+      // gathered at the knot: dark there and in the valleys of the folds
+      const out = Math.min(1, Math.abs(p.x) / size) ** 1.25, u = (p.y - Y - lift * out + 0.004 * out * out) / width(out);
+      return (0.42 + 0.58 * Math.min(1, out * 2.6)) * (1 - 0.3 * (1 - out) * (0.5 - 0.5 * Math.cos(u * Math.PI * 2)));
+    });
+  };
+  loop(1, 0.0645, 0.006, 0.02);
+  loop(-1, 0.0635, 0.0035, 0.5);
+  // two ends fall over the shoulder of the bell, cut to a swallowtail
+  const end = (s, len, k0) => {
+    const M = 9;
+    strip(Array.from({ length: M + 1 }, (_, j) => {
+      const t = j / M, y = Y - 0.003 - len * t, half = 0.005 + 0.0078 * Math.min(1, t * 2.4) ** 0.7, mid = s * (0.004 + 0.027 * t ** 0.85 + 0.0025 * Math.sin(t * 7));
+      return Array.from({ length: 5 }, (_, i) => {
+        const u = (i / 4) * 2 - 1, x = mid + u * half, dy = j === M ? -0.0075 * Math.abs(u) + 0.002 : j === M - 1 ? -0.002 * Math.abs(u) : 0, R = wall(y + dy) + 0.0022;
+        const rest = Math.sqrt(Math.max(0, R * R - x * x)), free = Z + 0.002 + 0.02 * t;
+        return [x, y + dy, Math.max(rest, free * (1 - t)) + 0.0022 * (1 + Math.sin(t * 8 + u * 1.6 + s)) * Math.min(1, t * 3)];
+      });
+    }), k0, k0 + 0.3, (p) => 0.5 + 0.5 * Math.min(1, Math.max(0, Y - p.y - 0.006) / 0.02));
+  };
+  end(1, 0.082, 0.1);
+  end(-1, 0.07, 0.6);
+  // knot, and the ribbon round the neck
+  // the knot is a short ribbon drawn over the middle, pleated
+  const pleat = (i) => (i % 2 ? 0.0012 : 0);
+  strip(Array.from({ length: 8 }, (_, j) => {
+    const a = (j / 7 - 0.5) * Math.PI * 1.25;
+    return Array.from({ length: 7 }, (_, i) => {
+      const u = (i / 6) * 2 - 1, k = 1 - 0.16 * u ** 4;
+      return [u * (0.0068 + 0.0012 * Math.sin(a) ** 2), Y - 0.0002 - Math.sin(a) * 0.0092 * k, Z - 0.001 + Math.cos(a) * (0.0078 * k - pleat(i))];
+    });
+  }), 0.44, 0.58, (p) => 0.72 + 0.28 * Math.min(1, Math.max(0, p.z - Z) / 0.006));
+  bow.add(lathe([[0.0126, Y - 0.0068], [0.0141, Y - 0.006], [0.0137, Y - 0.002], [0.0143, Y + 0.002], [0.0139, Y + 0.0062], [0.0126, Y + 0.0068]], 20), [SATIN[0] + 20, SATIN[1] + 500, 190, 60], N, { keepUv: true });
+
+  // ---- clapper, hanging from its hook
+  const hook = 0.0975;
+  tongue.add(new THREE.TorusGeometry(0.0034, 0.0009, 4, 8).translate(0, -0.0015, 0), STEEL, N, { ppm: 900 });
+  tongue.add(new THREE.CylinderGeometry(0.0011, 0.0011, 0.072, 6, 1, true).translate(0, -0.0405, 0), STEEL, N, { ppm: 900, shade: (p) => 0.55 + 4 * Math.max(0, -p.y - 0.03) });
+  tongue.add(new THREE.SphereGeometry(0.0095, 12, 7).translate(0, -0.082, 0), STEEL, N, { ppm: 900, shade: 0.9 });
+  await write('bell_ceremony', 'ceremony', [['bell_body', 'ceremony', bell], ['bow', 'ceremony_2s', bow, [0, 0, 0], 'bell_body'], ['clapper', 'ceremony', tongue, [0, hook, 0], 'bell_body']]);
 }

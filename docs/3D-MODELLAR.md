@@ -880,6 +880,7 @@ Technical rules, follow all of them:
 - **Kod:** 2-bob marosimi (hali yozilmagan), `NavbatchiGame.ts` → `hBeginBell()`.
 - **O'lcham (kenglik x balandlik x chuqurlik):** 0,13 x 0,24 x 0,13 m
 - **Chegara:** 2 500 uchburchak, tekstura 1024 px
+- **Holat:** tayyor, kod bilan yasalgan, 66 KB (2027-01-02). `clapper` osilgan joyidan tebranadi. Marosim sahnasi yozilganda ulanadi. Skriptlar: `docs/tools/props/`.
 
 ```text
 Make a game-ready 3D model for a realistic browser game (three.js).

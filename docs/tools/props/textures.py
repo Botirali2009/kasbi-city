@@ -1248,3 +1248,45 @@ a.put(4, 652, *(lambda t: (t[0], t[1], 0.0, t[2]))(sewn(c, r, hg, np.maximum(rin
 c, r, m, hg = plain(150, 300, '1a1a1e', 0.2, 0.85)
 a.put(4, 860, c, r, m, hg)
 a.save('doppi', 0.8)
+
+
+# ================================================================ ceremony bell: new yellow brass, light varnished wood, red satin, steel
+def wrap(c, r, hg):
+    """Mirror the right half so the strip closes round a turned piece."""
+    k = c.shape[1] // 2
+    for q in (c, r, hg):
+        q[:, c.shape[1] - k :] = q[:, :k][:, ::-1]
+    return c, r, hg
+
+
+a = Atlas(1024)
+# polished brass: spun lines round it, a few finger marks, no patina
+h, w = 560, 500
+c = np.ones((h, w, 3)) * hexc('f0c454')
+c = mix(c, hexc('f8d878'), noise(h, w, 5, 2) * 0.5)
+spin = np.repeat(rng.random((h, 1)), w, 1)
+spin = spin - blur(spin, (3, 0))
+c = mix(c, hexc('c08d24'), np.clip(-spin, 0, 1) * 0.1)
+marks = smooth(noise(h, w, 9, 8, 2), 0.72, 0.95)
+a.put(4, 4, *(lambda t: (t[0], t[1], 1.0, t[2]))(wrap(c, 0.1 + 0.035 * noise(h, w, 8, 6) + marks * 0.1 + np.abs(spin) * 0.03, spin * 0.035)))
+# varnished beech, grain along the handle
+h, w = 560, 250
+yy, xx = np.mgrid[0:h, 0:w]
+g = noise(h, w, 3, 26, 3) * 0.7 + noise(h, w, 2, 7, 2) * 0.3
+c = mix(np.ones((h, w, 3)) * hexc('dba968'), hexc('a86f34'), smooth(g, 0.45, 0.85) * 0.6)
+fleck = blur((rng.random((h, w)) > 0.9965).astype(float), (4.5, 0.6)) * 9
+c = mix(c, hexc('8a5526'), np.clip(fleck, 0, 1) * 0.5)
+a.put(512, 4, *(lambda t: (t[0], t[1], 0.0, t[2]))(wrap(c, 0.27 + 0.07 * noise(h, w, 6, 4) + np.clip(fleck, 0, 1) * 0.08, g * 0.5)))
+# satin ribbon: threads run along it, woven edges
+h, w = 1016, 240
+yy, xx = np.mgrid[0:h, 0:w]
+t = noise(h, w, 2, 60, 2)
+c = mix(np.ones((h, w, 3)) * hexc('b3141c'), hexc('d93a3c'), noise(h, w, 9, 3) * 0.3 + t * 0.08)
+c = mix(c, hexc('7c0a12'), noise(h, w, 6, 5) * 0.3)
+e = np.minimum(xx, w - 1 - xx)
+c = mix(c, hexc('8a0d14'), np.exp(-(((e - 9) / 2.5) ** 2)) * 0.6)
+a.put(778, 4, c, 0.26 + 0.06 * t + np.exp(-e / 5) * 0.2, 0.0, t * 0.16 + np.exp(-(((e - 5) / 4) ** 2)) * 1.2)
+# steel of the clapper
+c = np.ones((160, 240, 3)) * hexc('b9bdc0')
+a.put(4, 580, mix(c, hexc('85898c'), noise(160, 240, 6, 9) * 0.5), 0.28 + 0.12 * noise(160, 240, 8, 12), 1.0, noise(160, 240, 30, 40, 2) * 0.3)
+a.save('ceremony', 0.8)
