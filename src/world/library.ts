@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { cushion } from './schoolKit';
 import type { GeometryBuilder } from '../engine/geometryBuilder';
 import type { QualityPreset } from '../types/scene';
 import type { Stage2ModuleHandle } from './classroomFurniture';
@@ -869,15 +870,17 @@ export function buildLibraryInterior(
     const sofaLegGeos: THREE.BufferGeometry[] = [];
     const sx = rx;
     const sz = -12.78;
-    // Base frame & 3 seat cushions
-    pushBox(sofaGeos, sx, y + 0.28, sz, 2.24, 0.24, 0.82);
-    pushBox(sofaGeos, sx - 0.72, y + 0.44, sz - 0.04, 0.68, 0.14, 0.72);
-    pushBox(sofaGeos, sx, y + 0.44, sz - 0.04, 0.68, 0.14, 0.72);
-    pushBox(sofaGeos, sx + 0.72, y + 0.44, sz - 0.04, 0.68, 0.14, 0.72);
-    // Padded backrest & armrests
-    pushBox(sofaGeos, sx, y + 0.68, sz + 0.32, 2.24, 0.56, 0.2);
-    pushBox(sofaGeos, sx - 1.06, y + 0.52, sz, 0.18, 0.38, 0.82);
-    pushBox(sofaGeos, sx + 1.06, y + 0.52, sz, 0.18, 0.38, 0.82);
+    const pad = (w: number, h: number, d: number, x: number, py: number, z: number, tilt = 0, puff = 0.02, r?: number) =>
+      sofaGeos.push(cushion(w, h, d, { puff, r, n: 9 }).rotateX(tilt).translate(x, y + py, z));
+    // frame, arms and back shell
+    pad(2.2, 0.2, 0.8, sx, 0.25, sz, 0, 0, 0.03);
+    pad(2.2, 0.66, 0.14, sx, 0.56, sz + 0.37, 0.07, 0, 0.05);
+    for (const s of [-1, 1]) pad(0.17, 0.46, 0.86, sx + s * 1.06, 0.42, sz, 0, 0.006, 0.07);
+    // three seat and three back cushions
+    for (const i of [-1, 0, 1]) {
+      pad(0.645, 0.17, 0.66, sx + i * 0.65, 0.425, sz - 0.07, 0, 0.022, 0.05);
+      pad(0.635, 0.42, 0.18, sx + i * 0.65, 0.69, sz + 0.23, 0.16, 0.035, 0.07);
+    }
     // 4 tapered wooden sofa legs grounded to rug
     [
       [sx - 1.02, sz - 0.34],
@@ -895,7 +898,10 @@ export function buildLibraryInterior(
     disposables.push(sofaMesh.geometry, sofaLegsMesh.geometry);
 
     // 2 Round Upholstered Reading Pouf Ottomans
-    const poufGeo = new THREE.CylinderGeometry(0.27, 0.25, 0.38, 18);
+    const poufGeo = new THREE.LatheGeometry(
+      ([[0, -0.19], [0.225, -0.19], [0.24, -0.18], [0.262, -0.09], [0.268, 0.03], [0.264, 0.09], [0.272, 0.1], [0.272, 0.108], [0.264, 0.116], [0.255, 0.155], [0.215, 0.185], [0.12, 0.2], [0.02, 0.196], [0.016, 0.204], [0, 0.206]] as [number, number][]).map(([r, h]) => new THREE.Vector2(r, h)),
+      32,
+    );
     disposables.push(poufGeo);
     const p1 = new THREE.Mesh(poufGeo, poufTerracottaMat);
     p1.position.set(rx - 1.15, y + 0.205, rz - 0.48);

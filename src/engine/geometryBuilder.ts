@@ -499,6 +499,27 @@ export class GeometryBuilder {
       this.quad(a, [x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], 0, 0, -1, [-x1, y0], [-x0, y0], [-x0, y1], [-x1, y1]);
   }
 
+  /** Any geometry in world metres into the merged mesh of material `m`; `flat` gives every triangle its own normal. */
+  public shape(m: string, geo: THREE.BufferGeometry, flat = false): void {
+    if (flat) geo.computeVertexNormals();
+    geo.computeBoundingBox();
+    const { min, max } = geo.boundingBox!;
+    const q = this.getBuf(this.chunkKeyForQuad(m, [min.x, min.y, min.z], [max.x, min.y, max.z], [max.x, max.y, max.z], [min.x, max.y, min.z]));
+    const k = q.p.length / 3;
+    const p = geo.getAttribute('position');
+    const n = geo.getAttribute('normal');
+    const uv = geo.getAttribute('uv');
+    for (let i = 0; i < p.count; i++) {
+      q.p.push(p.getX(i), p.getY(i), p.getZ(i));
+      q.n.push(n.getX(i), n.getY(i), n.getZ(i));
+      q.u.push(uv ? uv.getX(i) : 0, uv ? uv.getY(i) : 0);
+    }
+    const idx = geo.index;
+    if (idx) for (let i = 0; i < idx.count; i++) q.i.push(k + idx.getX(i));
+    else for (let i = 0; i < p.count; i++) q.i.push(k + i);
+    geo.dispose();
+  }
+
   public addCol(x0: number, z0: number, x1: number, z1: number, y0: number, y1: number): void {
     this.col.push([Math.min(x0, x1), Math.min(z0, z1), Math.max(x0, x1), Math.max(z0, z1), y0, y1]);
   }

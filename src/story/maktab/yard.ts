@@ -47,6 +47,62 @@ function truss(len: number) {
   return merge(g);
 }
 
+/** Front of a speaker: punched steel, and behind it the cones, faintly. */
+const grilleFace = (bass: boolean) =>
+  canvasTex(bass ? 456 : 352, bass ? 516 : 608, (c) => {
+    const [w, h] = bass ? [456, 516] : [352, 608];
+    c.fillStyle = '#17181a';
+    c.fillRect(0, 0, w, h);
+    const cone = (x: number, y: number, r: number) => {
+      const g = c.createRadialGradient(x, y, 0, x, y, r);
+      for (const [at, tone] of [[0, '#4a4c50'], [0.28, '#333539'], [0.31, '#151618'], [0.8, '#35373b'], [0.86, '#1b1c1e'], [0.97, '#484a4e'], [1, '#17181a']] as const) g.addColorStop(at, tone);
+      c.fillStyle = g;
+      c.beginPath();
+      c.arc(x, y, r, 0, 7);
+      c.fill();
+    };
+    if (bass) cone(228, 258, 212);
+    else {
+      cone(176, 400, 160);
+      const g = c.createRadialGradient(176, 140, 4, 176, 140, 150);
+      g.addColorStop(0, '#060607');
+      g.addColorStop(1, '#3a3c40');
+      c.fillStyle = g;
+      c.fillRect(56, 50, 240, 176);
+    }
+    // the holes stand in a honeycomb; the steel between them catches the light
+    for (let j = 0, y = 4; y < h; j++, y += 7)
+      for (let x = j % 2 ? 8 : 4; x < w; x += 8) {
+        c.fillStyle = 'rgba(122,126,132,0.5)';
+        c.fillRect(x - 4, y - 3.5, 8, 1.6);
+        c.fillRect(x - 4, y - 3.5, 1.7, 7);
+      }
+    // no maker's name, only a small plate
+    c.fillStyle = '#8b9096';
+    c.fillRect(w / 2 - 22, h - 26, 44, 9);
+  });
+
+/** Side of a wooden cable reel; one unit of the texture is a metre. */
+const reelSide = () => {
+  const t = canvasTex(512, 512, (c) => {
+    c.fillStyle = '#a9854f';
+    c.fillRect(0, 0, 512, 512);
+    for (let b = 0; b < 8; b++) {
+      c.fillStyle = `rgba(${b % 2 ? '120,84,40' : '214,178,118'},${0.1 + rnd(b) * 0.16})`;
+      c.fillRect(0, b * 64, 512, 64);
+      for (let i = 0; i < 22; i++) {
+        c.fillStyle = `rgba(84,54,22,${0.05 + rnd(b * 40 + i) * 0.13})`;
+        c.fillRect(0, b * 64 + rnd(b * 31 + i + 7) * 62, 512, 1 + rnd(i + b) * 2);
+      }
+      c.fillStyle = 'rgba(38,22,8,0.75)';
+      c.fillRect(0, b * 64, 512, 2.5);
+    }
+  });
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(1.7, 1.7);
+  return t;
+};
+
 const banner = () =>
   canvasTex(1536, 640, (c) => {
     const g = c.createLinearGradient(0, 0, 0, 640);
@@ -194,25 +250,58 @@ export class Yard {
     lad.rotation.y = 0.35;
     // cable drum, toolbox, the banner still rolled up
     const drum = new THREE.Group();
-    add(drum, merge([-0.13, 0.13].map((z) => new THREE.CylinderGeometry(0.24, 0.24, 0.025, 32).rotateX(Math.PI / 2).translate(0, 0.24, z))), std({ color: 0xc27a22, roughness: 0.6 }));
-    add(drum, merge(Array.from({ length: 6 }, (_, i) => new THREE.TorusGeometry(0.15, 0.021, 8, 32).translate(0, 0.24, -0.1 + i * 0.04))), black);
+    const planks = std({ map: reelSide(), roughness: 0.85 });
+    const disc = new THREE.Shape().absarc(0, 0, 0.24, 0, Math.PI * 2, false);
+    disc.holes.push(new THREE.Path().absarc(0, 0, 0.032, 0, Math.PI * 2, true));
+    const flange = new THREE.ExtrudeGeometry(disc, { depth: 0.024, bevelEnabled: true, bevelSize: 0.003, bevelThickness: 0.002, bevelSegments: 1, curveSegments: 40 });
+    add(drum, merge([-0.142, 0.118].map((z) => flange.clone().translate(0, 0.24, z))), planks);
+    const coil: THREE.BufferGeometry[] = [];
+    for (let i = 0; i < 9; i++) coil.push(new THREE.TorusGeometry(0.168 + (i % 2) * 0.006, 0.0135, 8, 40).translate(0, 0.24, -0.1 + i * 0.025));
+    // the loose end runs off over the paving
+    coil.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[0.172, 0.24, 0.1], [0.19, 0.1, 0.102], [0.25, 0.014, 0.1], [0.42, 0.012, 0.05], [0.62, 0.012, 0.12], [0.74, 0.012, 0.3], [0.66, 0.012, 0.44]].map(([x, y, z]) => new THREE.Vector3(x, y, z))), 48, 0.012, 8));
+    add(drum, merge(coil), black);
+    add(drum, merge([new THREE.CylinderGeometry(0.02, 0.024, 0.09, 10).rotateX(Math.PI / 2).translate(0.66, 0.024, 0.48), ...[-1, 1].flatMap((s) => [0, 1, 2, 3].map((i) => new THREE.CylinderGeometry(0.009, 0.009, 0.01, 6).rotateX(Math.PI / 2).translate(Math.cos(i * 1.571 + 0.5) * 0.11, 0.24 + Math.sin(i * 1.571 + 0.5) * 0.11, s * 0.147)))]), iron);
     drum.position.set(S.x0 - 0.5, G, S.z0 - 0.5);
     drum.rotation.y = 0.6;
     const roll = add(half, merge([new THREE.CylinderGeometry(0.1, 0.1, 3.3, 20).rotateZ(Math.PI / 2), new THREE.CylinderGeometry(0.03, 0.03, 3.6, 12).rotateZ(Math.PI / 2)]), std({ color: 0x16397a, roughness: 0.7 }), S.x0 + 2.1, G + S.h + 0.09, S.z0 + 0.45);
     roll.rotation.y = 0.12;
     const tools = new THREE.Group();
-    add(tools, new RoundedBoxGeometry(0.46, 0.2, 0.22, 3, 0.02).translate(0, 0.1, 0), std({ color: 0xa3231d, roughness: 0.42 }));
-    add(tools, merge([box(0, 0.27, 0, 0.2, 0.02, 0.025), box(-0.1, 0.235, 0, 0.02, 0.07, 0.02), box(0.1, 0.235, 0, 0.02, 0.07, 0.02), box(0, 0.125, 0.112, 0.05, 0.04, 0.01)]), black);
+    // a folded steel box with a pitched lid in two halves, clasps and a tube for a handle
+    const end = new THREE.Shape([[-0.11, 0.135], [0.11, 0.135], [0.11, 0.15], [0.035, 0.205], [-0.035, 0.205], [-0.11, 0.15]].map(([x, y]) => new THREE.Vector2(x, y)));
+    const lid = new THREE.ExtrudeGeometry(end, { depth: 0.452, bevelEnabled: true, bevelSize: 0.003, bevelThickness: 0.003, bevelSegments: 1 }).rotateY(Math.PI / 2).translate(-0.226, 0, 0);
+    add(tools, merge([new RoundedBoxGeometry(0.46, 0.128, 0.22, 2, 0.008).translate(0, 0.066, 0), lid]), std({ color: 0xa3231d, roughness: 0.38, metalness: 0.15 }));
+    add(tools, merge([box(0, 0.1325, 0, 0.452, 0.006, 0.213), box(0, 0.206, 0, 0.45, 0.004, 0.006), new THREE.CylinderGeometry(0.0125, 0.0125, 0.22, 14).rotateZ(Math.PI / 2).translate(0, 0.262, 0)]), black);
+    add(tools, merge([-1, 1].flatMap((s) => [
+      box(s * 0.125, 0.236, 0, 0.022, 0.066, 0.006), new THREE.CylinderGeometry(0.014, 0.014, 0.012, 12).rotateZ(Math.PI / 2).translate(s * 0.116, 0.262, 0),
+      box(s * 0.13, 0.13, 0.1135, 0.034, 0.05, 0.006), box(s * 0.13, 0.143, 0.118, 0.024, 0.018, 0.007), box(s * 0.13, 0.13, -0.1135, 0.034, 0.05, 0.006),
+      ...[-1, 1].map((z) => box(s * 0.222, 0.012, z * 0.102, 0.024, 0.024, 0.024)),
+    ])), steel);
     tools.position.set(S.x0 + 0.5, G + S.h - 0.01, S.z0 + 0.4);
     tools.rotation.y = -0.4;
     half.add(drum, tools);
-    // speakers have come already, still under their covers
+    // the speakers have come already: a top on a bass box
+    const grille = [true, false].map((bass) => std({ map: grilleFace(bass), roughness: 0.55, metalness: 0.3 }));
+    const cabinet = std({ color: 0x232426, roughness: 0.78 });
     for (const [p, y] of [[half, G], [done, G]] as const)
       for (const x of [S.x0 - 1.5, S.x1 + 1.5]) {
         const sp = new THREE.Group();
-        add(sp, new RoundedBoxGeometry(0.52, 0.62, 0.52, 3, 0.02).translate(0, 0.31, 0), black);
-        add(sp, new RoundedBoxGeometry(0.4, 0.68, 0.38, 3, 0.025).translate(0, 0.98, 0), black);
-        add(sp, merge([new THREE.CircleGeometry(0.19, 28).translate(0, 0.31, 0), new THREE.CircleGeometry(0.14, 28).translate(0, 0.86, 0.07), new THREE.CircleGeometry(0.05, 20).translate(0, 1.16, 0.07)]).rotateY(Math.PI).translate(0, 0, -0.264), std({ color: 0x3a3d41, roughness: 0.8 }));
+        // the top has a narrower back, like every stage speaker
+        const plan = new THREE.Shape([[-0.2, -0.19], [0.2, -0.19], [0.2, 0.02], [0.13, 0.19], [-0.13, 0.19], [-0.2, 0.02]].map(([a, c]) => new THREE.Vector2(a, -c)));
+        const top = new THREE.ExtrudeGeometry(plan, { depth: 0.66, bevelEnabled: true, bevelSize: 0.008, bevelThickness: 0.008, bevelSegments: 2 }).rotateX(-Math.PI / 2).translate(0, 0.656, 0);
+        add(sp, merge([new RoundedBoxGeometry(0.52, 0.6, 0.52, 2, 0.012).translate(0, 0.34, 0), top]), cabinet);
+        add(sp, new RoundedBoxGeometry(0.47, 0.53, 0.02, 2, 0.008).translate(0, 0.34, -0.262), black);
+        add(sp, new RoundedBoxGeometry(0.365, 0.62, 0.02, 2, 0.008).translate(0, 0.985, -0.2), black);
+        add(sp, new THREE.PlaneGeometry(0.455, 0.515).rotateY(Math.PI).translate(0, 0.34, -0.2728), grille[0]);
+        add(sp, new THREE.PlaneGeometry(0.35, 0.605).rotateY(Math.PI).translate(0, 0.985, -0.2108), grille[1]);
+        const fit: THREE.BufferGeometry[] = [];
+        for (const s of [-1, 1]) {
+          // steel corners, feet, and handles set into the sides
+          for (const cy of [0.055, 0.625]) for (const c of [-1, 1]) fit.push(new RoundedBoxGeometry(0.05, 0.05, 0.05, 1, 0.01).translate(s * 0.241, cy, c * 0.241));
+          for (const c of [-1, 1]) fit.push(new THREE.CylinderGeometry(0.026, 0.022, 0.04, 12).translate(s * 0.2, 0.02, c * 0.2));
+          fit.push(box(s * 0.261, 0.4, 0, 0.006, 0.1, 0.17), rod(new THREE.Vector3(s * 0.276, 0.415, -0.06), new THREE.Vector3(s * 0.276, 0.415, 0.06), 0.009, 10));
+          for (const c of [-1, 1]) fit.push(rod(new THREE.Vector3(s * 0.262, 0.415, c * 0.06), new THREE.Vector3(s * 0.276, 0.415, c * 0.06), 0.009, 8));
+        }
+        add(sp, merge(fit), iron);
         sp.position.set(x, y, S.z0 + 0.3);
         sp.rotation.y = x < 0 ? -0.2 : 0.2;
         p.add(sp);
