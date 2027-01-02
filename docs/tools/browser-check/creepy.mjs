@@ -81,7 +81,7 @@ for (const [id, route, [x, y, z, yaw, pitch], sec, again] of cases) {
   await p.evaluate(() => window.__km.force(null));
 }
 // the guard asleep in his chair, and woken
-for (const [name, from, wake] of [['asleep', [-1.2, F1, 4.4, Math.PI / 2 + 0.05, -0.18], false], ['asleep-side', [-3.0, F1, 2.2, Math.atan2(1.6, -2.5) + Math.PI, -0.2], false], ['woken', [-2.4, F1, 4.6, Math.PI / 2, -0.1], true]]) {
+for (const [name, from, wake] of [['asleep', [-1.2, F1, 4.4, Math.PI / 2 + 0.05, -0.18], false], ['asleep-side', [-4.2, F1, 2.5, Math.atan2(0.42, -2.21), -0.22], false], ['asleep-back', [-6.4, F1, 3.2, Math.atan2(-1.78, -1.51), -0.28], false], ['woken', [-2.4, F1, 4.6, Math.PI / 2, -0.1], true]]) {
   console.log('guard', name, await p.evaluate(([from, wake]) => {
     const g = window.__km;
     g.setRoute('H');

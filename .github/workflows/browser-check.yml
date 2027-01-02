@@ -39,6 +39,8 @@ jobs:
       - name: Grass seen from inside (live site)
         if: false
         run: timeout 900 node docs/tools/browser-check/grass.mjs low out/eski https://kasbi-city.duckdns.org 2>&1 | tee -a out/log-grass-live.txt || echo FAILED | tee -a out/log-grass-live.txt
+      - name: Sounds
+        run: timeout 300 node docs/tools/browser-check/sounds.mjs out 2>&1 | tee out/log-sounds.txt || true
       - name: Views and the phone call
         run: |
           timeout 900 node docs/tools/browser-check/creepy.mjs http://localhost:4205 out 2>&1 | tee -a out/log-creepy.txt || echo FAILED | tee -a out/log-creepy.txt

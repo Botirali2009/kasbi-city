@@ -188,6 +188,7 @@ export class MaktabGame {
   private doze = 0;
   private waking = false;
   private snore = 0;
+  private dozeNear = 0;
   // ---- the end of the chapter: the last walk to 202, the room, the morning after
   private finale: 'none' | 'wait' | 'door' | 'morning' = 'none';
   private finT = 0;
@@ -417,6 +418,7 @@ export class MaktabGame {
   private resetRun() {
     this.endFinale();
     this.doze = 0;
+    this.dozeNear = 0;
     this.waking = false;
     this.events.reset(this);
     this.setChange(null);
@@ -830,7 +832,7 @@ export class MaktabGame {
   }
 
   /** Down the central stairs, out to the front yard and in again by the side door. */
-  private updateYard() {
+  private updateYard(dt: number) {
     const p = this.pos;
     const first = !this.rooms.includes('H');
     if (first && !this.hinted && this.inLoopArea() && p.x < 14 && !this.line) {
@@ -840,8 +842,10 @@ export class MaktabGame {
     // the first night out to the yard he has nodded off in his chair; he wakes with a start as you come near
     if (first && !this.told.includes(GUARD_ASKED) && this.doze === 0 && !this.waking) this.doze = 1;
     if (first && !this.told.includes(GUARD_ASKED) && p.y < F1 + 0.3 && p.z > 0.5 && !this.line && this.guard) {
-      const near = p.distanceTo(this.guard.root.position) < 4.3;
-      if (this.doze > 0 && near && !this.waking) {
+      const d = p.distanceTo(this.guard.root.position);
+      // a few seconds to see him asleep from the lobby; right up at the desk he wakes at once
+      this.dozeNear = d < 4.3 ? this.dozeNear + dt : 0;
+      if (this.doze > 0 && (d < 2.4 || this.dozeNear > 2.8) && !this.waking) {
         this.waking = true;
         this.audio.play('creak', { vol: 0.5, rate: 1.2 });
       }
@@ -888,10 +892,10 @@ export class MaktabGame {
     }
   }
 
-  private updateRoute() {
+  private updateRoute(dt: number) {
     hum(this);
     sound(this, 'crickets', this.route !== 'H' ? 0 : this.outside ? 0.5 : this.pos.y < F1 + 1 ? 0.1 : 0);
-    if (this.route === 'H') return this.updateYard();
+    if (this.route === 'H') return this.updateYard(dt);
     if (this.route === 'S') return this.updateGym();
     if (this.route === 'O') return this.updateCanteen();
     if (this.route === 'K' || !this.inLoopArea()) return;
@@ -1181,7 +1185,7 @@ export class MaktabGame {
       this.move(dt);
       this.stairLoop();
       this.updateGuide();
-      this.updateRoute();
+      this.updateRoute(dt);
       this.updateStory(dt);
       this.change?.tick?.(this, dt);
       this.events.update(this, dt);
@@ -1805,7 +1809,8 @@ export class MaktabGame {
     const rot = c.rotation.clone();
     const light = this.torch.intensity;
     c.rotation.set(0.06, this.yaw + Math.PI, 0);
-    c.position.y -= 0.12;
+    // from where you stand now, held a little below the eyes
+    c.position.set(this.pos.x, this.eyeY + EYE - 0.12, this.pos.z);
     c.fov = 64;
     c.aspect = 0.75;
     c.updateProjectionMatrix();

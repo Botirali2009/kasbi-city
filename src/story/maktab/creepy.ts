@@ -27,6 +27,8 @@ const behind = (g: MaktabGame, x: number, z: number) => {
 };
 
 // ---- her at the far end of the corridor: a second, and at the turn she is gone
+/** Under a lamp that is on, far enough to be only a shape. */
+const GIRL_X = lampX(NIGHT_LAMPS.findIndex((on, i) => on > 0 && lampX(i) > -20));
 let girlT = -1;
 let girlSeen = 0;
 const girlEnd: Change = {
@@ -45,12 +47,12 @@ const girlEnd: Change = {
     if (girlT < 0) {
       if (onCorridor(g) && g.pos.x > 6 && west(g)) {
         girlT = 0;
-        g.showGirlAt(-27.2, 0.45, Math.PI / 2, 12);
+        g.showGirlAt(GIRL_X, 0.45, Math.PI / 2, 12);
       }
       return;
     }
     girlT += dt;
-    if (g.inView(-27.2, F2 + 1.2, 0.45)) girlSeen += dt;
+    if (g.inView(GIRL_X, F2 + 1.2, 0.45)) girlSeen += dt;
     if (girlT < 50 && (girlSeen > 1.1 || girlT > 9)) {
       g.showGirl(false);
       if (girlSeen > 1.1) g.blinkOut(0.22);
@@ -60,7 +62,7 @@ const girlEnd: Change = {
 };
 
 // ---- somebody in the dark lobby below, looking up at you; look again and nobody
-const LOBBY = { x: 0.4, z: 5.6 };
+const LOBBY = { x: 0.5, z: 4.5 };
 let lobbyT = -1;
 let lobbySeen = 0;
 const lobbyWatch: Change = {
@@ -257,12 +259,20 @@ const feetCurtain: Change = {
     if (!feet) {
       feet = new THREE.Group();
       const shoe = new THREE.MeshStandardMaterial({ color: 0xc9c4b8, roughness: 0.6 });
+      const sole = new THREE.MeshStandardMaterial({ color: 0x2a2624, roughness: 0.9 });
+      // a rounded canvas shoe lying along z, toe towards the seats, on a thin dark sole
+      const upper = new THREE.CapsuleGeometry(0.044, 0.16, 6, 12);
+      upper.rotateX(Math.PI / 2);
+      upper.scale(1, 0.82, 1);
+      upper.translate(0, 0.046, -0.04);
+      const base = new THREE.BoxGeometry(0.09, 0.016, 0.245);
+      base.translate(0, 0.008, -0.04);
       for (const s of [-1, 1]) {
-        const m = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.075, 0.25), shoe);
-        m.geometry.translate(0, 0.0375, -0.04);
-        m.position.set(s * 0.075, 0, 0);
-        m.rotation.y = s * 0.08;
-        feet.add(m);
+        const one = new THREE.Group();
+        one.add(new THREE.Mesh(upper, shoe), new THREE.Mesh(base, sole));
+        one.position.set(s * 0.075, 0, 0);
+        one.rotation.y = s * 0.08;
+        feet.add(one);
       }
       // the toes point at the seats, out from under the cloth
       feet.position.set(-51.12, F2 + 0.86, 4.98);
