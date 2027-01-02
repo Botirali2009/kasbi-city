@@ -154,10 +154,10 @@ export const CORRIDOR: Change[] = [
     g.block(-18, 0.45, -15.6, 1.25);
   }),
   gone('bench_gone', 2, 'benchW'),
+  // turned round where it stands, its seat to the wall
   real('bench_across', 1, ['benchE'], (o, g) => {
-    o.position.z = 0;
-    o.rotation.y = Math.PI;
-    g.block(15.95, -0.27, 18.45, 0.27);
+    o.rotation.y += Math.PI;
+    g.block(15.95, 0.95, 18.45, 1.5);
   }),
   gone('cooler_gone', 2, 'coolerE'),
   real('cooler_dark', 2, ['coolerE'], (o, g) => {
@@ -294,7 +294,7 @@ export const CORRIDOR: Change[] = [
   thing('plant_extra', 2, (g) => g.things.plant, {}, [3.0, -1.4, 3.4, -0.98, F2, F2 + 0.9]),
   thing('k_balloon', 2, (g) => g.things.balloon, { tick: (g) => (g.things.balloon.position.y = F2 + 3.05 + Math.sin(g.time * 1.1) * 0.012) }),
   thing('k_ceiling_drip', 2, (g) => g.things.bucket, { tick: (g) => g.things.drip(g.time) }, [-7.06, 0.19, -6.74, 0.51, F2, F2 + 0.6]),
-  thing('desk_alone', 1, (g) => g.things.desk, { ready: (g) => !!g.things.desk }, [-4.1, -0.75, -2.7, 0.35, F2, F2 + 0.9]),
+  thing('desk_alone', 1, (g) => g.things.desk, { ready: (g) => !!g.things.desk }, [-9.3, 0.5, -7.9, 1.62, F2, F2 + 0.9]),
   thing('globe', 2, (g) => g.things.globe, { ready: (g) => !!g.things.globe }),
   thing('bag_left', 2, (g) => g.things.bag, { ready: (g) => !!g.things.bag }),
 

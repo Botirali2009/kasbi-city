@@ -730,7 +730,7 @@ function buildGuardRoom(gb: GeometryBuilder, r: RoomInfo, y: number): void {
 
   gb.liveClocks.push({ x: r.x0 + 0.015, y: y + 2.3, z: r.z0 + 4.9, nx: 1, nz: 0, radius: 0.18 });
   gb.plants.push([r.x1 - 0.45, y, r.z1 - 0.5]);
-  gb.roomBins.push({ id: `bin-room-${r.id}`, x: dx1 + 0.3, y, z: r.z1 - 1.2, yaw: 0 });
+  gb.roomBins.push({ id: `bin-room-${r.id}`, x: dx0 - 0.32, y, z: r.z1 - 1.25, yaw: 0 });
 }
 
 function buildPsychologistRoom(gb: GeometryBuilder, r: RoomInfo, y: number): void {

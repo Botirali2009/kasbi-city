@@ -20,31 +20,52 @@ export const THIN_THOUGHT: Line = { who: 'me', via: 'thought', text: "Kechasi ni
 
 /** Warm light from the lamp in 202, falling under the door onto the corridor floor. */
 export function doorSpill(): THREE.Mesh {
+  // seen from above: the light comes out of the gap under the door as wide as the door, and opens out into the
+  // corridor as it goes, fainter the further it reaches. The bottom of the picture is the door.
+  const W = 256;
+  const H = 160;
   const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 64;
+  c.width = W;
+  c.height = H;
   const x = c.getContext('2d')!;
-  const g = x.createLinearGradient(0, 0, 0, 64);
-  g.addColorStop(0, 'rgba(255,208,140,0.75)');
-  g.addColorStop(1, 'rgba(255,208,140,0)');
+  const near = (1.12 / 2.8) * W;
+  const far = W * 0.98;
+  x.beginPath();
+  x.moveTo((W - near) / 2, H);
+  x.lineTo((W + near) / 2, H);
+  x.lineTo((W + far) / 2, 0);
+  x.lineTo((W - far) / 2, 0);
+  x.closePath();
+  const g = x.createLinearGradient(0, H, 0, 0);
+  g.addColorStop(0, 'rgba(255,206,138,0.85)');
+  g.addColorStop(0.18, 'rgba(255,206,138,0.5)');
+  g.addColorStop(0.55, 'rgba(255,206,138,0.16)');
+  g.addColorStop(1, 'rgba(255,206,138,0)');
   x.fillStyle = g;
-  x.fillRect(0, 0, 128, 64);
-  // the light thins out at the two ends of the gap
-  const side = x.createLinearGradient(0, 0, 128, 0);
-  side.addColorStop(0, 'rgba(0,0,0,1)');
-  side.addColorStop(0.18, 'rgba(0,0,0,0)');
-  side.addColorStop(0.82, 'rgba(0,0,0,0)');
-  side.addColorStop(1, 'rgba(0,0,0,1)');
-  x.globalCompositeOperation = 'destination-out';
-  x.fillStyle = side;
-  x.fillRect(0, 0, 128, 64);
+  x.fill();
+  // soft edges: blur the shape a little by drawing it back over itself, smaller and fainter each time
+  const copy = document.createElement('canvas');
+  copy.width = W;
+  copy.height = H;
+  const cx = copy.getContext('2d')!;
+  cx.filter = 'blur(6px)';
+  cx.drawImage(c, 0, 0);
+  x.clearRect(0, 0, W, H);
+  x.drawImage(copy, 0, 0);
+  // the brightest line right at the gap
+  const line = x.createLinearGradient(0, H, 0, H - 14);
+  line.addColorStop(0, 'rgba(255,214,150,0.55)');
+  line.addColorStop(1, 'rgba(255,214,150,0)');
+  x.fillStyle = line;
+  x.fillRect((W - near) / 2 + 4, H - 14, near - 8, 14);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   const m = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.25, 0.7).rotateX(-Math.PI / 2),
+    new THREE.PlaneGeometry(2.8, 1.75).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }),
   );
-  m.position.set(DOOR_202.x, F2 + 0.008, DOOR_202.z - 0.42);
+  // the picture's bottom edge (+z of the plane) lies along the door
+  m.position.set(DOOR_202.x, F2 + 0.008, DOOR_202.z - 0.06 - 1.75 / 2);
   m.renderOrder = 2;
   return m;
 }

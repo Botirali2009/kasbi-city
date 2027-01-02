@@ -372,7 +372,8 @@ export class Things {
       this.group.add(h);
       return h;
     };
-    this.desk = await get('old_parta.glb', -3.4, 0, -0.2, Math.PI / 2).catch(() => null);
+    // put out of a classroom and left against the wall between 203 and the balcony, not in the way
+    this.desk = await get('old_parta.glb', -8.6, 0, 1.06, Math.PI / 2 + 0.06).catch(() => null);
     this.globe = await get('old_globe.glb', 17.2, 0.47, 1.22, 0.4).catch(() => null);
     this.bag = await get('backpack.glb', -21.0, 0, 1.28, 2.7).catch(() => null);
   }

@@ -39,6 +39,8 @@ await p.screenshot({ path: `${OUT}/creepy-girl-test.jpg`, quality: 80 });
 await p.evaluate(() => window.__km.showGirl(false));
 // id, route, [x, y, z, yaw, pitch], seconds, then optionally a second look [yaw, pitch, seconds]
 const cases = [
+  ['desk_alone', 'K', [-4.5, F2, 0, Math.PI / 2, -0.12], 0.3],
+  ['bench_across', 'K', [13.2, F2, -0.6, Math.atan2(-4.0, -1.8), -0.15], 0.3],
   ['x_girl_end', 'K', [10, F2, 0, Math.PI / 2, -0.02], 0.4],
   ['x_lobby_watch', 'K', [0.6, F2, 1.45, Math.PI, -0.62], 0.3],
   ['x_door_close', 'K', [3.4, F2, 0, Math.PI / 2, -0.02], 2.2, [-Math.PI / 2, -0.05, 0.3]],
@@ -50,7 +52,7 @@ const cases = [
   ['x_ball_roll', 'S', [56, F1, -4, Math.atan2(-8.2, 10), -0.2], 1.4, [Math.atan2(-8.2, 10), -0.5, 3]],
   ['x_tap_whisper', 'O', [-42, F1, -18.5, Math.atan2(1.4, 1), -0.1], 3],
 ];
-for (const [id, route, [x, y, z, yaw, pitch], sec, again] of process.argv[4] === 'all' ? cases : []) {
+for (const [id, route, [x, y, z, yaw, pitch], sec, again] of cases.filter((c) => process.argv[4] === 'all' || (process.argv[4] ?? '').split(',').includes(c[0]))) {
   const info = await p.evaluate(([id, route, x, y, z, yaw, pitch, sec]) => {
     const g = window.__km;
     g.setRoute(route);
