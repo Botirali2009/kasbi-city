@@ -657,13 +657,13 @@ export function buildAssemblyHall(
     // upholstery swells in the middle; the low setting cuts it more coarsely
     const fine = initialQuality === 'low' ? 3 : 5;
     velvetParts.push(cushion(0.54, 0.11, 0.46, { r: 0.042, puff: 0.016, n: fine }).rotateX(-0.06).translate(0, 0.435, 0.03));
-    velvetParts.push(cushion(0.53, 0.56, 0.085, { r: 0.036, puff: 0.018, n: fine }).rotateX(-0.16).translate(0, 0.73, -0.2));
+    velvetParts.push(cushion(0.53, 0.56, 0.085, { r: 0.036, puff: 0.018, n: fine }).rotateX(-0.16).translate(0, 0.73, -0.186));
 
     // bent plywood behind the back, its upper corners round, and the pan under the seat
     const shell = new THREE.Shape();
     shell.moveTo(-0.24, -0.27).lineTo(0.24, -0.27).lineTo(0.275, 0.2).quadraticCurveTo(0.275, 0.3, 0.17, 0.3).lineTo(-0.17, 0.3).quadraticCurveTo(-0.275, 0.3, -0.275, 0.2).closePath();
     const backShell = new THREE.ExtrudeGeometry(shell, { depth: 0.018, bevelEnabled: false, curveSegments: fine });
-    backShell.translate(0, 0, -0.009).rotateX(-0.16).translate(0, 0.73, -0.25);
+    backShell.translate(0, 0, -0.009).rotateX(-0.16).translate(0, 0.73, -0.262);
     woodParts.push(backShell);
     pushBox(woodParts, 0, 0.378, 0.02, 0.5, 0.018, 0.42);
     // armrests round at the front
