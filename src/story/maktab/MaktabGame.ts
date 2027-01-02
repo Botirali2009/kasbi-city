@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { NavbatchiAudio } from '../navbatchi/audio';
 import { createGuard, createPlayerBody, createShadowGirl, type Person, type PlayerBody } from '../navbatchi/people';
-import { CALL, CLUE_THOUGHTS, lineDur, UNKNOWN_SMS, type Line, type PhoneState } from '../navbatchi/story';
+import { BAG_LINES, CALL, CLASS_LIST, CLUE_THOUGHTS, LIST_THOUGHT, lineDur, MORNING_SMS, MORNING_THOUGHT, NOTE_THOUGHT, UNKNOWN_SMS, type Line, type PhoneState } from '../navbatchi/story';
 import { isVoiced, voiceId } from '../navbatchi/voice';
 import { ALL, pickChange, routeFor, type Change, type Room, type Route } from './anomalies';
 import { sound } from './changes';
@@ -14,6 +14,7 @@ import { Traces } from './traces';
 import { wetFloorSign } from './dressing';
 import { drawnTextures, releaseKeptTextures } from '../../engine/pbrTextures';
 import { saveTextures, textureKey } from '../../engine/textureCache';
+import { BAG_AT, buildHome, DOOR_202, doorSpill, FINAL_THOUGHT, FULL_THOUGHT, HOME_AT, notesPicture, THIN_THOUGHT, type Home } from './finale';
 import { balconyBanner, routeSigns, rulePlates, waySigns, wellWalls } from './signs';
 import { checkpointFor, clearStory, loadStory, saveStory, TARGET, type StorySave } from './save';
 import { C_THOUGHT, COUNT_LINES, HALL_BELLS, HALL_IN, HALL_SHUT, BREATH, CALL_AGAIN, CAT_LOOK, GYM_IN, GYM_WAY, CANTEEN_IN, CANTEEN_WAY, ELSEWHERE, LIBRARY_IN, LIBRARY_LIST, WEST_SHUT, YARD_GUARD, YARD_IN, YARD_WAY, MARK_LINE, MISTAKE_LINES, START, TRACE_TOLD, WAY_BACK } from './script';
@@ -181,6 +182,18 @@ export class MaktabGame {
   private lineDone: (() => void) | null = null;
   private foreArms: Record<string, THREE.Object3D | null> = {};
   private drawn: ReturnType<typeof drawnTextures> = null;
+  // ---- the end of the chapter: the last walk to 202, the room, the morning after
+  private finale: 'none' | 'wait' | 'door' | 'morning' = 'none';
+  private finT = 0;
+  private finStep = 0;
+  private finFrom = new THREE.Vector3();
+  private spill = doorSpill();
+  private roomLamp = new THREE.PointLight(0xffc890, 0, 7.5, 1.6);
+  private home: Home | null = null;
+  private alarm: AudioBufferSourceNode | null = null;
+  private notes = '';
+  private fullEnding = false;
+  private fadeEl = document.createElement('div');
   private routeSigns = routeSigns(F2);
   private voiced = false;
   private sayToken = 0;
@@ -226,6 +239,12 @@ export class MaktabGame {
     this.school.night.patch(this.scene);
     this.scene.add(this.routeSigns.group, waySigns(F2), balconyBanner(F2), wellWalls([WEST, EAST], F1 - 0.05, F2 + 2 * STOREY + 1.6), rulePlates([WEST, EAST], F2));
     this.school.board.set(0);
+    this.spill.visible = false;
+    this.roomLamp.position.set(BAG_AT.x + 0.4, F2 + 2.2, BAG_AT.z + 0.6);
+    // always in the scene, dark until the end: adding a light later would rebuild every material at once
+    this.scene.add(this.spill, this.roomLamp);
+    this.fadeEl.style.cssText = 'position:absolute;inset:0;pointer-events:none;opacity:0;z-index:5;background:#fff8ec;transition:none';
+    host.appendChild(this.fadeEl);
 
     this.resize();
     this.bind();
@@ -384,10 +403,13 @@ export class MaktabGame {
     this.school.dispose();
     this.renderer.dispose();
     this.renderer.domElement.remove();
+    this.fadeEl.remove();
+    this.stopAlarm();
   }
 
   // ---------------------------------------------------------------- runs
   private resetRun() {
+    this.endFinale();
     this.events.reset(this);
     this.setChange(null);
     this.traces.found = {};
@@ -460,6 +482,8 @@ export class MaktabGame {
     this.traces.place(this, this.route, true);
     this.enterCorridorFromAbove();
     this.place(28.4, F2 + 1.75, -6.7, Math.PI, -0.1);
+    // left on the last walk: it begins again
+    if (this.count >= TARGET) this.beginFinale();
   }
 
   private place(x: number, y: number, z: number, yaw: number, pitch = 0) {
@@ -572,7 +596,8 @@ export class MaktabGame {
       if (mark === this.count) this.cb.onSaved();
       if (this.count >= TARGET) {
         this.setChange(null);
-        this.after(0.4, () => this.finish());
+        this.beginFinale();
+        this.keep();
         return;
       }
       const c = this.count;
@@ -625,7 +650,7 @@ export class MaktabGame {
 
   /** Kept all the time once the key is in hand, so leaving the game never loses the way made. */
   private keep() {
-    if (!this.hasKey || this.phase === 'finished' || this.count >= TARGET) return;
+    if (!this.hasKey || this.phase === 'finished' || this.count > TARGET || this.finale === 'door' || this.finale === 'morning') return;
     saveStory({ checkpoint: checkpointFor(this.count), loop: this.count, seen: this.seen, told: this.told, mistakes: this.mistakes, seconds: this.seconds(), rooms: this.rooms, photos: this.traces.found });
   }
 
@@ -885,8 +910,196 @@ export class MaktabGame {
     c?.on(this);
   }
 
+  // ---------------------------------------------------------------- the end of the chapter
+  /** Twenty: the last walk. No change any more, the stairs at the end stay shut, and light falls under the door of 202. */
+  private beginFinale() {
+    this.finale = 'wait';
+    this.setChange(null);
+    this.setRoute('K');
+    this.school.barriers.westDown.set(true);
+    this.dread.stop();
+    this.spill.visible = true;
+    this.roomLamp.intensity = 2.4;
+    if (this.things.bag) {
+      this.things.bag.position.copy(BAG_AT);
+      this.things.bag.rotation.y = 2.2;
+      this.things.bag.visible = true;
+    }
+    this.after(3.2, () => this.say([FINAL_THOUGHT]));
+  }
+
+  private endFinale() {
+    if (this.finale === 'none') return;
+    this.finale = 'none';
+    this.spill.visible = false;
+    this.roomLamp.intensity = 0;
+    if (this.home) this.home.group.visible = false;
+    this.school.openRoom = null;
+    const d = this.school.shell.interactables.doorAt(DOOR_202.x, F2, DOOR_202.z);
+    if (d) d.open = false;
+    this.stopAlarm();
+    this.fade(0);
+  }
+
+  private stopAlarm() {
+    try {
+      this.alarm?.stop();
+    } catch {
+      /* already over */
+    }
+    this.alarm = null;
+  }
+
+  private fade(k: number, color = '#fff8ec') {
+    this.fadeEl.style.background = color;
+    this.fadeEl.style.opacity = String(THREE.MathUtils.clamp(k, 0, 1));
+  }
+
+  private updateFinale(dt: number) {
+    if (this.finale === 'wait') {
+      const near = Math.abs(this.pos.y - F2) < 0.4 && Math.hypot(this.pos.x - DOOR_202.x, this.pos.z - (DOOR_202.z - 0.55)) < 1.25;
+      if (near && !this.phoneUp) this.openRoom202();
+      return;
+    }
+    this.finT += dt;
+    if (this.finale === 'door') return this.updateRoom(dt);
+    this.updateMorning();
+  }
+
+  /** The key turns, the door swings open on the lamp and your bag. */
+  private openRoom202() {
+    this.finale = 'door';
+    this.finT = 0;
+    this.finStep = 0;
+    this.locked = true;
+    this.finFrom.copy(this.pos);
+    this.vx = this.vz = 0;
+    this.audio.play('lock', { vol: 0.9 });
+    this.hasKey = false;
+    this.cb.onKey(false);
+    this.school.openRoom = 202;
+    if (!this.notes) this.notes = notesPicture();
+  }
+
+  private updateRoom(dt: number) {
+    const t = this.finT;
+    const at = (s: number) => this.finStep < s && t >= [0, 0.9, 3.0, 8.2, 14.6, 16.2][s];
+    if (at(1)) {
+      this.finStep = 1;
+      const d = this.school.shell.interactables.doorAt(DOOR_202.x, F2, DOOR_202.z);
+      if (d) d.open = true;
+      this.audio.door(true);
+      this.spill.visible = false;
+    }
+    if (at(2)) {
+      this.finStep = 2;
+      this.say(BAG_LINES);
+    }
+    if (at(3)) {
+      // her note goes into the phone, as everything else tonight
+      this.finStep = 3;
+      this.audio.play('shutter', { vol: 0.5 });
+      this.setPhone({ mode: 'photo', image: this.notes, time: this.clock() });
+    }
+    if (at(4)) this.finStep = 4;
+    if (at(5)) {
+      this.finStep = 5;
+      this.setPhone(null);
+      this.startMorning();
+      return;
+    }
+    if (t > 13) this.fade((t - 13) / 1.6);
+    // turn to the room, then step into the doorway and look down at the bag
+    const look = t < 2 ? { x: DOOR_202.x, z: DOOR_202.z + 3 } : BAG_AT;
+    const want = Math.atan2(-(look.x - this.pos.x), -(look.z - this.pos.z));
+    const d = Math.atan2(Math.sin(want - this.yaw), Math.cos(want - this.yaw));
+    this.yaw += d * (1 - Math.exp(-3.5 * dt));
+    if (t > 1.6) {
+      const k = THREE.MathUtils.smoothstep(t, 1.6, 4.2);
+      this.pos.x = THREE.MathUtils.lerp(this.finFrom.x, DOOR_202.x + 0.1, k);
+      this.pos.z = THREE.MathUtils.lerp(this.finFrom.z, DOOR_202.z + 0.85, k);
+      this.pitch += (-0.5 - this.pitch) * (1 - Math.exp(-2.2 * dt));
+    } else this.pitch += (-0.05 - this.pitch) * (1 - Math.exp(-3 * dt));
+  }
+
+  /** White light, then your room on the morning of 25 May: the same day again. */
+  private startMorning() {
+    if (!this.home) {
+      this.home = buildHome();
+      this.scene.add(this.home.group);
+    }
+    this.home.group.visible = true;
+    this.finale = 'morning';
+    this.finT = 0;
+    this.finStep = 0;
+    this.fullEnding = Object.keys(this.traces.found).length >= 8;
+    this.torchOn = false;
+    this.cb.onTorch(false);
+    this.spill.visible = false;
+    this.roomLamp.intensity = 0;
+    if (this.player) this.player.arm.visible = false;
+    this.audio.intercom(false);
+    this.audio.morning(true);
+    this.updateMorning();
+  }
+
+  private updateMorning() {
+    if (!this.home) return;
+    const t = this.finT;
+    const o = HOME_AT;
+    // lying on the pillow looking up, then sitting on the edge of the bed
+    this.fade(1 - THREE.MathUtils.clamp((t - 0.6) / 1.6, 0, 1));
+    const k = THREE.MathUtils.smoothstep(t, 1.8, 4.2);
+    this.pos.set(o.x - 1.15 + k * 0.25, 0, o.z - 1.62 + k * 0.35);
+    this.eyeY = 0.72 + k * 0.42 - EYE;
+    this.pitch = THREE.MathUtils.lerp(1.45, -0.82, k);
+    this.yaw = THREE.MathUtils.lerp(0, -0.8, k);
+    const pulse = t < 4.8 ? 0.55 + 0.45 * Math.abs(Math.sin(t * 5)) : 1;
+    this.home.phone.color.setRGB(0.62 * pulse, 0.76 * pulse, pulse);
+    const full = this.fullEnding;
+    const times = [0, 0.5, 4.8, 7.6, 11, 13.8, 18.6, full ? 24.4 : 23.4, full ? 30 : 28.5];
+    const next = this.finStep + 1;
+    if (next >= times.length || t < times[next]) {
+      if (this.finStep === 8 && t > times[8]) this.fade((t - times[8]) / 1.4, '#05080c');
+      if (this.finStep === 8 && t > times[8] + 1.5 && this.phase === 'playing') this.finish();
+      return;
+    }
+    this.finStep = next;
+    if (next === 1) this.alarm = this.audio.alarm();
+    if (next === 2) {
+      this.stopAlarm();
+      this.audio.sms();
+      this.setPhone({ mode: 'sms', who: 'friend', text: MORNING_SMS, time: '07:00' });
+    }
+    if (next === 3) this.say([MORNING_THOUGHT]);
+    if (next === 4) {
+      this.audio.play('intercom_click', { vol: 0.25, rate: 2 });
+      this.setPhone({ mode: 'list', title: '11-B', members: CLASS_LIST, time: '07:01' });
+    }
+    if (next === 5) this.say([LIST_THOUGHT]);
+    if (next === 6) {
+      this.setPhone({ mode: 'photo', image: this.notes || notesPicture(), time: '07:02' });
+      this.say([NOTE_THOUGHT]);
+    }
+    if (next === 7) {
+      // what the night left on the phone decides how sure you are that it happened
+      const found = this.traces.found;
+      const pick = found.clue_ticket ?? Object.values(found)[0];
+      if (full && pick) {
+        this.setPhone({ mode: 'photo', image: pick, time: '07:03' });
+        this.say([FULL_THOUGHT]);
+      } else {
+        this.setPhone(null);
+        this.say([THIN_THOUGHT]);
+      }
+    }
+    if (next === 8) this.setPhone(null);
+  }
+
   private finish() {
     this.dread.stop();
+    this.stopAlarm();
+    this.audio.morning(false);
     clearStory();
     this.locked = true;
     this.setPhase('finished');
@@ -912,7 +1125,7 @@ export class MaktabGame {
   }
 
   get stats() {
-    return { seconds: this.seconds(), mistakes: this.mistakes };
+    return { seconds: this.seconds(), mistakes: this.mistakes, traces: Object.keys(this.traces.found).length, full: this.fullEnding };
   }
 
   /** Belts are hung or taken down only where the player can't see it happen. */
@@ -943,7 +1156,11 @@ export class MaktabGame {
 
   private step(dt: number) {
     this.time += dt;
-    if (this.phase === 'playing') {
+    if (this.phase === 'playing' && (this.finale === 'door' || this.finale === 'morning')) {
+      this.updateFinale(dt);
+      this.updateStory(dt);
+    } else if (this.phase === 'playing') {
+      if (this.finale === 'wait') this.updateFinale(dt);
       this.move(dt);
       this.stairLoop();
       this.updateGuide();

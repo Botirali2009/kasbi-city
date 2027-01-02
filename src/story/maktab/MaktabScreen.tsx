@@ -323,6 +323,9 @@ export default function MaktabScreen({
                 <p className="mt-[0.6em] flex items-center gap-3">
                   <Icon name="clock" size={34} style={{ filter: 'brightness(0.45)' }} /> {mmss(stats.seconds)}
                 </p>
+                <p className="mt-[0.3em] flex items-center gap-3">
+                  <Icon name="camera" size={34} style={{ filter: 'brightness(0.45)' }} /> {stats.traces} / {TRACES}
+                </p>
               </>
             }
             right={

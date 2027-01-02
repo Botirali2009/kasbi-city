@@ -28,7 +28,7 @@ export function loadStory(): StorySave | null {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? 'null') as StorySave | null;
     if (!s || ![0, ...CHECKPOINTS].includes(s.checkpoint) || !Array.isArray(s.seen) || !Array.isArray(s.told)) return null;
-    const loop = Number.isInteger(s.loop) && s.loop >= s.checkpoint && s.loop < TARGET ? s.loop : s.checkpoint;
+    const loop = Number.isInteger(s.loop) && s.loop >= s.checkpoint && s.loop <= TARGET ? s.loop : s.checkpoint;
     return { checkpoint: s.checkpoint, loop, seen: s.seen, told: s.told, seconds: Number(s.seconds) || 0, mistakes: Number(s.mistakes) || 0, rooms: Array.isArray(s.rooms) ? s.rooms : [], photos: s.photos && typeof s.photos === 'object' ? s.photos : {} };
   } catch {
     return null;

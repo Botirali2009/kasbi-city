@@ -41,8 +41,7 @@ jobs:
         run: timeout 900 node docs/tools/browser-check/grass.mjs low out/eski https://kasbi-city.duckdns.org 2>&1 | tee -a out/log-grass-live.txt || echo FAILED | tee -a out/log-grass-live.txt
       - name: Views and the phone call
         run: |
-          timeout 600 node docs/tools/browser-check/views.mjs http://localhost:4205 yangi out 2>&1 | tee -a out/log-views.txt || echo FAILED | tee -a out/log-views.txt
-          timeout 900 node docs/tools/browser-check/time.mjs http://localhost:4205 medium 2>&1 | tee -a out/log-time.txt || echo FAILED | tee -a out/log-time.txt
+          timeout 900 node docs/tools/browser-check/fin.mjs http://localhost:4205 out 2>&1 | tee -a out/log-fin.txt || echo FAILED | tee -a out/log-fin.txt
       - name: Bicycle
         if: false
         run: |
