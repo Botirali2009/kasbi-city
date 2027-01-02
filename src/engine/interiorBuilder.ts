@@ -4,6 +4,7 @@ import { GeometryBuilder, type WallOpening } from './geometryBuilder';
 import { buildCorridorAndAtriumDetails } from './corridorDetails';
 import { addGroundedTable, addLabStool, addPcWorkstation, addStudentChair, addSwivelChair } from './furnitureHelpers';
 import { populateRoomInterior } from './roomBuilders';
+import { buildGymWeights, buildKitchenLine, buildLibraryCounter } from '../world/schoolKit';
 import type { RoomInfo, RoomKind } from '../types/scene';
 
 const UV0 = [0, 0];
@@ -1244,36 +1245,7 @@ function buildGym(gb: GeometryBuilder): void {
     gb.box(52.6, y + 0.45, Z1 - 0.41, 58.6, y + 2.55, Z1 - 0.34, 'rail');
     gb.box(52.7, y + 0.52, Z1 - 0.44, 58.5, y + 2.48, Z1 - 0.412, 'mirror');
 
-    // Bench press & Olympic loaded barbell
-    gb.box(53.2, y + 0.42, 5.2, 54.6, y + 0.5, 5.62, 'fireRed');
-    gb.box(53.3, y + 0.03, 5.36, 53.38, y + 0.42, 5.46, 'metal');
-    gb.box(54.45, y + 0.03, 5.36, 54.53, y + 0.42, 5.46, 'metal');
-    gb.box(53.2, y + 0.03, 4.88, 53.3, y + 1.55, 4.98, 'metal');
-    gb.box(53.2, y + 0.03, 5.84, 53.3, y + 1.55, 5.94, 'metal');
-    gb.box(53.22, y + 1.12, 4.45, 53.28, y + 1.18, 6.37, 'rail');
-    [4.6, 4.7, 6.12, 6.22].forEach((pz, i) => {
-      const rad = i === 0 || i === 3 ? 0.19 : 0.24;
-      gb.box(53.25 - rad, y + 1.15 - rad, pz - 0.025, 53.25 + rad, y + 1.15 + rad, pz + 0.025, 'metal');
-    });
-
-    // Floor deadlift barbell
-    gb.box(55.6, y + 0.24, 5.2, 57.8, y + 0.28, 5.26, 'rail');
-    [55.8, 55.92, 57.48, 57.6].forEach((px) => {
-      gb.box(px - 0.03, y + 0.03, 5.02, px + 0.03, y + 0.47, 5.44, 'metal');
-    });
-
-    // Multi-tier Dumbbell Rack (small to heavy weights) facing mirror
-    gb.box(53.6, y + 0.03, 7.65, 58.2, y + 0.85, 8.25, 'metal');
-    for (let k = 0; k < 8; k++) {
-      const dx = 53.9 + k * 0.54;
-      const sz = 0.07 + k * 0.008;
-      gb.box(dx - sz, y + 0.85, 7.74, dx + sz, y + 0.85 + sz * 1.4, 7.82, 'fireRed');
-      gb.box(dx - sz, y + 0.85, 8.06, dx + sz, y + 0.85 + sz * 1.4, 8.14, 'fireRed');
-      gb.box(dx - 0.02, y + 0.85 + sz * 0.5, 7.82, dx + 0.02, y + 0.85 + sz * 0.9, 8.06, 'rail');
-      gb.box(dx - sz * 1.2, y + 0.36, 7.72, dx + sz * 1.2, y + 0.36 + sz * 1.6, 7.84, 'metal');
-      gb.box(dx - sz * 1.2, y + 0.36, 8.04, dx + sz * 1.2, y + 0.36 + sz * 1.6, 8.16, 'metal');
-    }
-    gb.addCol(53.6, 7.65, 58.2, 8.25, y, y + 1.1);
+    buildGymWeights(gb, y);
   }
 
   // --- LEFT SIDE WHEN ENTERING (-z, North & North-West Bay): Turnik, Brusya, Swedish Wall Bars & Mats ---
@@ -1474,14 +1446,11 @@ function buildLeftBlock(gb: GeometryBuilder): void {
   });
 
   // Canteen serving line & kitchen counters along far north wall (z = -30..-34.5)
-  gb.box(-64.5, F1, -29.8, -48.5, F1 + 0.92, -29.1, { d: 'white', py: 'rail', pz: 'chairB' });
   gb.addCol(-64.5, -29.8, -48.5, -29.1, F1, F1 + 1.4);
-  gb.box(-64.5, F1 + 0.82, -29.1, -48.5, F1 + 0.86, -28.78, 'rail');
   gb.box(-64.3, F1 + 0.95, -29.45, -48.7, F1 + 1.45, -29.43, 'glass');
   gb.box(-60.5, F1 + 2.25, -29.52, -51.5, F1 + 2.95, -29.44, 'metal');
   gb.picX('menu', -29.44, -60.4, -51.6, F1 + 2.3, F1 + 2.9, 1, 0.004);
-  gb.box(-64.8, F1, -34.4, -61.0, F1 + 2.05, -33.4, 'rail');
-  gb.box(-60.2, F1, -34.4, -51.5, F1 + 0.9, -33.4, 'rail');
+  buildKitchenLine(gb, F1);
 
   for (let i = 0; i < 4; i++) {
     for (let j = 0; j < 6; j++) {
@@ -1670,10 +1639,7 @@ function buildLeftBlock(gb: GeometryBuilder): void {
   // Detailed shelving, 3,000+ instanced books, lounge, globe, racks & lamp fixtures rendered in src/world/library.ts
   {
     // L-shaped Librarian Circulation Counter near SE corner (clear of doorway z = -17.6..-16.2 and spawn -51.2, -16.8!)
-    gb.box(-51.25, y2, -15.45, -50.4, y2 + 0.98, -12.6, { d: 'white', py: 'desk' });
-    gb.box(-50.4, y2, -13.25, -49.2, y2 + 0.98, -12.6, { d: 'white', py: 'desk' });
-    gb.addCol(-51.25, -15.45, -50.4, -12.6, y2, y2 + 1.15);
-    gb.addCol(-50.4, -13.25, -49.2, -12.6, y2, y2 + 1.15);
+    buildLibraryCounter(gb, y2);
 
     addPcWorkstation(gb, {
       id: 'c2-library-pc',

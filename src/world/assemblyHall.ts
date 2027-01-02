@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { cushion } from './schoolKit';
 import type { GeometryBuilder } from '../engine/geometryBuilder';
 import type { QualityPreset } from '../types/scene';
 
@@ -653,27 +654,24 @@ export function buildAssemblyHall(
     const woodParts: THREE.BufferGeometry[] = [];
     const metalParts: THREE.BufferGeometry[] = [];
 
-    // Sculpted upholstered folding seat cushion
-    const seatCush = new THREE.BoxGeometry(0.52, 0.085, 0.44);
-    seatCush.rotateX(-0.06);
-    seatCush.translate(0, 0.44, 0.02);
-    velvetParts.push(seatCush);
+    // upholstery swells in the middle; the low setting cuts it more coarsely
+    const fine = initialQuality === 'low' ? 3 : 5;
+    velvetParts.push(cushion(0.54, 0.11, 0.46, { r: 0.042, puff: 0.016, n: fine }).rotateX(-0.06).translate(0, 0.435, 0.03));
+    velvetParts.push(cushion(0.53, 0.56, 0.085, { r: 0.036, puff: 0.018, n: fine }).rotateX(-0.16).translate(0, 0.73, -0.2));
 
-    // Contoured upholstered tall backrest pad
-    const backCush = new THREE.BoxGeometry(0.52, 0.52, 0.075);
-    backCush.rotateX(-0.16);
-    backCush.translate(0, 0.72, -0.2);
-    velvetParts.push(backCush);
-
-    // Curved oak outer backrest shell & seat under-pan
-    const backShell = new THREE.BoxGeometry(0.54, 0.54, 0.025);
-    backShell.rotateX(-0.16);
-    backShell.translate(0, 0.72, -0.245);
+    // bent plywood behind the back, its upper corners round, and the pan under the seat
+    const shell = new THREE.Shape();
+    shell.moveTo(-0.24, -0.27).lineTo(0.24, -0.27).lineTo(0.275, 0.2).quadraticCurveTo(0.275, 0.3, 0.17, 0.3).lineTo(-0.17, 0.3).quadraticCurveTo(-0.275, 0.3, -0.275, 0.2).closePath();
+    const backShell = new THREE.ExtrudeGeometry(shell, { depth: 0.018, bevelEnabled: false, curveSegments: fine });
+    backShell.translate(0, 0, -0.009).rotateX(-0.16).translate(0, 0.73, -0.25);
     woodParts.push(backShell);
-    pushBox(woodParts, 0, 0.39, 0.02, 0.5, 0.022, 0.42);
-    // Warm sculpted oak armrest caps on both sides
-    pushBox(woodParts, -0.31, 0.625, 0.01, 0.068, 0.032, 0.38);
-    pushBox(woodParts, 0.31, 0.625, 0.01, 0.068, 0.032, 0.38);
+    pushBox(woodParts, 0, 0.378, 0.02, 0.5, 0.018, 0.42);
+    // armrests round at the front
+    [-0.31, 0.31].forEach((ax) => {
+      const arm = new THREE.Shape();
+      arm.moveTo(-0.03, -0.18).lineTo(0.03, -0.18).lineTo(0.034, 0.16).quadraticCurveTo(0.03, 0.205, 0, 0.205).quadraticCurveTo(-0.03, 0.205, -0.034, 0.16).closePath();
+      woodParts.push(new THREE.ExtrudeGeometry(arm, { depth: 0.022, bevelEnabled: false, curveSegments: 3 }).rotateX(Math.PI / 2).translate(ax, 0.642, 0));
+    });
 
     // Powder-coated steel side stanchion legs + floor anchor shoes
     [-0.31, 0.31].forEach((lx) => {
