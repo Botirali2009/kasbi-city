@@ -1290,3 +1290,68 @@ a.put(778, 4, c, 0.26 + 0.06 * t + np.exp(-e / 5) * 0.2, 0.0, t * 0.16 + np.exp(
 c = np.ones((160, 240, 3)) * hexc('b9bdc0')
 a.put(4, 580, mix(c, hexc('85898c'), noise(160, 240, 6, 9) * 0.5), 0.28 + 0.12 * noise(160, 240, 8, 12), 1.0, noise(160, 240, 30, 40, 2) * 0.3)
 a.save('ceremony', 0.8)
+
+
+# ================================================================ ceremony table: white satin, adras silk, dark red velvet, gold thread
+a = Atlas(1024)
+# satin that falls to the floor, a sewn hem at the bottom; v = 0 is the hem
+h, w = 400, 1016
+yy, xx = np.mgrid[0:h, 0:w]
+t = noise(h, w, 90, 5, 2)
+c = mix(np.ones((h, w, 3)) * hexc('f0ede6'), hexc('dcd7cd'), noise(h, w, 2, 22, 3) * 0.45 + t * 0.12)
+hem = np.exp(-(((yy - (h - 22)) / 1.6) ** 2)) * (np.sin(xx * 2.1) > -0.2)
+c = mix(c, hexc('b9b2a5'), hem * 0.35)
+soft_folds = noise(h, w, 2, 34, 2) * 5
+c2, r2, hg2 = wrap(c, 0.27 + 0.06 * t, soft_folds - hem * 0.4 + t * 0.15)
+a.put(4, 4, c2, r2, 0.0, hg2)
+# the flat top
+h = w = 300
+a.put(4, 412, mix(np.ones((h, w, 3)) * hexc('f0ede6'), hexc('dedad0'), noise(h, w, 4, 4) * 0.4), 0.34 + 0.06 * noise(h, w, 40, 3, 2), 0.0, noise(h, w, 3, 3, 2) * 3)
+# adras: every warp thread is dyed on its own, so the edges of the pattern run out like flames along the cloth
+h, w, k = 190, 1016, 3
+im = Image.new('RGB', (w * k, h * k), '#b01c26')
+d = ImageDraw.Draw(im)
+p = w / 6
+E8 = lambda x, y, rx, ry, f: d.ellipse([(x - rx) * k, (y - ry) * k, (x + rx) * k, (y + ry) * k], fill=f)
+R8 = lambda x, y, rx, ry, f: d.polygon([((x - rx) * k, y * k), (x * k, (y - ry) * k), ((x + rx) * k, y * k), (x * k, (y + ry) * k)], fill=f)
+for i in range(7):
+    x = (i + 0.5) * p
+    R8(x, h / 2, 72, 88, '#f2e7cf')
+    R8(x, h / 2, 62, 76, '#12694a')
+    R8(x, h / 2, 42, 52, '#e8b43a')
+    R8(x, h / 2, 32, 40, '#b01c26')
+    E8(x, h / 2, 11, 16, '#f2e7cf')
+    for y in (0, h):
+        E8(i * p, y, 34, 46, '#f2e7cf')
+        E8(i * p, y, 26, 37, '#1b2c5e')
+        E8(i * p, y, 12, 18, '#e8b43a')
+im = np.asarray(im.resize((w, h), Image.LANCZOS), float) / 255
+shift = blur(rng.normal(0, 1, h), 0.7) * 7 + blur(rng.normal(0, 1, h), 5) * 14
+c = np.stack([np.roll(im[y], int(round(shift[y])), 0) for y in range(h)])
+c = blur(c, (0.5, 2.2, 0))
+yy, xx = np.mgrid[0:h, 0:w]
+thread = np.repeat(rng.random((h, 1)), w, 1)
+c *= (0.9 + 0.14 * thread)[..., None]
+e = np.minimum(yy, h - 1 - yy)
+c = mix(c, hexc('e0b04a'), (e < 5) * 0.9)
+g = np.minimum(xx, w - 1 - xx)
+c = mix(c, hexc('e0b04a'), (g < 9) * 0.9)
+a.put(4, 720, np.clip(c, 0, 1), 0.38 + 0.1 * thread, 0.0, thread * 0.5 + (e < 5) * 0.8)
+# velvet: dark nap, brushed lighter in patches
+h = w = 300
+v = noise(h, w, 4, 4, 3)
+c = mix(np.ones((h, w, 3)) * hexc('6d0c18'), hexc('93182a'), smooth(v, 0.35, 0.8) * 0.7)
+c = mix(c, hexc('3c060d'), noise(h, w, 60, 60, 1) * 0.25)
+a.put(312, 412, c, 0.82 + 0.1 * noise(h, w, 30, 30, 2), 0.0, noise(h, w, 80, 80, 1) * 0.5 + v * 1.5)
+# gold cord and tassel threads, hanging down
+h, w = 200, 200
+yy, xx = np.mgrid[0:h, 0:w]
+s = np.repeat(rng.random((1, w)), h, 0)
+s = blur(s, (0, 0.8))
+c = mix(np.ones((h, w, 3)) * hexc('d9a63a'), hexc('7d5414'), smooth(1 - s, 0.45, 0.75) * 0.7)
+a.put(620, 412, c, 0.42 + 0.1 * s, 0.35, s * 3)
+# twisted cord
+yy, xx = np.mgrid[0:60, 0:200]
+tw = 0.5 + 0.5 * np.sin((xx + yy * 1.2) * 2 * np.pi / 10)
+a.put(620, 620, mix(np.ones((60, 200, 3)) * hexc('e0ae42'), hexc('7a5012'), (1 - tw) * 0.8), 0.4, 0.35, tw * 2)
+a.save('stand', 0.8)

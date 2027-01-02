@@ -908,6 +908,7 @@ Technical rules, follow all of them:
 - **Kod:** 2-bob marosimi; zal uchun `src/world/assemblyHall.ts` (sahna va minbar tayyor).
 - **O'lcham (kenglik x balandlik x chuqurlik):** 0,55 x 0,86 x 0,55 m
 - **Chegara:** 1 500 uchburchak, tekstura 1024 px
+- **Holat:** tayyor, kod bilan yasalgan, 1 373 uchburchak, 125 KB (2027-01-02). Adrasning oldi +Z ga qaraydi, qo'ng'iroq `y = 0.8535` ga qo'yiladi. Marosim sahnasi yozilganda ulanadi. Skriptlar: `docs/tools/props/`.
 
 ```text
 Make a game-ready 3D model for a realistic browser game (three.js).

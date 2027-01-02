@@ -1054,3 +1054,74 @@ const pageMat = (m, doc) => m.setBaseColorTexture(doc.createTexture('page').setI
   tongue.add(new THREE.SphereGeometry(0.0095, 12, 7).translate(0, -0.082, 0), STEEL, N, { ppm: 900, shade: 0.9 });
   await write('bell_ceremony', 'ceremony', [['bell_body', 'ceremony', bell], ['bow', 'ceremony_2s', bow, [0, 0, 0], 'bell_body'], ['clapper', 'ceremony', tongue, [0, hook, 0], 'bell_body']]);
 }
+
+// ================================================================ ceremony table: round, satin to the floor, a runner of adras, a velvet cushion for the bell
+{
+  const N = 1024, SATIN = [6, 6, 1012, 396], TOP = [6, 414, 296, 296], ADRAS = [6, 722, 1012, 186], VELVET = [314, 414, 296, 296], GOLD = [622, 414, 196, 196], CORD = [622, 622, 196, 56];
+  const st = new Part(), S = 65, H = 0.76, RT = 0.226, FOLDS = 13, H0 = 0.746;
+  // folds of uneven width; 1 on a ridge, -1 in a valley
+  const wave = (a) => { const q = FOLDS * (a + 0.07 * Math.sin(a * 2 + 1) + 0.045 * Math.sin(a * 5 + 0.4)), c = Math.cos(q); return Math.sign(c) * Math.abs(c) ** 0.8; };
+  const depth = (a, y) => (0.029 + 0.004 * Math.sin(a * 3 + 2)) * (1 - y / H0) ** 0.62;
+  const R = (a, y) => RT + 0.004 + 0.0125 * (1 - y / H0) ** 0.8 + depth(a, y) * wave(a) * (y < H0 ? 1 : 0);
+  const ring = (f) => Array.from({ length: S + 1 }, (_, i) => f((i / S) * Math.PI * 2));
+  const at = (a, r, y) => [-Math.sin(a) * r, y, -Math.cos(a) * r];
+  const ys = [0.001, 0.19, 0.44, 0.66, H0];
+  const skirt = loft([...ys.map((y) => ring((a) => at(a, R(a, y), y + (y < 0.01 ? 0.003 * (1 + wave(a)) : 0)))), ring((a) => at(a, RT - 0.004, H))], [...ys.map((y) => (y / H) * 0.97), 1], true);
+  st.add(skirt, SATIN, N, { keepUv: true, shade: (p) => {
+    const a = Math.atan2(-p.x, -p.z), y = Math.min(p.y, H0), k = (1 - y / H0) ** 0.5;
+    return (1 - 0.5 * k * (0.5 - 0.5 * wave(a < 0 ? a + Math.PI * 2 : a))) * (0.82 + 0.18 * Math.min(1, p.y / 0.12));
+  } });
+  const top = loft([ring((a) => at(a, RT - 0.004, H)), ring(() => [0, H, 0])], [0, 1], true), TP = top.attributes.position;
+  for (let i = 0; i < TP.count; i++) top.attributes.uv.setXY(i, 0.5 + TP.getX(i) / 0.46, 0.5 + TP.getZ(i) / 0.46);
+  st.add(top, TOP, N, { keepUv: true });
+
+  // ---- the runner lies from front to back and hangs down at both ends, resting on the ridges of the folds
+  const drop = 0.235, W = 0.082, across = 4, path = [[1, H0 - drop], [1, H0 - 0.15], [1, H0 - 0.07], [1, H0 - 0.008]];
+  const hang = (s, y, x) => {
+    const mid = Math.atan2(-x, -s * RT);
+    let out = 0;
+    for (const e of [-0.16, -0.08, 0, 0.08, 0.16]) out = Math.max(out, R(mid + e, y));
+    const own = R(mid, y), r = Math.max(own + 0.004, out * 0.6 + own * 0.4 + 0.003);
+    return [x, y, s * Math.sqrt(r * r - x * x)];
+  };
+  const cols = Array.from({ length: across + 1 }, (_, i) => (i / across) * 2 - 1), rows = [];
+  for (const [, y] of path) rows.push(cols.map((u) => hang(-1, y + (y < H0 - 0.2 ? 0.004 * Math.cos(u * 5) : 0), u * W)));
+  for (const s of [-1, 1]) rows.push(cols.map((u) => [u * W, H + 0.0028, s * Math.sqrt(0.2235 ** 2 - (u * W) ** 2)]));
+  for (const [, y] of [...path].reverse()) rows.push(cols.map((u) => hang(1, y + (y < H0 - 0.2 ? 0.004 * Math.cos(u * 5 + 1) : 0), u * W)));
+  const L = [0];
+  for (let j = 1; j < rows.length; j++) L.push(L[j - 1] + Math.hypot(...[0, 1, 2].map((q) => rows[j][2][q] - rows[j - 1][2][q])));
+  const run = loft(rows, L.map((l) => l / L.at(-1)), false, true), U = run.attributes.uv;
+  // threads run along the cloth, the picture lies on its side
+  for (let i = 0; i < U.count; i++) U.setXY(i, U.getY(i), U.getX(i));
+  st.add(run, ADRAS, N, { keepUv: true, shade: (p) => (p.y > H && Math.hypot(p.x, p.z) < 0.1 ? 0.6 : 1) });
+
+  // ---- cushion: thin pinched corners, a shallow round dent where the bell stands
+  const G = 10, C = 0.232, Y = 0.801, pil = (top) => {
+    const g = [];
+    for (let j = 0; j <= G; j++) g.push(Array.from({ length: G + 1 }, (_, i) => {
+      const q = (k) => Math.sin(((k / G) * 2 - 1) * Math.PI / 2) * 0.55 + ((k / G) * 2 - 1) * 0.45, u = q(i), v = q(j);
+      const x = u * (C / 2) * (1 - 0.085 * (1 - v * v)), z = v * (C / 2) * (1 - 0.085 * (1 - u * u)), f = ((1 - u ** 4) * (1 - v ** 4)) ** 0.5, r = Math.hypot(x, z);
+      const dent = 0.011 * (1 - Math.min(1, Math.max(0, (r - 0.052) / 0.03)) ** 1.5);
+      return top ? [x, Y + 0.0645 * f - dent * f, z] : [x, Math.max(H + 0.004, Y - 0.06 * f), z];
+    }));
+    return g;
+  };
+  const fit = (g) => { const P = g.attributes.position; for (let i = 0; i < P.count; i++) g.attributes.uv.setXY(i, 0.5 + P.getX(i) / 0.25, 0.5 - P.getZ(i) / 0.25); return g; };
+  st.add(fit(loft(pil(true), Array(G + 1).fill(0), false, true)), VELVET, N, { keepUv: true, shade: (p) => 1 - 0.22 * Math.exp(-(((Math.hypot(p.x, p.z) - 0.05) / 0.02) ** 2)) });
+  st.add(fit(loft(pil(false), Array(G + 1).fill(0), false, false)), VELVET, N, { keepUv: true, pick: (f) => f.y > -0.995, shade: (p) => 0.35 + 0.6 * Math.min(1, Math.max(0, p.y - H) / 0.04) });
+  // gold cord along the seam, a tassel at each corner
+  const edge = pil(true), seam = [];
+  for (let i = 0; i < G; i += 2) seam.push(edge[0][i]);
+  for (let j = 0; j < G; j += 2) seam.push(edge[j][G]);
+  for (let i = G; i > 0; i -= 2) seam.push(edge[G][i]);
+  for (let j = G; j > 0; j -= 2) seam.push(edge[j][0]);
+  seam.push(seam[0]);
+  st.add(loft([[1, -0.0035], [1.026, 0], [1, 0.0035]].map(([k, dy]) => seam.map((p) => [p[0] * k, p[1] + dy, p[2] * k])), [0, 0.5, 1], true, true), CORD, N, { keepUv: true });
+  for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+    const k = C / 2 + 0.0045;
+    const t = new THREE.LatheGeometry([[0.0088, -0.0385], [0.0066, -0.017], [0.0042, -0.0135], [0.0066, -0.0085], [0.005, -0.001], [0, 0.0015]].map((q) => new THREE.Vector2(...q)), 6);
+    t.applyMatrix4(rot(sz * -0.16, 0, sx * 0.16));
+    st.add(t, GOLD, N, { keepUv: true, at: [sx * k, Y + 0.001, sz * k] });
+  }
+  await write('bell_stand', 'stand', [['bell_stand', 'stand', st]]);
+}
