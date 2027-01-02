@@ -880,6 +880,7 @@ Technical rules, follow all of them:
 - **Kod:** 2-bob marosimi (hali yozilmagan), `NavbatchiGame.ts` → `hBeginBell()`.
 - **O'lcham (kenglik x balandlik x chuqurlik):** 0,13 x 0,24 x 0,13 m
 - **Chegara:** 2 500 uchburchak, tekstura 1024 px
+- **Holat:** tayyor, kod bilan yasalgan, 66 KB (2027-01-02). `clapper` osilgan joyidan tebranadi. Marosim sahnasi yozilganda ulanadi. Skriptlar: `docs/tools/props/`.
 
 ```text
 Make a game-ready 3D model for a realistic browser game (three.js).
@@ -907,6 +908,7 @@ Technical rules, follow all of them:
 - **Kod:** 2-bob marosimi; zal uchun `src/world/assemblyHall.ts` (sahna va minbar tayyor).
 - **O'lcham (kenglik x balandlik x chuqurlik):** 0,55 x 0,86 x 0,55 m
 - **Chegara:** 1 500 uchburchak, tekstura 1024 px
+- **Holat:** tayyor, kod bilan yasalgan, 1 373 uchburchak, 125 KB (2027-01-02). Adrasning oldi +Z ga qaraydi, qo'ng'iroq `y = 0.8535` ga qo'yiladi. Marosim sahnasi yozilganda ulanadi. Skriptlar: `docs/tools/props/`.
 
 ```text
 Make a game-ready 3D model for a realistic browser game (three.js).
@@ -932,6 +934,7 @@ Technical rules, follow all of them:
 - **Kod:** 2-bob marosimi; `src/world/assemblyHall.ts`.
 - **O'lcham (kenglik x balandlik x chuqurlik):** 4,20 x 2,90 x 0,60 m
 - **Chegara:** 6 000 uchburchak, tekstura 512 px
+- **Holat:** tayyor, kod bilan yasalgan, 148 shar (2027-01-02). `balloon_arch.glb` (20144 uchburchak, 234 KB) kompyuter uchun, `balloon_arch.lo.glb` (10324) telefon va uzoqdan; ikkalasi chegaradan ko'p, chunki 6 000 da sharlar qirrali chiqdi. Marosim sahnasi yozilganda ulanadi. Skriptlar: `docs/tools/props/`.
 
 ```text
 Make a game-ready 3D model for a realistic browser game (three.js).
@@ -958,6 +961,7 @@ Technical rules, follow all of them:
 - **Kod:** 2-bob marosimi (hali yozilmagan).
 - **O'lcham (kenglik x balandlik x chuqurlik):** 0,32 x 0,46 x 0,32 m
 - **Chegara:** 2 000 uchburchak, tekstura 1024 px
+- **Holat:** tayyor, kod bilan yasalgan, 1 999 uchburchak, 188 KB, 1 material (2027-01-02). 3 pion, 5 atirgul, 3 moychechak; markazi qo'l ushlaydigan joyda. Marosim sahnasi yozilganda ulanadi. Skriptlar: `docs/tools/props/`.
 
 ```text
 Make a game-ready 3D model for a realistic browser game (three.js).

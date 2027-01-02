@@ -85,6 +85,8 @@ async function write(name, atlas, nodes, extra = {}) {
   const mat = (m) => {
     if (mats[m]) return mats[m];
     const x = (mats[m] = doc.createMaterial(m));
+    if (m.endsWith('_2s')) x.setDoubleSided(true);
+    if (m.includes('_clip')) x.setAlphaMode('MASK').setAlphaCutoff(0.5);
     if (extra[m]) return extra[m](x, doc), x;
     const t = (k) => doc.createTexture(`${atlas}_${k}`).setImage(readFileSync(`${TEX}/${atlas}_${k}.png`)).setMimeType('image/png');
     return x.setBaseColorTexture(t('base')).setMetallicRoughnessTexture(t('orm')).setNormalTexture(t('normal')).setRoughnessFactor(1).setMetallicFactor(1);
@@ -980,4 +982,331 @@ const pageMat = (m, doc) => m.setBaseColorTexture(doc.createTexture('page').setI
   // rolled edge and lining
   cap.add(loft([ring((a) => oval(a, 1, 0, 0)), ring((a) => oval(a, 0.985, 0, -0.0012)), ring((a) => oval(a, 0.968, 0, 0.0005)), ring((a) => oval(a, 0.93, 0.8, BH)), ring(() => [0, H - 0.006, 0])], [0, 0.1, 0.2, 0.7, 1], true, true), IN, N, { keepUv: true, shade: (p) => 0.9 - 0.6 * Math.min(1, Math.max(0, p.y) / 0.03) });
   await write('doppi', 'doppi', [['doppi', 'doppi', cap]]);
+}
+
+// ================================================================ ceremony bell: a new souvenir one, mouth down; origin at the middle of the mouth, clapper at its hook
+{
+  const N = 1024, BRASS = [6, 6, 496, 556], WOOD = [514, 6, 246, 556], SATIN = [780, 6, 236, 1012], STEEL = [6, 582, 236, 156];
+  const lathe = (p, n) => {
+    const g = new THREE.LatheGeometry(p.map((q) => new THREE.Vector2(...q)), n), U = g.attributes.uv, L = [0];
+    // v by true length, so the spun lines keep their width
+    for (let i = 1; i < p.length; i++) L.push(L[i - 1] + Math.hypot(p[i][0] - p[i - 1][0], p[i][1] - p[i - 1][1]));
+    for (let i = 0; i < U.count; i++) U.setY(i, L[i % p.length] / L.at(-1));
+    return g;
+  };
+  const bell = new Part(), bow = new Part(), tongue = new Part();
+  const outer = [[0.0545, 0.0006], [0.0552, 0.0022], [0.0532, 0.0058], [0.0516, 0.0115], [0.0506, 0.0128], [0.0496, 0.0122], [0.0432, 0.055], [0.0385, 0.086], [0.0352, 0.0965], [0.0285, 0.1035], [0.0185, 0.107], [0.0135, 0.1085], [0.0125, 0.112], [0.0125, 0.131], [0.0148, 0.1322], [0.0148, 0.1352], [0.0115, 0.1362]];
+  const inner = [[0, 0.1], [0.018, 0.0992], [0.0315, 0.0925], [0.0368, 0.082], [0.0502, 0.005], [0.0526, 0.0004]];
+  bell.add(lathe([...inner, ...outer], 30), BRASS, N, { keepUv: true, shade: (p, f) => (f.x * p.x + f.z * p.z < -1e-7 || (f.y < -0.5 && p.y > 0.05) ? 0.62 - 0.42 * Math.min(1, p.y / 0.085) : p.y > 0.1 && p.y < 0.118 ? 0.75 : 1) });
+  bell.add(lathe([[0.0108, 0.1355], [0.0122, 0.141], [0.0108, 0.147], [0.0112, 0.153], [0.0142, 0.17], [0.0166, 0.19], [0.0172, 0.207], [0.016, 0.222], [0.0128, 0.2335], [0.0072, 0.2388], [0, 0.24]], 16), WOOD, N, { keepUv: true, shade: (p) => (p.y < 0.138 ? 0.6 : p.y > 0.144 && p.y < 0.15 ? 0.82 : 1) });
+
+  // ---- the bow
+  const wall = (y) => { let i = outer.length - 1; while (i > 0 && outer[i - 1][1] > y) i--; const [a, b] = [outer[Math.max(0, i - 1)], outer[i]], t = (y - a[1]) / (b[1] - a[1] || 1); return a[0] + (b[0] - a[0]) * Math.min(1, Math.max(0, t)); };
+  const Y = 0.1215, Z = 0.0165, W = 5;
+  const strip = (rows, v0, v1, shade) => bow.add(loft(rows, rows.map((_, j) => v0 + ((v1 - v0) * j) / (rows.length - 1)), false), SATIN, N, { keepUv: true, shade });
+  const width = (out) => 0.0048 + 0.0132 * Math.sin(Math.min(1, out * 1.15) * Math.PI / 2) - 0.0022 * out ** 6;
+  const loop = (s, size, lift, k0) => {
+    const M = 12;
+    strip(Array.from({ length: M + 1 }, (_, j) => {
+      const t = j / M, a = t * Math.PI * 2, out = (1 - Math.cos(a)) / 2; // 0 at the knot, 1 at the far end
+      const x = s * size * out ** 0.8, z = Z + 0.001 + Math.sin(a) * 0.0155 * Math.sin(Math.PI * Math.min(1, out * 0.9 + 0.1)) - out * 0.008;
+      return Array.from({ length: W + 1 }, (_, i) => {
+        const u = (i / W) * 2 - 1, half = width(out), fold = Math.cos(u * Math.PI * 2) * 0.0026 * (1 - out) ** 0.55;
+        return [x - s * 0.0045 * out * u * u, Y + lift * out + u * half * (1 + 0.07 * s) - 0.004 * out * out, z + fold * Math.sign(Math.sin(a) || 1) + 0.002 * out * u];
+      });
+    }), k0, k0 + 0.42, (p) => {
+      // gathered at the knot: dark there and in the valleys of the folds
+      const out = Math.min(1, Math.abs(p.x) / size) ** 1.25, u = (p.y - Y - lift * out + 0.004 * out * out) / width(out);
+      return (0.42 + 0.58 * Math.min(1, out * 2.6)) * (1 - 0.3 * (1 - out) * (0.5 - 0.5 * Math.cos(u * Math.PI * 2)));
+    });
+  };
+  loop(1, 0.0645, 0.006, 0.02);
+  loop(-1, 0.0635, 0.0035, 0.5);
+  // two ends fall over the shoulder of the bell, cut to a swallowtail
+  const end = (s, len, k0) => {
+    const M = 9;
+    strip(Array.from({ length: M + 1 }, (_, j) => {
+      const t = j / M, y = Y - 0.003 - len * t, half = 0.005 + 0.0078 * Math.min(1, t * 2.4) ** 0.7, mid = s * (0.004 + 0.027 * t ** 0.85 + 0.0025 * Math.sin(t * 7));
+      return Array.from({ length: 5 }, (_, i) => {
+        const u = (i / 4) * 2 - 1, x = mid + u * half, dy = j === M ? -0.0075 * Math.abs(u) + 0.002 : j === M - 1 ? -0.002 * Math.abs(u) : 0, R = wall(y + dy) + 0.0022;
+        const rest = Math.sqrt(Math.max(0, R * R - x * x)), free = Z + 0.002 + 0.02 * t;
+        return [x, y + dy, Math.max(rest, free * (1 - t)) + 0.0022 * (1 + Math.sin(t * 8 + u * 1.6 + s)) * Math.min(1, t * 3)];
+      });
+    }), k0, k0 + 0.3, (p) => 0.5 + 0.5 * Math.min(1, Math.max(0, Y - p.y - 0.006) / 0.02));
+  };
+  end(1, 0.082, 0.1);
+  end(-1, 0.07, 0.6);
+  // knot, and the ribbon round the neck
+  // the knot is a short ribbon drawn over the middle, pleated
+  const pleat = (i) => (i % 2 ? 0.0012 : 0);
+  strip(Array.from({ length: 8 }, (_, j) => {
+    const a = (j / 7 - 0.5) * Math.PI * 1.25;
+    return Array.from({ length: 7 }, (_, i) => {
+      const u = (i / 6) * 2 - 1, k = 1 - 0.16 * u ** 4;
+      return [u * (0.0068 + 0.0012 * Math.sin(a) ** 2), Y - 0.0002 - Math.sin(a) * 0.0092 * k, Z - 0.001 + Math.cos(a) * (0.0078 * k - pleat(i))];
+    });
+  }), 0.44, 0.58, (p) => 0.72 + 0.28 * Math.min(1, Math.max(0, p.z - Z) / 0.006));
+  bow.add(lathe([[0.0126, Y - 0.0068], [0.0141, Y - 0.006], [0.0137, Y - 0.002], [0.0143, Y + 0.002], [0.0139, Y + 0.0062], [0.0126, Y + 0.0068]], 20), [SATIN[0] + 20, SATIN[1] + 500, 190, 60], N, { keepUv: true });
+
+  // ---- clapper, hanging from its hook
+  const hook = 0.0975;
+  tongue.add(new THREE.TorusGeometry(0.0034, 0.0009, 4, 8).translate(0, -0.0015, 0), STEEL, N, { ppm: 900 });
+  tongue.add(new THREE.CylinderGeometry(0.0011, 0.0011, 0.072, 6, 1, true).translate(0, -0.0405, 0), STEEL, N, { ppm: 900, shade: (p) => 0.55 + 4 * Math.max(0, -p.y - 0.03) });
+  tongue.add(new THREE.SphereGeometry(0.0095, 12, 7).translate(0, -0.082, 0), STEEL, N, { ppm: 900, shade: 0.9 });
+  await write('bell_ceremony', 'ceremony', [['bell_body', 'ceremony', bell], ['bow', 'ceremony_2s', bow, [0, 0, 0], 'bell_body'], ['clapper', 'ceremony', tongue, [0, hook, 0], 'bell_body']]);
+}
+
+// ================================================================ ceremony table: round, satin to the floor, a runner of adras, a velvet cushion for the bell
+{
+  const N = 1024, SATIN = [6, 6, 1012, 396], TOP = [6, 414, 296, 296], ADRAS = [6, 722, 1012, 186], VELVET = [314, 414, 296, 296], GOLD = [622, 414, 196, 196], CORD = [622, 622, 196, 56];
+  const st = new Part(), S = 65, H = 0.76, RT = 0.226, FOLDS = 13, H0 = 0.746;
+  // folds of uneven width; 1 on a ridge, -1 in a valley
+  const wave = (a) => { const q = FOLDS * (a + 0.07 * Math.sin(a * 2 + 1) + 0.045 * Math.sin(a * 5 + 0.4)), c = Math.cos(q); return Math.sign(c) * Math.abs(c) ** 0.8; };
+  const depth = (a, y) => (0.029 + 0.004 * Math.sin(a * 3 + 2)) * (1 - y / H0) ** 0.62;
+  const R = (a, y) => RT + 0.004 + 0.0125 * (1 - y / H0) ** 0.8 + depth(a, y) * wave(a) * (y < H0 ? 1 : 0);
+  const ring = (f) => Array.from({ length: S + 1 }, (_, i) => f((i / S) * Math.PI * 2));
+  const at = (a, r, y) => [-Math.sin(a) * r, y, -Math.cos(a) * r];
+  const ys = [0.001, 0.19, 0.44, 0.66, H0];
+  const skirt = loft([...ys.map((y) => ring((a) => at(a, R(a, y), y + (y < 0.01 ? 0.003 * (1 + wave(a)) : 0)))), ring((a) => at(a, RT - 0.004, H))], [...ys.map((y) => (y / H) * 0.97), 1], true);
+  st.add(skirt, SATIN, N, { keepUv: true, shade: (p) => {
+    const a = Math.atan2(-p.x, -p.z), y = Math.min(p.y, H0), k = (1 - y / H0) ** 0.5;
+    return (1 - 0.5 * k * (0.5 - 0.5 * wave(a < 0 ? a + Math.PI * 2 : a))) * (0.82 + 0.18 * Math.min(1, p.y / 0.12));
+  } });
+  const top = loft([ring((a) => at(a, RT - 0.004, H)), ring(() => [0, H, 0])], [0, 1], true), TP = top.attributes.position;
+  for (let i = 0; i < TP.count; i++) top.attributes.uv.setXY(i, 0.5 + TP.getX(i) / 0.46, 0.5 + TP.getZ(i) / 0.46);
+  st.add(top, TOP, N, { keepUv: true });
+
+  // ---- the runner lies from front to back and hangs down at both ends, resting on the ridges of the folds
+  const drop = 0.235, W = 0.082, across = 4, path = [[1, H0 - drop], [1, H0 - 0.15], [1, H0 - 0.07], [1, H0 - 0.008]];
+  const hang = (s, y, x) => {
+    const mid = Math.atan2(-x, -s * RT);
+    let out = 0;
+    for (const e of [-0.16, -0.08, 0, 0.08, 0.16]) out = Math.max(out, R(mid + e, y));
+    const own = R(mid, y), r = Math.max(own + 0.004, out * 0.6 + own * 0.4 + 0.003);
+    return [x, y, s * Math.sqrt(r * r - x * x)];
+  };
+  const cols = Array.from({ length: across + 1 }, (_, i) => (i / across) * 2 - 1), rows = [];
+  for (const [, y] of path) rows.push(cols.map((u) => hang(-1, y + (y < H0 - 0.2 ? 0.004 * Math.cos(u * 5) : 0), u * W)));
+  for (const s of [-1, 1]) rows.push(cols.map((u) => [u * W, H + 0.0028, s * Math.sqrt(0.2235 ** 2 - (u * W) ** 2)]));
+  for (const [, y] of [...path].reverse()) rows.push(cols.map((u) => hang(1, y + (y < H0 - 0.2 ? 0.004 * Math.cos(u * 5 + 1) : 0), u * W)));
+  const L = [0];
+  for (let j = 1; j < rows.length; j++) L.push(L[j - 1] + Math.hypot(...[0, 1, 2].map((q) => rows[j][2][q] - rows[j - 1][2][q])));
+  const run = loft(rows, L.map((l) => l / L.at(-1)), false, true), U = run.attributes.uv;
+  // threads run along the cloth, the picture lies on its side
+  for (let i = 0; i < U.count; i++) U.setXY(i, U.getY(i), U.getX(i));
+  st.add(run, ADRAS, N, { keepUv: true, shade: (p) => (p.y > H && Math.hypot(p.x, p.z) < 0.1 ? 0.6 : 1) });
+
+  // ---- cushion: thin pinched corners, a shallow round dent where the bell stands
+  const G = 10, C = 0.232, Y = 0.801, pil = (top) => {
+    const g = [];
+    for (let j = 0; j <= G; j++) g.push(Array.from({ length: G + 1 }, (_, i) => {
+      const q = (k) => Math.sin(((k / G) * 2 - 1) * Math.PI / 2) * 0.55 + ((k / G) * 2 - 1) * 0.45, u = q(i), v = q(j);
+      const x = u * (C / 2) * (1 - 0.085 * (1 - v * v)), z = v * (C / 2) * (1 - 0.085 * (1 - u * u)), f = ((1 - u ** 4) * (1 - v ** 4)) ** 0.5, r = Math.hypot(x, z);
+      const dent = 0.011 * (1 - Math.min(1, Math.max(0, (r - 0.052) / 0.03)) ** 1.5);
+      return top ? [x, Y + 0.0645 * f - dent * f, z] : [x, Math.max(H + 0.004, Y - 0.06 * f), z];
+    }));
+    return g;
+  };
+  const fit = (g) => { const P = g.attributes.position; for (let i = 0; i < P.count; i++) g.attributes.uv.setXY(i, 0.5 + P.getX(i) / 0.25, 0.5 - P.getZ(i) / 0.25); return g; };
+  st.add(fit(loft(pil(true), Array(G + 1).fill(0), false, true)), VELVET, N, { keepUv: true, shade: (p) => 1 - 0.22 * Math.exp(-(((Math.hypot(p.x, p.z) - 0.05) / 0.02) ** 2)) });
+  st.add(fit(loft(pil(false), Array(G + 1).fill(0), false, false)), VELVET, N, { keepUv: true, pick: (f) => f.y > -0.995, shade: (p) => 0.35 + 0.6 * Math.min(1, Math.max(0, p.y - H) / 0.04) });
+  // gold cord along the seam, a tassel at each corner
+  const edge = pil(true), seam = [];
+  for (let i = 0; i < G; i += 2) seam.push(edge[0][i]);
+  for (let j = 0; j < G; j += 2) seam.push(edge[j][G]);
+  for (let i = G; i > 0; i -= 2) seam.push(edge[G][i]);
+  for (let j = G; j > 0; j -= 2) seam.push(edge[j][0]);
+  seam.push(seam[0]);
+  st.add(loft([[1, -0.0035], [1.026, 0], [1, 0.0035]].map(([k, dy]) => seam.map((p) => [p[0] * k, p[1] + dy, p[2] * k])), [0, 0.5, 1], true, true), CORD, N, { keepUv: true });
+  for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+    const k = C / 2 + 0.0045;
+    const t = new THREE.LatheGeometry([[0.0088, -0.0385], [0.0066, -0.017], [0.0042, -0.0135], [0.0066, -0.0085], [0.005, -0.001], [0, 0.0015]].map((q) => new THREE.Vector2(...q)), 6);
+    t.applyMatrix4(rot(sz * -0.16, 0, sx * 0.16));
+    st.add(t, GOLD, N, { keepUv: true, at: [sx * k, Y + 0.001, sz * k] });
+  }
+  await write('bell_stand', 'stand', [['bell_stand', 'stand', st]]);
+}
+
+// ================================================================ balloon arch: opening 3.0 x 2.3 m, origin on the floor in the middle
+{
+  const N = 512, LATEX = [0, 1, 2, 3].map((i) => [8 + i * 128, 8, 112, 364]), CLOTH = [6, 390, 500, 116];
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  // middle line of the garland: up one side, over and down
+  const X = 1.795, Y0 = 0.3, YS = 1.25, TOP = 2.595, line = [];
+  for (let i = 0; i <= 20; i++) line.push(V(-X, Y0 + ((YS - Y0) * i) / 20, 0));
+  for (let i = 1; i < 80; i++) { const a = Math.PI * (1 - i / 80); line.push(V(Math.cos(a) * X, YS + Math.sin(a) ** 0.92 * (TOP - YS), 0)); }
+  for (let i = 20; i >= 0; i--) line.push(V(X, Y0 + ((YS - Y0) * i) / 20, 0));
+  const path = new THREE.CatmullRomCurve3(line), LEN = path.getLength();
+  const near = (p) => { let b = null, d = 9; for (const q of spots) { const e = q.distanceToSquared(p); if (e < d) (d = e), (b = q); } return b; };
+  const spots = path.getSpacedPoints(300);
+
+  // ---- fours tied round the line, each turned against the last; small ones pushed into the gaps
+  const list = [], put = (t, ang, ring, r, kind) => {
+    const c = path.getPointAt(Math.min(1, Math.max(0, t))), T = path.getTangentAt(Math.min(1, Math.max(0, t))), side = V(0, 0, 1), up = side.clone().cross(T).normalize();
+    const dir = up.multiplyScalar(Math.cos(ang)).addScaledVector(side, Math.sin(ang));
+    list.push({ p: c.clone().addScaledVector(dir, ring), home: c, r, kind });
+  };
+  const n = 28;
+  for (let i = 0; i < n; i++) for (let k = 0; k < 4; k++) put((i + 0.5) / n + (rnd() - 0.5) * 0.008, (k + (i % 2) * 0.5) * (Math.PI / 2) + (rnd() - 0.5) * 0.35, 0.14, [0.15, 0.142, 0.13, 0.112][Math.floor(rnd() * 4)], 0);
+  for (let i = 0; i < 36; i++) put((i + 0.5) / 36 + (rnd() - 0.5) * 0.01, (i % 3 ? 1 : -1) * Math.PI / 2 + (rnd() - 0.5) * 2.1, 0.235, 0.06 + rnd() * 0.022, 1);
+  for (let step = 0; step < 260; step++) {
+    for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+      const a = list[i], b = list[j], d = b.p.clone().sub(a.p), l = d.length() || 1e-6, want = (a.r + b.r) * 0.93;
+      if (l >= want) continue;
+      const m = b.r ** 2 / (a.r ** 2 + b.r ** 2), push = d.multiplyScalar(((want - l) / l) * 0.4);
+      a.p.addScaledVector(push, -m), b.p.addScaledVector(push, 1 - m);
+    }
+    for (const q of list) {
+      // the string holds them: in towards the line, never further out than the tube
+      const c = near(q.p), o = q.p.clone().sub(c), l = o.length() || 1e-6, max = 0.298 - q.r;
+      q.p.addScaledVector(o, l > max ? (max - l) / l : -0.012);
+      q.p.y = Math.max(q.p.y, 0.2 + q.r);
+    }
+  }
+  for (const q of list) q.c = near(q.p), q.axis = q.p.clone().sub(q.c).add(V(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).multiplyScalar(0.12)).normalize();
+  // ---- colours: none beside its own kind if it can be helped
+  const share = [0.42, 0.33, 0.25], used = [0, 0, 0];
+  list.forEach((q, i) => {
+    if (q.kind && i % 4 === 1) return void (q.col = 3);
+    const cost = share.map((s, c) => used[c] / (s * (i + 1)) * 1.2 + list.slice(0, i).filter((o) => o.col === c && o.p.distanceTo(q.p) < (o.r + q.r) * 1.15).length * 0.55 + rnd() * 0.5);
+    q.col = cost.indexOf(Math.min(...cost)), used[q.col]++;
+  });
+  // ---- one balloon: a pear, its neck towards the string; v runs from the neck to the crown
+  const DIRS = Array.from({ length: 48 }, (_, i) => { const y = 1 - (i + 0.5) / 24, k = Math.sqrt(1 - y * y), a = i * 2.39996; return V(Math.cos(a) * k, y, Math.sin(a) * k); });
+  /** Share of the sky a point of balloon q sees past the others, weighted by how straight it looks there. */
+  const sky = (p, dir, q) => {
+    let open = 0, all = 0;
+    for (const d of DIRS) {
+      const w = d.dot(dir);
+      if (w <= 0.02) continue;
+      all += w;
+      let clear = true;
+      for (const o of q.round) {
+        const x = o.p.x - p.x, y = o.p.y - p.y, z = o.p.z - p.z, t = x * d.x + y * d.y + z * d.z;
+        if (t > 0 && x * x + y * y + z * z - t * t < o.r * o.r) { clear = false; break; }
+      }
+      if (clear) open += w;
+    }
+    return open / all;
+  };
+  for (const q of list) q.round = list.filter((o) => o !== q && o.p.distanceTo(q.p) < 0.62);
+  // the near copy, and a light one for phones and for far away
+  for (const lo of [false, true]) {
+  const part = new Part();
+  for (const q of list) {
+    const g = new THREE.IcosahedronGeometry(1, q.r > 0.09 && !lo ? 2 : 1), P = g.attributes.position, Q = new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), q.axis), v = V(), M = V(), at = [], nor = [], uv = [];
+    const twist = new THREE.Quaternion().setFromEuler(new THREE.Euler(rnd() * 6, rnd() * 6, 0));
+    for (let t = 0; t < P.count; t += 3) {
+      const tri = [0, 1, 2].map((k) => {
+        v.fromBufferAttribute(P, t + k).normalize().applyQuaternion(twist);
+        const low = Math.max(0, -v.y), o = v.clone().multiply(V(1 - 0.13 * low ** 1.5, 1 + 0.13 * low, 1 - 0.13 * low ** 1.5));
+        return { p: o.multiplyScalar(q.r).applyQuaternion(Q).add(q.p), n: v.clone().applyQuaternion(Q), uv: [0.5 + 0.4 * v.x, 0.5 + 0.5 * v.y] };
+      });
+      M.copy(tri[0].p).add(tri[1].p).add(tri[2].p).divideScalar(3);
+      // what hardly any look from outside can reach is left out
+      const look = Math.max(...[M, ...tri.map((c) => c.p)].map((p, k) => sky(p, k ? tri[k - 1].n : tri[0].n.clone().add(tri[1].n).add(tri[2].n).normalize(), q)));
+      if (look < (lo ? 0.06 : 0.03)) continue;
+      for (const c of tri) at.push(...c.p.toArray()), nor.push(...c.n.toArray()), uv.push(...c.uv);
+    }
+    const o = new THREE.BufferGeometry(), tone = 0.95 + rnd() * 0.1;
+    for (const [k, d, z] of [['position', at, 3], ['normal', nor, 3], ['uv', uv, 2]]) o.setAttribute(k, new THREE.Float32BufferAttribute(d, z));
+    part.add(o, LATEX[q.col], N, { keepUv: true, shade: (p) => tone * (0.34 + 0.66 * Math.min(1, sky(p, p.clone().sub(q.p).normalize(), q) * 1.25)) });
+  }
+  // ---- feet: weights under gathered white cloth
+  for (const s of [-1, 1]) {
+    const S = 26, ring = (r, y, f) => Array.from({ length: S + 1 }, (_, i) => { const a = (i / S) * Math.PI * 2, k = r + f * Math.cos(a * 7 + Math.sin(a * 2 + s)); return [s * X - Math.sin(a) * k, y, -Math.cos(a) * k]; });
+    part.add(loft([ring(0.268, 0.001, 0.02), ring(0.255, 0.07, 0.016), ring(0.225, 0.16, 0.011), ring(0.16, 0.235, 0.012), ring(0.08, 0.27, 0.006)], [0, 0.25, 0.55, 0.85, 1], true), CLOTH, N, { keepUv: true, shade: (p) => { const a = Math.atan2(-(p.x - s * X), -p.z); return (0.8 + 0.2 * Math.cos(a * 7 + Math.sin(a * 2 + s))) * (p.y > 0.2 ? 0.7 : 1); } });
+  }
+  const all = new THREE.Box3().setFromArray(part.pos);
+  console.log('arch', list.length, 'balloons', all.min.toArray().map((v) => v.toFixed(2)), all.max.toArray().map((v) => v.toFixed(2)), 'line', LEN.toFixed(2));
+  await write(lo ? 'balloon_arch.lo' : 'balloon_arch', 'arch', [['balloon_arch', 'arch', part]]);
+  }
+}
+
+// ================================================================ bouquet: 3 peonies, 4 roses, 4 daisies; origin where the hand holds it, 0.10 m above the bottom
+{
+  const N = 1024, PEONY = [3, 3, 250, 250], ROSE = [259, 3, 250, 250], CREAM = [515, 3, 250, 250], DAISY = [771, 3, 250, 250], LEAF = [3, 259, 250, 250], TWIG = [259, 259, 250, 250], EYE = [517, 261, 116, 116], STEM = [645, 261, 116, 116], RIBBON = [772, 260, 248, 118], PAPER = [5, 523, 1014, 496];
+  const b = new Part(), V = (x, y, z) => new THREE.Vector3(x, y, z), UP = V(0, 1, 0);
+  /** A flower head at p that looks along d, turned by t. */
+  const place = (p, d, t) => new THREE.Matrix4().compose(p, new THREE.Quaternion().setFromUnitVectors(UP, d).multiply(new THREE.Quaternion().setFromAxisAngle(UP, t)), V(1, 1, 1));
+  /** A petal is a patch of a bowl: prof is [radius, height] from the base to the rim, wrap its width as an angle. */
+  const petal = (reg, prof, wrap, turn, cols, post, o = {}) => {
+    const lean = (rnd() - 0.5) * 0.14, size = 0.94 + rnd() * 0.12, wob = rnd() * 6;
+    const rows = prof.map(([r, y], j) => {
+      const k = j / (prof.length - 1);
+      return Array.from({ length: cols + 1 }, (_, i) => {
+        const u = (i / cols) * 2 - 1, a = turn + (u * wrap) / 2, q = r * size * (1 + lean * k) - (o.cup ?? 0) * u * u * k + (o.ruffle ?? 0) * k * k * Math.sin(u * 4 + wob);
+        return [Math.sin(a) * q, y * size + (o.ruffle ?? 0) * k * k * Math.cos(u * 5 + wob), Math.cos(a) * q];
+      });
+    });
+    const g = loft(rows, prof.map((_, j) => j / (prof.length - 1)), false, false), tone = o.tone ?? 1, v = prof.length, P = g.attributes.position, base = prof[0][1], tall = prof.at(-1)[1] - base;
+    b.add(g, reg, N, { keepUv: true, post, shade: (p) => tone * (o.dark ?? 0.55) + (tone - tone * (o.dark ?? 0.55)) * Math.min(1, Math.max(0, (Math.hypot(p.x, p.z) / (o.reach ?? 0.03)) * 0.5 + ((p.y - base) / (Math.abs(tall) + 0.01)) * 0.5)) });
+  };
+  const ring = (reg, n, prof, wrap, t0, cols, post, o) => { for (let i = 0; i < n; i++) petal(reg, prof.map(([r, y]) => [r + i * 0.0006, y]), wrap, t0 + (i / n) * Math.PI * 2 + (rnd() - 0.5) * 0.2, cols, post, { ...o, tone: (o.tone ?? 1) * (0.94 + rnd() * 0.1) }); };
+  const peony = (m) => {
+    ring(PEONY, 5, [[0.006, -0.022], [0.036, -0.016], [0.053, 0.006]], 1.55, 0.2, 3, m, { ruffle: 0.004, reach: 0.05, dark: 0.5 });
+    ring(PEONY, 5, [[0.006, -0.018], [0.036, -0.002], [0.040, 0.021]], 1.5, 0.8, 3, m, { ruffle: 0.004, cup: 0.004, reach: 0.04, dark: 0.5 });
+    ring(PEONY, 5, [[0.008, -0.008], [0.029, 0.008], [0.026, 0.03]], 1.6, 0.3, 2, m, { ruffle: 0.003, cup: 0.003, tone: 0.97 });
+    ring(PEONY, 4, [[0.004, 0], [0.018, 0.016], [0.013, 0.033]], 1.9, 0.9, 2, m, { ruffle: 0.003, tone: 0.9 });
+    ring(PEONY, 3, [[0.002, 0.008], [0.007, 0.03]], 2.3, 0.2, 2, m, { ruffle: 0.003, tone: 0.8, dark: 0.7 });
+  };
+  const rose = (reg, m) => {
+    ring(reg, 5, [[0.006, -0.02], [0.029, -0.006], [0.043, 0.012]], 1.7, 0, 3, m, { ruffle: 0.002, cup: 0.005, reach: 0.045, dark: 0.45 });
+    ring(reg, 4, [[0.006, -0.014], [0.026, 0.004], [0.030, 0.024]], 2.0, 0.6, 3, m, { ruffle: 0.0015, cup: 0.002, reach: 0.03, dark: 0.4 });
+    ring(reg, 3, [[0.008, 0], [0.019, 0.014], [0.0175, 0.031]], 2.5, 0.2, 2, m, { cup: 0.001, tone: 0.9, dark: 0.45 });
+    ring(reg, 2, [[0.008, 0.01], [0.0095, 0.034]], 3.6, 1.1, 4, m, { tone: 0.78, dark: 0.6, reach: 0.01 });
+  };
+  const daisy = (m) => {
+    const S = 8, disc = (r0, r1, y0, y1, y2, t, tone) => {
+      const at = (r, y, w) => Array.from({ length: S + 1 }, (_, i) => { const a = (i / S) * Math.PI * 2; return [Math.sin(a) * r, y + w * Math.sin(i * 2.4 + t) * (i % S ? 1 : 1), Math.cos(a) * r]; });
+      const g = loft([at(r1, y2, 0.002), at(r0, y1, 0), at(0.0001, y0, 0)], [0, 0.5, 1], true), P = g.attributes.position, U = g.attributes.uv, c = Math.cos(t), s = Math.sin(t);
+      for (let i = 0; i < P.count; i++) { const x = P.getX(i) / r1, z = P.getZ(i) / r1; U.setXY(i, 0.5 + (x * c - z * s) * 0.5, 0.5 + (x * s + z * c) * 0.5); }
+      b.add(g, DAISY, N, { keepUv: true, post: m, shade: tone });
+    };
+    disc(0.016, 0.037, 0, 0.001, -0.004, 0, 0.82), disc(0.015, 0.034, 0.003, 0.005, 0.006, 1.4, 1);
+    const eye = new THREE.SphereGeometry(0.0095, 6, 2, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.62, 1).translate(0, 0.0035, 0);
+    b.add(eye, EYE, N, { fit: true, axis: 1, post: m });
+  };
+  // ---- heads on a dome
+  const C = V(0, 0.165, 0), heads = [
+    [10, 15, 0.132, 'p', 1.08], [48, -56, 0.124, 'r', 1.15], [45, 48, 0.126, 'r', 1.1], [50, 132, 0.122, 'c', 1.2], [48, 222, 0.124, 'r', 1.15],
+    [68, -6, 0.118, 'p', 1.05], [70, 84, 0.12, 'c', 1.1], [78, 38, 0.136, 'd', 0.95], [68, 172, 0.118, 'p', 1.05], [72, 262, 0.126, 'd', 1.1], [78, -48, 0.136, 'd', 0.95],
+  ];
+  for (const [tilt, az, r, kind, k] of heads) {
+    const t = (tilt * Math.PI) / 180, z = (az * Math.PI) / 180, d = V(Math.sin(t) * Math.sin(z), Math.cos(t), Math.sin(t) * Math.cos(z)), p = C.clone().addScaledVector(d, r), m = place(p, d.clone().add(V(0, 0.2, 0)).normalize(), rnd() * 6).scale(V(k, k, k));
+    if (kind === 'p') peony(m); else if (kind === 'd') daisy(m); else rose(kind === 'r' ? ROSE : CREAM, m);
+  }
+  // ---- leaves and twigs between the heads: a card bent along its rib
+  const card = (reg, az, tilt, r, len, w, tone) => {
+    const t = (tilt * Math.PI) / 180, z = (az * Math.PI) / 180, rows = [0, 0.5, 1].map((k) => { const q = t + k * 0.35, y = Math.cos(q) * len * k, o = Math.sin(q) * len * k; return [-1, 0, 1].map((u) => [(u * w) / 2, y + Math.abs(u) * 0.006, o]); });
+    const g = loft(rows, [0, 0.5, 1], false, false).applyMatrix4(rot(0, z, 0)), d = V(Math.sin(t) * Math.sin(z), Math.cos(t), Math.sin(t) * Math.cos(z));
+    b.add(g, reg, N, { keepUv: true, at: C.clone().addScaledVector(d, r).toArray(), shade: (p) => tone * (0.5 + 0.5 * Math.min(1, p.distanceTo(C) / 0.15)) });
+  };
+  for (const [az, tilt, r, len, w] of [[-28, 66, 0.07, 0.1, 0.065], [20, 62, 0.07, 0.105, 0.065], [100, 64, 0.07, 0.1, 0.065], [-78, 66, 0.07, 0.1, 0.065], [202, 64, 0.07, 0.1, 0.065]]) card(LEAF, az, tilt, r, len, w, 1);
+  for (const [az, tilt, r, len, w] of [[-20, 34, 0.07, 0.11, 0.07], [88, 34, 0.07, 0.115, 0.075], [176, 36, 0.07, 0.11, 0.075], [-92, 36, 0.07, 0.115, 0.075]]) card(TWIG, az, tilt, r, len, w, 1);
+  // ---- dark greenery that closes the view down into the paper
+  b.add(loft([Array.from({ length: 10 }, (_, i) => [Math.sin((i / 9) * Math.PI * 2) * 0.1, 0.16 + 0.008 * (i % 2), Math.cos((i / 9) * Math.PI * 2) * 0.1]), Array.from({ length: 10 }, (_, i) => [Math.sin((i / 9) * Math.PI * 2) * 0.05, 0.215, Math.cos((i / 9) * Math.PI * 2) * 0.05]), Array(10).fill([0, 0.222, 0])], [0, 0.6, 1], true), [70, 330, 110, 110], N, { keepUv: true, shade: 0.42 });
+  // ---- paper: gathered in the hand, folds opening upwards, one corner higher at the back
+  const S = 26, NECK = 0.03, fold = (a) => Math.sin(a * 8 + 0.8 * Math.sin(a * 3)), sheet = (y, r, f, rise) => Array.from({ length: S + 1 }, (_, i) => { const a = (i / S) * Math.PI * 2, k = r + f * fold(a), back = 0.5 - 0.5 * Math.cos(a); return [Math.sin(a) * k, y + rise * (back * 1.3 + 0.25 * fold(a) + 0.3 * Math.sin(a * 5)), Math.cos(a) * k]; });
+  b.add(loft([sheet(-0.07, 0.038, 0.007, 0.004), sheet(NECK, 0.0195, 0.0014, 0), sheet(0.1, 0.068, 0.008, 0), sheet(0.172, 0.117, 0.011, 0.022)], [0, 0.34, 0.62, 1], true), PAPER, N, { keepUv: true, shade: (p) => { const a = Math.atan2(p.x, p.z); return (0.82 + 0.18 * fold(a)) * (Math.abs(p.y - NECK) < 0.01 ? 0.72 : 1); } });
+  // ---- stems
+  for (let i = 0; i < 4; i++) {
+    const a = i * 2.1, r = i ? 0.0125 : 0, g = new THREE.CylinderGeometry(0.0034, 0.0034, 0.07, 4, 1, false).toNonIndexed();
+    b.add(g, STEM, N, { pick: (f) => f.y < 0.5, at: [Math.sin(a) * r, -0.065 + (i ? 0.004 * (i % 3) : 0), Math.cos(a) * r], shade: 0.85 });
+  }
+  // ---- ribbon round the neck and a bow
+  const band = (y, r) => Array.from({ length: 8 }, (_, i) => { const a = (i / 7) * Math.PI * 2; return [Math.sin(a) * r, y, Math.cos(a) * r]; });
+  b.add(loft([band(NECK - 0.011, 0.0247), band(NECK + 0.011, 0.0247)], [0, 1], true), RIBBON, N, { keepUv: true, shade: 0.9 });
+  const zf = 0.0275;
+  for (const s of [-1, 1]) {
+    const path = [[0, 0.004, 0.008], [0.02, 0.014, 0.018], [0.042, 0.016, 0.026], [0.057, 0.006, 0.028], [0.046, -0.005, 0.025], [0.02, -0.004, 0.014], [0, 0, 0.008]];
+    const rows = [-1, 0, 1].map((w) => path.map(([x, z, h]) => [s * x, NECK + 0.14 * x + w * h * 0.5, zf + z + (w ? 0 : 0.002) - x * 0.18]));
+    b.add(loft(rows, [0, 0.5, 1], false, s < 0), RIBBON, N, { keepUv: true, shade: (p) => 0.55 + 0.45 * Math.min(1, Math.abs(p.x) / 0.03) });
+    const tail = [[0.002, 0, 0.004, 0.008], [0.012, -0.03, 0.01, 0.018], [0.018, -0.062, 0.005, 0.02], [0.03, -0.094, 0.01, 0.02]];
+    b.add(loft(tail.map(([x, y, z, w], j) => [-1, 1].map((u) => [s * x + (u * w) / 2, NECK + y * (s < 0 ? 1 : 0.86) + (j === 3 ? u * s * 0.007 : 0), zf + z + u * s * 0.002])), [0, 0.33, 0.66, 1], false, true), [RIBBON[0], RIBBON[1] + 20, RIBBON[2], 70], N, { keepUv: true, shade: (p) => 0.7 + 0.3 * Math.min(1, (NECK - p.y) / 0.03) });
+  }
+  b.add(new THREE.SphereGeometry(0.0085, 6, 3).scale(0.9, 1.1, 0.7), RIBBON, N, { fit: true, axis: 2, at: [0, NECK, zf + 0.006] });
+  const box3 = new THREE.Box3().setFromArray(b.pos);
+  console.log('bouquet', box3.min.toArray().map((v) => v.toFixed(3)), box3.max.toArray().map((v) => v.toFixed(3)));
+  await write('flower_bouquet', 'bouquet', [['flower_bouquet', 'bouquet_clip_2s', b]]);
 }
