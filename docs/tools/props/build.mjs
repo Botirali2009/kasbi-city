@@ -1125,3 +1125,99 @@ const pageMat = (m, doc) => m.setBaseColorTexture(doc.createTexture('page').setI
   }
   await write('bell_stand', 'stand', [['bell_stand', 'stand', st]]);
 }
+
+// ================================================================ balloon arch: opening 3.0 x 2.3 m, origin on the floor in the middle
+{
+  const N = 512, LATEX = [0, 1, 2, 3].map((i) => [8 + i * 128, 8, 112, 364]), CLOTH = [6, 390, 500, 116];
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  // middle line of the garland: up one side, over and down
+  const X = 1.795, Y0 = 0.3, YS = 1.25, TOP = 2.595, line = [];
+  for (let i = 0; i <= 20; i++) line.push(V(-X, Y0 + ((YS - Y0) * i) / 20, 0));
+  for (let i = 1; i < 80; i++) { const a = Math.PI * (1 - i / 80); line.push(V(Math.cos(a) * X, YS + Math.sin(a) ** 0.92 * (TOP - YS), 0)); }
+  for (let i = 20; i >= 0; i--) line.push(V(X, Y0 + ((YS - Y0) * i) / 20, 0));
+  const path = new THREE.CatmullRomCurve3(line), LEN = path.getLength();
+  const near = (p) => { let b = null, d = 9; for (const q of spots) { const e = q.distanceToSquared(p); if (e < d) (d = e), (b = q); } return b; };
+  const spots = path.getSpacedPoints(300);
+
+  // ---- fours tied round the line, each turned against the last; small ones pushed into the gaps
+  const list = [], put = (t, ang, ring, r, kind) => {
+    const c = path.getPointAt(Math.min(1, Math.max(0, t))), T = path.getTangentAt(Math.min(1, Math.max(0, t))), side = V(0, 0, 1), up = side.clone().cross(T).normalize();
+    const dir = up.multiplyScalar(Math.cos(ang)).addScaledVector(side, Math.sin(ang));
+    list.push({ p: c.clone().addScaledVector(dir, ring), home: c, r, kind });
+  };
+  const n = 28;
+  for (let i = 0; i < n; i++) for (let k = 0; k < 4; k++) put((i + 0.5) / n + (rnd() - 0.5) * 0.008, (k + (i % 2) * 0.5) * (Math.PI / 2) + (rnd() - 0.5) * 0.35, 0.14, [0.15, 0.142, 0.13, 0.112][Math.floor(rnd() * 4)], 0);
+  for (let i = 0; i < 36; i++) put((i + 0.5) / 36 + (rnd() - 0.5) * 0.01, (i % 3 ? 1 : -1) * Math.PI / 2 + (rnd() - 0.5) * 2.1, 0.235, 0.06 + rnd() * 0.022, 1);
+  for (let step = 0; step < 260; step++) {
+    for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+      const a = list[i], b = list[j], d = b.p.clone().sub(a.p), l = d.length() || 1e-6, want = (a.r + b.r) * 0.93;
+      if (l >= want) continue;
+      const m = b.r ** 2 / (a.r ** 2 + b.r ** 2), push = d.multiplyScalar(((want - l) / l) * 0.4);
+      a.p.addScaledVector(push, -m), b.p.addScaledVector(push, 1 - m);
+    }
+    for (const q of list) {
+      // the string holds them: in towards the line, never further out than the tube
+      const c = near(q.p), o = q.p.clone().sub(c), l = o.length() || 1e-6, max = 0.298 - q.r;
+      q.p.addScaledVector(o, l > max ? (max - l) / l : -0.012);
+      q.p.y = Math.max(q.p.y, 0.2 + q.r);
+    }
+  }
+  for (const q of list) q.c = near(q.p), q.axis = q.p.clone().sub(q.c).add(V(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).multiplyScalar(0.12)).normalize();
+  // ---- colours: none beside its own kind if it can be helped
+  const share = [0.42, 0.33, 0.25], used = [0, 0, 0];
+  list.forEach((q, i) => {
+    if (q.kind && i % 4 === 1) return void (q.col = 3);
+    const cost = share.map((s, c) => used[c] / (s * (i + 1)) * 1.2 + list.slice(0, i).filter((o) => o.col === c && o.p.distanceTo(q.p) < (o.r + q.r) * 1.15).length * 0.55 + rnd() * 0.5);
+    q.col = cost.indexOf(Math.min(...cost)), used[q.col]++;
+  });
+  // ---- one balloon: a pear, its neck towards the string; v runs from the neck to the crown
+  const DIRS = Array.from({ length: 48 }, (_, i) => { const y = 1 - (i + 0.5) / 24, k = Math.sqrt(1 - y * y), a = i * 2.39996; return V(Math.cos(a) * k, y, Math.sin(a) * k); });
+  /** Share of the sky a point of balloon q sees past the others, weighted by how straight it looks there. */
+  const sky = (p, dir, q) => {
+    let open = 0, all = 0;
+    for (const d of DIRS) {
+      const w = d.dot(dir);
+      if (w <= 0.02) continue;
+      all += w;
+      let clear = true;
+      for (const o of q.round) {
+        const x = o.p.x - p.x, y = o.p.y - p.y, z = o.p.z - p.z, t = x * d.x + y * d.y + z * d.z;
+        if (t > 0 && x * x + y * y + z * z - t * t < o.r * o.r) { clear = false; break; }
+      }
+      if (clear) open += w;
+    }
+    return open / all;
+  };
+  for (const q of list) q.round = list.filter((o) => o !== q && o.p.distanceTo(q.p) < 0.62);
+  // the near copy, and a light one for phones and for far away
+  for (const lo of [false, true]) {
+  const part = new Part();
+  for (const q of list) {
+    const g = new THREE.IcosahedronGeometry(1, q.r > 0.09 && !lo ? 2 : 1), P = g.attributes.position, Q = new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), q.axis), v = V(), M = V(), at = [], nor = [], uv = [];
+    const twist = new THREE.Quaternion().setFromEuler(new THREE.Euler(rnd() * 6, rnd() * 6, 0));
+    for (let t = 0; t < P.count; t += 3) {
+      const tri = [0, 1, 2].map((k) => {
+        v.fromBufferAttribute(P, t + k).normalize().applyQuaternion(twist);
+        const low = Math.max(0, -v.y), o = v.clone().multiply(V(1 - 0.13 * low ** 1.5, 1 + 0.13 * low, 1 - 0.13 * low ** 1.5));
+        return { p: o.multiplyScalar(q.r).applyQuaternion(Q).add(q.p), n: v.clone().applyQuaternion(Q), uv: [0.5 + 0.4 * v.x, 0.5 + 0.5 * v.y] };
+      });
+      M.copy(tri[0].p).add(tri[1].p).add(tri[2].p).divideScalar(3);
+      // what hardly any look from outside can reach is left out
+      const look = Math.max(...[M, ...tri.map((c) => c.p)].map((p, k) => sky(p, k ? tri[k - 1].n : tri[0].n.clone().add(tri[1].n).add(tri[2].n).normalize(), q)));
+      if (look < (lo ? 0.06 : 0.03)) continue;
+      for (const c of tri) at.push(...c.p.toArray()), nor.push(...c.n.toArray()), uv.push(...c.uv);
+    }
+    const o = new THREE.BufferGeometry(), tone = 0.95 + rnd() * 0.1;
+    for (const [k, d, z] of [['position', at, 3], ['normal', nor, 3], ['uv', uv, 2]]) o.setAttribute(k, new THREE.Float32BufferAttribute(d, z));
+    part.add(o, LATEX[q.col], N, { keepUv: true, shade: (p) => tone * (0.34 + 0.66 * Math.min(1, sky(p, p.clone().sub(q.p).normalize(), q) * 1.25)) });
+  }
+  // ---- feet: weights under gathered white cloth
+  for (const s of [-1, 1]) {
+    const S = 26, ring = (r, y, f) => Array.from({ length: S + 1 }, (_, i) => { const a = (i / S) * Math.PI * 2, k = r + f * Math.cos(a * 7 + Math.sin(a * 2 + s)); return [s * X - Math.sin(a) * k, y, -Math.cos(a) * k]; });
+    part.add(loft([ring(0.268, 0.001, 0.02), ring(0.255, 0.07, 0.016), ring(0.225, 0.16, 0.011), ring(0.16, 0.235, 0.012), ring(0.08, 0.27, 0.006)], [0, 0.25, 0.55, 0.85, 1], true), CLOTH, N, { keepUv: true, shade: (p) => { const a = Math.atan2(-(p.x - s * X), -p.z); return (0.8 + 0.2 * Math.cos(a * 7 + Math.sin(a * 2 + s))) * (p.y > 0.2 ? 0.7 : 1); } });
+  }
+  const all = new THREE.Box3().setFromArray(part.pos);
+  console.log('arch', list.length, 'balloons', all.min.toArray().map((v) => v.toFixed(2)), all.max.toArray().map((v) => v.toFixed(2)), 'line', LEN.toFixed(2));
+  await write(lo ? 'balloon_arch.lo' : 'balloon_arch', 'arch', [['balloon_arch', 'arch', part]]);
+  }
+}

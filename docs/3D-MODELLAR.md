@@ -934,6 +934,7 @@ Technical rules, follow all of them:
 - **Kod:** 2-bob marosimi; `src/world/assemblyHall.ts`.
 - **O'lcham (kenglik x balandlik x chuqurlik):** 4,20 x 2,90 x 0,60 m
 - **Chegara:** 6 000 uchburchak, tekstura 512 px
+- **Holat:** tayyor, kod bilan yasalgan, 148 shar (2027-01-02). `balloon_arch.glb` (20144 uchburchak, 234 KB) kompyuter uchun, `balloon_arch.lo.glb` (10324) telefon va uzoqdan; ikkalasi chegaradan ko'p, chunki 6 000 da sharlar qirrali chiqdi. Marosim sahnasi yozilganda ulanadi. Skriptlar: `docs/tools/props/`.
 
 ```text
 Make a game-ready 3D model for a realistic browser game (three.js).

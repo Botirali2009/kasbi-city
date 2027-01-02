@@ -1355,3 +1355,18 @@ yy, xx = np.mgrid[0:60, 0:200]
 tw = 0.5 + 0.5 * np.sin((xx + yy * 1.2) * 2 * np.pi / 10)
 a.put(620, 620, mix(np.ones((60, 200, 3)) * hexc('e0ae42'), hexc('7a5012'), (1 - tw) * 0.8), 0.4, 0.35, tw * 2)
 a.save('stand', 0.8)
+
+
+# ================================================================ balloon arch: latex in four colours (v runs from the neck to the crown), cloth of the feet
+a = Atlas(512)
+for i, (col, deep, met) in enumerate((('2a5fc4', '0e2f7c', 0.0), ('f4f2ec', 'd8d3c8', 0.0), ('a5dca6', '5fae6b', 0.0), ('dcb25c', '99701f', 0.55))):
+    h, w = 372, 120
+    yy, xx = np.mgrid[0:h, 0:w]
+    v = 1 - yy / h
+    # the rubber is thick and dark at the neck, thin and light where it is blown up most
+    c = mix(np.ones((h, w, 3)) * hexc(col), hexc(deep), 1 - smooth(v, 0.0, 0.34))
+    c = mix(c, hexc('ffffff'), np.exp(-(((v - 0.6) / 0.25) ** 2)) * 0.08)
+    a.put(4 + i * 128, 4, c, 0.2 + 0.05 * noise(h, w, 5, 3), met, noise(h, w, 4, 3, 2) * 0.6)
+h, w = 120, 504
+a.put(4, 388, mix(np.ones((h, w, 3)) * hexc('efece5'), hexc('cfc9bd'), noise(h, w, 2, 18, 3) * 0.6), 0.6, 0.0, noise(h, w, 2, 26, 3) * 4)
+a.save('arch', 0.8)
