@@ -961,6 +961,7 @@ Technical rules, follow all of them:
 - **Kod:** 2-bob marosimi (hali yozilmagan).
 - **O'lcham (kenglik x balandlik x chuqurlik):** 0,32 x 0,46 x 0,32 m
 - **Chegara:** 2 000 uchburchak, tekstura 1024 px
+- **Holat:** tayyor, kod bilan yasalgan, 1 999 uchburchak, 188 KB, 1 material (2027-01-02). 3 pion, 5 atirgul, 3 moychechak; markazi qo'l ushlaydigan joyda. Marosim sahnasi yozilganda ulanadi. Skriptlar: `docs/tools/props/`.
 
 ```text
 Make a game-ready 3D model for a realistic browser game (three.js).

@@ -1370,3 +1370,122 @@ for i, (col, deep, met) in enumerate((('2a5fc4', '0e2f7c', 0.0), ('f4f2ec', 'd8d
 h, w = 120, 504
 a.put(4, 388, mix(np.ones((h, w, 3)) * hexc('efece5'), hexc('cfc9bd'), noise(h, w, 2, 18, 3) * 0.6), 0.6, 0.0, noise(h, w, 2, 26, 3) * 4)
 a.save('arch', 0.8)
+
+
+# ================================================================ bouquet: petals, leaves (cut out by alpha), cream paper, red ribbon
+a = Atlas(1024)
+cut = np.ones((1024, 1024))
+cut[:257], cut[257:512, :512] = 0, 0
+
+
+def grid(n):
+    yy, xx = np.mgrid[0:n, 0:n]
+    return (xx + 0.5) / n * 2 - 1, 1 - (yy + 0.5) / n
+
+
+def petal(x, y, deep, body, tip, ruffle, notch):
+    """One petal, base at the bottom edge: wide and ruffled at the top, veins fanning out from the base."""
+    n = 250
+    u, v = grid(n)
+    k = noise(n, n, 1, ruffle, 2)[n // 2]
+    q = np.abs(np.linspace(-1, 1, n))
+    top = 0.58 + 0.39 * np.sqrt(np.clip(1 - q**2.6, 0, 1)) - 0.07 * k - notch * np.exp(-((q / 0.16) ** 2))
+    side = 0.62 + 0.36 * smooth(v, 0.0, 0.5)
+    cut[y : y + n, x : x + n] = smooth(np.minimum((top[None] - v) * 60, (side - np.abs(u)) * 60), -1, 1)
+    fan = np.arctan2(u, v + 0.35)
+    line = zoom(rng.random(90), n * 4 / 90, order=1)[:n * 4]
+    veins = line[np.clip(((fan + 1.3) / 2.6 * (n * 4 - 1)).astype(int), 0, n * 4 - 1)]
+    c = mix(np.ones((n, n, 3)) * hexc(body), hexc(deep), (1 - smooth(v, 0.0, 0.6)) * 0.9)
+    c = mix(c, hexc(tip), smooth(v, 0.5, 0.95) * 0.75)
+    c = mix(c, hexc(deep), veins * 0.22 * (1 - 0.5 * v))
+    a.put(x, y, np.clip(c, 0, 1), 0.56 + 0.08 * veins, 0.0, veins * 1.6 + noise(n, n, 4, 5, 2) * 5)
+
+
+petal(3, 3, 'b8386a', 'eda0b8', 'fbdde4', 7, 0.10)
+petal(259, 3, '5e0614', 'b3122a', 'd0304a', 3, 0.03)
+petal(515, 3, 'd9a066', 'f6e3c6', 'fdf6ea', 4, 0.03)
+# daisy: a wheel of white petals
+n = 250
+u, v = grid(n)
+v = v * 2 - 1
+r, t = np.hypot(u, v), np.arctan2(v, u)
+m = 21
+i = np.floor((t / (2 * np.pi) + 0.5) * m).astype(int) % m
+f = ((t / (2 * np.pi) + 0.5) * m) % 1 - 0.5
+ln = 0.97 - 0.13 * rng.random(m)[i]
+wid = 0.47 * np.sqrt(np.clip(1 - np.clip((r - 0.62) / (ln - 0.62), 0, 1) ** 2.6, 0, 1))
+cut[3:253, 771:1021] = np.maximum(smooth(r * (wid - np.abs(f)) * 40, -0.5, 1.5) * (r < ln), r < 0.3)
+c = mix(np.ones((n, n, 3)) * hexc('f8f6ef'), hexc('a9ad98'), (1 - smooth(r, 0.18, 0.5)) * 0.8)
+c = mix(c, hexc('b9bbb2'), smooth(np.abs(f), 0.3, 0.5) * 0.6)
+a.put(771, 3, c, 0.6, 0.0, np.cos(f * 2 * np.pi) * 3 + np.cos(f * 6 * np.pi) * 0.8)
+
+
+def leaf(u, v, w, teeth):
+    """Distance inside a pointed leaf with its base at v = 0, and its vein pattern."""
+    half = w * np.sin(np.pi * np.clip(v, 0, 1) ** 0.75) ** 0.85 * (1 + 0.05 * np.abs(((v * teeth) % 1) - 0.5))
+    rib = np.exp(-((u / 0.018) ** 2))
+    vein = np.exp(-((((v - np.abs(u) * 0.75) * 8) % 1 - 0.5) / 0.1) ** 2) * (np.abs(u) < half)
+    return half - np.abs(u), np.clip(rib + vein * 0.55, 0, 1)
+
+
+n = 250
+u, v = grid(n)
+d1, vn = leaf(u, v / 0.97, 0.62, 16)
+cut[259:509, 3:253] = smooth(d1 * 60, -1, 1)
+c = mix(np.ones((n, n, 3)) * hexc('3c6a30'), hexc('24481f'), noise(n, n, 5, 5) * 0.8)
+c = mix(c, hexc('8fae6a'), vn * 0.55)
+a.put(3, 259, c, 0.44 + 0.1 * noise(n, n, 9, 9), 0.0, -vn * 3)
+# a twig with small round grey-green leaves
+yy, xx = np.mgrid[0:n, 0:n]
+al, col, hh = np.zeros((n, n)), np.ones((n, n, 3)) * hexc('7f9a82'), np.zeros((n, n))
+al = np.maximum(al, (np.abs(u - 0.06 * np.sin(v * 5)) < 0.02) & (v < 0.86))
+for k in range(13):
+    q = 0.10 + k * 0.068
+    s, rad = (1 if k % 2 else -1), 0.23 - 0.009 * k
+    cx, cy, an = 0.06 * np.sin(q * 5) + s * rad * 1.12, q + 0.05, s * 0.55
+    if k == 12:
+        cx, cy = 0.0, 0.9
+    dx, dy = u - cx, (v - cy) * 2
+    e = ((dx * np.cos(an) + dy * np.sin(an)) / rad) ** 2 + ((-dx * np.sin(an) + dy * np.cos(an)) / (rad * 0.72)) ** 2
+    ins = e < 1
+    al = np.maximum(al, smooth((1 - e) * 10, -0.5, 0.5))
+    tone = rng.uniform(0.8, 1.12)
+    col[ins] = hexc('7f9a82') * tone * (0.78 + 0.25 * e[ins])[:, None]
+    hh[ins] = (1 - e[ins]) * 2
+cut[259:509, 259:509] = al
+a.put(259, 259, np.clip(col, 0, 1), 0.62, 0.0, hh)
+# the yellow eye of the daisy
+u2, v2 = grid(120)
+v2 = v2 * 2 - 1
+dots = blur((rng.random((120, 120)) > 0.86) * 1.0, 1.1)
+dots /= dots.max()
+c = mix(np.ones((120, 120, 3)) * hexc('c98a12'), hexc('f4cf3c'), dots)
+c = mix(c, hexc('8a6a14'), np.exp(-((np.hypot(u2, v2) / 0.3) ** 2)) * 0.5)
+a.put(515, 259, c, 0.75, 0.0, dots * 4)
+# stems
+c = mix(np.ones((120, 120, 3)) * hexc('567a3a'), hexc('33531f'), noise(120, 120, 1, 14, 2))
+a.put(643, 259, c, 0.5, 0.0, 0.0)
+# ribbon: satin with a stitched edge
+h, w = 120, 250
+yy, xx = np.mgrid[0:h, 0:w]
+t = noise(h, w, 60, 4, 2)
+c = mix(np.ones((h, w, 3)) * hexc('b80f22'), hexc('7c0714'), t * 0.5)
+e = np.minimum(yy, h - 1 - yy)
+c = mix(c, hexc('d84352'), np.exp(-(((e - 7) / 2.5) ** 2)) * 0.5)
+a.put(771, 259, c, 0.3 + 0.08 * t, 0.0, t * 0.6 + np.exp(-(((e - 7) / 2.5) ** 2)) * 1.5)
+# wrapping paper: fibres, creases that run down to the knot; top edge cut a little wavy
+h, w = 500, 1018
+yy, xx = np.mgrid[0:h, 0:w]
+fib = strokes(h, w, 2600, 5, 22)
+cre = np.zeros((h, w))
+for _ in range(34):
+    x0, sl, y0, y1 = rng.uniform(0, w), rng.normal(0, 0.10), rng.uniform(0, h * 0.5), rng.uniform(h * 0.55, h * 1.3)
+    cre += np.exp(-(((xx - x0 - sl * (yy - h)) / 2.2) ** 2)) * smooth(yy, y0, y0 + 60) * (1 - smooth(yy, y1, y1 + 60)) * rng.uniform(0.3, 1)
+cre = np.clip(cre, 0, 1)
+c = mix(np.ones((h, w, 3)) * hexc('eadfc6'), hexc('d8c8a6'), noise(h, w, 5, 9) * 0.55)
+c = mix(c, hexc('b59f78'), fib * 0.22)
+c = mix(c, hexc('c2ad86'), cre * 0.35)
+a.put(3, 521, c, 0.78 + 0.08 * fib, 0.0, cre * 2.2 + fib * 0.5 + noise(h, w, 7, 12, 3) * 7)
+a.save('bouquet', 0.7)
+base = np.dstack([np.asarray(Image.open(f'{out}/bouquet_base.png')), (np.clip(cut, 0, 1) * 255).astype('uint8')])
+Image.fromarray(base, 'RGBA').save(f'{out}/bouquet_base.png')

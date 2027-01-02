@@ -86,6 +86,7 @@ async function write(name, atlas, nodes, extra = {}) {
     if (mats[m]) return mats[m];
     const x = (mats[m] = doc.createMaterial(m));
     if (m.endsWith('_2s')) x.setDoubleSided(true);
+    if (m.includes('_clip')) x.setAlphaMode('MASK').setAlphaCutoff(0.5);
     if (extra[m]) return extra[m](x, doc), x;
     const t = (k) => doc.createTexture(`${atlas}_${k}`).setImage(readFileSync(`${TEX}/${atlas}_${k}.png`)).setMimeType('image/png');
     return x.setBaseColorTexture(t('base')).setMetallicRoughnessTexture(t('orm')).setNormalTexture(t('normal')).setRoughnessFactor(1).setMetallicFactor(1);
@@ -1220,4 +1221,92 @@ const pageMat = (m, doc) => m.setBaseColorTexture(doc.createTexture('page').setI
   console.log('arch', list.length, 'balloons', all.min.toArray().map((v) => v.toFixed(2)), all.max.toArray().map((v) => v.toFixed(2)), 'line', LEN.toFixed(2));
   await write(lo ? 'balloon_arch.lo' : 'balloon_arch', 'arch', [['balloon_arch', 'arch', part]]);
   }
+}
+
+// ================================================================ bouquet: 3 peonies, 4 roses, 4 daisies; origin where the hand holds it, 0.10 m above the bottom
+{
+  const N = 1024, PEONY = [3, 3, 250, 250], ROSE = [259, 3, 250, 250], CREAM = [515, 3, 250, 250], DAISY = [771, 3, 250, 250], LEAF = [3, 259, 250, 250], TWIG = [259, 259, 250, 250], EYE = [517, 261, 116, 116], STEM = [645, 261, 116, 116], RIBBON = [772, 260, 248, 118], PAPER = [5, 523, 1014, 496];
+  const b = new Part(), V = (x, y, z) => new THREE.Vector3(x, y, z), UP = V(0, 1, 0);
+  /** A flower head at p that looks along d, turned by t. */
+  const place = (p, d, t) => new THREE.Matrix4().compose(p, new THREE.Quaternion().setFromUnitVectors(UP, d).multiply(new THREE.Quaternion().setFromAxisAngle(UP, t)), V(1, 1, 1));
+  /** A petal is a patch of a bowl: prof is [radius, height] from the base to the rim, wrap its width as an angle. */
+  const petal = (reg, prof, wrap, turn, cols, post, o = {}) => {
+    const lean = (rnd() - 0.5) * 0.14, size = 0.94 + rnd() * 0.12, wob = rnd() * 6;
+    const rows = prof.map(([r, y], j) => {
+      const k = j / (prof.length - 1);
+      return Array.from({ length: cols + 1 }, (_, i) => {
+        const u = (i / cols) * 2 - 1, a = turn + (u * wrap) / 2, q = r * size * (1 + lean * k) - (o.cup ?? 0) * u * u * k + (o.ruffle ?? 0) * k * k * Math.sin(u * 4 + wob);
+        return [Math.sin(a) * q, y * size + (o.ruffle ?? 0) * k * k * Math.cos(u * 5 + wob), Math.cos(a) * q];
+      });
+    });
+    const g = loft(rows, prof.map((_, j) => j / (prof.length - 1)), false, false), tone = o.tone ?? 1, v = prof.length, P = g.attributes.position, base = prof[0][1], tall = prof.at(-1)[1] - base;
+    b.add(g, reg, N, { keepUv: true, post, shade: (p) => tone * (o.dark ?? 0.55) + (tone - tone * (o.dark ?? 0.55)) * Math.min(1, Math.max(0, (Math.hypot(p.x, p.z) / (o.reach ?? 0.03)) * 0.5 + ((p.y - base) / (Math.abs(tall) + 0.01)) * 0.5)) });
+  };
+  const ring = (reg, n, prof, wrap, t0, cols, post, o) => { for (let i = 0; i < n; i++) petal(reg, prof.map(([r, y]) => [r + i * 0.0006, y]), wrap, t0 + (i / n) * Math.PI * 2 + (rnd() - 0.5) * 0.2, cols, post, { ...o, tone: (o.tone ?? 1) * (0.94 + rnd() * 0.1) }); };
+  const peony = (m) => {
+    ring(PEONY, 5, [[0.006, -0.022], [0.036, -0.016], [0.053, 0.006]], 1.55, 0.2, 3, m, { ruffle: 0.004, reach: 0.05, dark: 0.5 });
+    ring(PEONY, 5, [[0.006, -0.018], [0.036, -0.002], [0.040, 0.021]], 1.5, 0.8, 3, m, { ruffle: 0.004, cup: 0.004, reach: 0.04, dark: 0.5 });
+    ring(PEONY, 5, [[0.008, -0.008], [0.029, 0.008], [0.026, 0.03]], 1.6, 0.3, 2, m, { ruffle: 0.003, cup: 0.003, tone: 0.97 });
+    ring(PEONY, 4, [[0.004, 0], [0.018, 0.016], [0.013, 0.033]], 1.9, 0.9, 2, m, { ruffle: 0.003, tone: 0.9 });
+    ring(PEONY, 3, [[0.002, 0.008], [0.007, 0.03]], 2.3, 0.2, 2, m, { ruffle: 0.003, tone: 0.8, dark: 0.7 });
+  };
+  const rose = (reg, m) => {
+    ring(reg, 5, [[0.006, -0.02], [0.029, -0.006], [0.043, 0.012]], 1.7, 0, 3, m, { ruffle: 0.002, cup: 0.005, reach: 0.045, dark: 0.45 });
+    ring(reg, 4, [[0.006, -0.014], [0.026, 0.004], [0.030, 0.024]], 2.0, 0.6, 3, m, { ruffle: 0.0015, cup: 0.002, reach: 0.03, dark: 0.4 });
+    ring(reg, 3, [[0.008, 0], [0.019, 0.014], [0.0175, 0.031]], 2.5, 0.2, 2, m, { cup: 0.001, tone: 0.9, dark: 0.45 });
+    ring(reg, 2, [[0.008, 0.01], [0.0095, 0.034]], 3.6, 1.1, 4, m, { tone: 0.78, dark: 0.6, reach: 0.01 });
+  };
+  const daisy = (m) => {
+    const S = 8, disc = (r0, r1, y0, y1, y2, t, tone) => {
+      const at = (r, y, w) => Array.from({ length: S + 1 }, (_, i) => { const a = (i / S) * Math.PI * 2; return [Math.sin(a) * r, y + w * Math.sin(i * 2.4 + t) * (i % S ? 1 : 1), Math.cos(a) * r]; });
+      const g = loft([at(r1, y2, 0.002), at(r0, y1, 0), at(0.0001, y0, 0)], [0, 0.5, 1], true), P = g.attributes.position, U = g.attributes.uv, c = Math.cos(t), s = Math.sin(t);
+      for (let i = 0; i < P.count; i++) { const x = P.getX(i) / r1, z = P.getZ(i) / r1; U.setXY(i, 0.5 + (x * c - z * s) * 0.5, 0.5 + (x * s + z * c) * 0.5); }
+      b.add(g, DAISY, N, { keepUv: true, post: m, shade: tone });
+    };
+    disc(0.016, 0.037, 0, 0.001, -0.004, 0, 0.82), disc(0.015, 0.034, 0.003, 0.005, 0.006, 1.4, 1);
+    const eye = new THREE.SphereGeometry(0.0095, 6, 2, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.62, 1).translate(0, 0.0035, 0);
+    b.add(eye, EYE, N, { fit: true, axis: 1, post: m });
+  };
+  // ---- heads on a dome
+  const C = V(0, 0.165, 0), heads = [
+    [10, 15, 0.132, 'p', 1.08], [48, -56, 0.124, 'r', 1.15], [45, 48, 0.126, 'r', 1.1], [50, 132, 0.122, 'c', 1.2], [48, 222, 0.124, 'r', 1.15],
+    [68, -6, 0.118, 'p', 1.05], [70, 84, 0.12, 'c', 1.1], [78, 38, 0.136, 'd', 0.95], [68, 172, 0.118, 'p', 1.05], [72, 262, 0.126, 'd', 1.1], [78, -48, 0.136, 'd', 0.95],
+  ];
+  for (const [tilt, az, r, kind, k] of heads) {
+    const t = (tilt * Math.PI) / 180, z = (az * Math.PI) / 180, d = V(Math.sin(t) * Math.sin(z), Math.cos(t), Math.sin(t) * Math.cos(z)), p = C.clone().addScaledVector(d, r), m = place(p, d.clone().add(V(0, 0.2, 0)).normalize(), rnd() * 6).scale(V(k, k, k));
+    if (kind === 'p') peony(m); else if (kind === 'd') daisy(m); else rose(kind === 'r' ? ROSE : CREAM, m);
+  }
+  // ---- leaves and twigs between the heads: a card bent along its rib
+  const card = (reg, az, tilt, r, len, w, tone) => {
+    const t = (tilt * Math.PI) / 180, z = (az * Math.PI) / 180, rows = [0, 0.5, 1].map((k) => { const q = t + k * 0.35, y = Math.cos(q) * len * k, o = Math.sin(q) * len * k; return [-1, 0, 1].map((u) => [(u * w) / 2, y + Math.abs(u) * 0.006, o]); });
+    const g = loft(rows, [0, 0.5, 1], false, false).applyMatrix4(rot(0, z, 0)), d = V(Math.sin(t) * Math.sin(z), Math.cos(t), Math.sin(t) * Math.cos(z));
+    b.add(g, reg, N, { keepUv: true, at: C.clone().addScaledVector(d, r).toArray(), shade: (p) => tone * (0.5 + 0.5 * Math.min(1, p.distanceTo(C) / 0.15)) });
+  };
+  for (const [az, tilt, r, len, w] of [[-28, 66, 0.07, 0.1, 0.065], [20, 62, 0.07, 0.105, 0.065], [100, 64, 0.07, 0.1, 0.065], [-78, 66, 0.07, 0.1, 0.065], [202, 64, 0.07, 0.1, 0.065]]) card(LEAF, az, tilt, r, len, w, 1);
+  for (const [az, tilt, r, len, w] of [[-20, 34, 0.07, 0.11, 0.07], [88, 34, 0.07, 0.115, 0.075], [176, 36, 0.07, 0.11, 0.075], [-92, 36, 0.07, 0.115, 0.075]]) card(TWIG, az, tilt, r, len, w, 1);
+  // ---- dark greenery that closes the view down into the paper
+  b.add(loft([Array.from({ length: 10 }, (_, i) => [Math.sin((i / 9) * Math.PI * 2) * 0.1, 0.16 + 0.008 * (i % 2), Math.cos((i / 9) * Math.PI * 2) * 0.1]), Array.from({ length: 10 }, (_, i) => [Math.sin((i / 9) * Math.PI * 2) * 0.05, 0.215, Math.cos((i / 9) * Math.PI * 2) * 0.05]), Array(10).fill([0, 0.222, 0])], [0, 0.6, 1], true), [70, 330, 110, 110], N, { keepUv: true, shade: 0.42 });
+  // ---- paper: gathered in the hand, folds opening upwards, one corner higher at the back
+  const S = 26, NECK = 0.03, fold = (a) => Math.sin(a * 8 + 0.8 * Math.sin(a * 3)), sheet = (y, r, f, rise) => Array.from({ length: S + 1 }, (_, i) => { const a = (i / S) * Math.PI * 2, k = r + f * fold(a), back = 0.5 - 0.5 * Math.cos(a); return [Math.sin(a) * k, y + rise * (back * 1.3 + 0.25 * fold(a) + 0.3 * Math.sin(a * 5)), Math.cos(a) * k]; });
+  b.add(loft([sheet(-0.07, 0.038, 0.007, 0.004), sheet(NECK, 0.0195, 0.0014, 0), sheet(0.1, 0.068, 0.008, 0), sheet(0.172, 0.117, 0.011, 0.022)], [0, 0.34, 0.62, 1], true), PAPER, N, { keepUv: true, shade: (p) => { const a = Math.atan2(p.x, p.z); return (0.82 + 0.18 * fold(a)) * (Math.abs(p.y - NECK) < 0.01 ? 0.72 : 1); } });
+  // ---- stems
+  for (let i = 0; i < 4; i++) {
+    const a = i * 2.1, r = i ? 0.0125 : 0, g = new THREE.CylinderGeometry(0.0034, 0.0034, 0.07, 4, 1, false).toNonIndexed();
+    b.add(g, STEM, N, { pick: (f) => f.y < 0.5, at: [Math.sin(a) * r, -0.065 + (i ? 0.004 * (i % 3) : 0), Math.cos(a) * r], shade: 0.85 });
+  }
+  // ---- ribbon round the neck and a bow
+  const band = (y, r) => Array.from({ length: 8 }, (_, i) => { const a = (i / 7) * Math.PI * 2; return [Math.sin(a) * r, y, Math.cos(a) * r]; });
+  b.add(loft([band(NECK - 0.011, 0.0247), band(NECK + 0.011, 0.0247)], [0, 1], true), RIBBON, N, { keepUv: true, shade: 0.9 });
+  const zf = 0.0275;
+  for (const s of [-1, 1]) {
+    const path = [[0, 0.004, 0.008], [0.02, 0.014, 0.018], [0.042, 0.016, 0.026], [0.057, 0.006, 0.028], [0.046, -0.005, 0.025], [0.02, -0.004, 0.014], [0, 0, 0.008]];
+    const rows = [-1, 0, 1].map((w) => path.map(([x, z, h]) => [s * x, NECK + 0.14 * x + w * h * 0.5, zf + z + (w ? 0 : 0.002) - x * 0.18]));
+    b.add(loft(rows, [0, 0.5, 1], false, s < 0), RIBBON, N, { keepUv: true, shade: (p) => 0.55 + 0.45 * Math.min(1, Math.abs(p.x) / 0.03) });
+    const tail = [[0.002, 0, 0.004, 0.008], [0.012, -0.03, 0.01, 0.018], [0.018, -0.062, 0.005, 0.02], [0.03, -0.094, 0.01, 0.02]];
+    b.add(loft(tail.map(([x, y, z, w], j) => [-1, 1].map((u) => [s * x + (u * w) / 2, NECK + y * (s < 0 ? 1 : 0.86) + (j === 3 ? u * s * 0.007 : 0), zf + z + u * s * 0.002])), [0, 0.33, 0.66, 1], false, true), [RIBBON[0], RIBBON[1] + 20, RIBBON[2], 70], N, { keepUv: true, shade: (p) => 0.7 + 0.3 * Math.min(1, (NECK - p.y) / 0.03) });
+  }
+  b.add(new THREE.SphereGeometry(0.0085, 6, 3).scale(0.9, 1.1, 0.7), RIBBON, N, { fit: true, axis: 2, at: [0, NECK, zf + 0.006] });
+  const box3 = new THREE.Box3().setFromArray(b.pos);
+  console.log('bouquet', box3.min.toArray().map((v) => v.toFixed(3)), box3.max.toArray().map((v) => v.toFixed(3)));
+  await write('flower_bouquet', 'bouquet', [['flower_bouquet', 'bouquet_clip_2s', b]]);
 }
