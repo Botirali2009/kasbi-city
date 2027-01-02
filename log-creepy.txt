@@ -1,0 +1,8 @@
+girl visible=true inScene=true meshes=7 shown=7 at=-2.00,4.25,0.00
+pos [-3, 4.25, 0] eye 4.25 yaw 1.5707963267948966
+guard room-door doze=0.00 guard at -7.95,0.75,6.00 visible=true
+guard room-inside doze=0.00 guard at -7.95,0.75,6.00 visible=true
+guard room-monitor doze=0.00 guard at -7.95,0.75,6.00 visible=true
+guard room-west doze=0.00 guard at -7.95,0.75,6.00 visible=true
+guard asleep doze=1.00 guard at -9.45,0.31,6.72 visible=true
+guard woken doze=0.00 guard at -7.95,0.75,6.00 visible=true
