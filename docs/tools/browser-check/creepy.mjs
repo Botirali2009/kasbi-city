@@ -7,6 +7,7 @@ fs.mkdirSync(OUT, { recursive: true });
 const b = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
 const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
 p.on('pageerror', (e) => console.log('ERR', e.message));
+p.on('console', (m) => m.text().startsWith('pos') && console.log(m.text()));
 await p.goto(`${URL}/?q=medium#/ichki-maktab-debug`);
 await p.waitForFunction(() => window.__km?.phase === 'ready', null, { timeout: 240000 });
 await p.waitForFunction(() => window.__km.hasGirl, null, { timeout: 60000 }).catch(() => console.log('no girl model'));
@@ -79,6 +80,18 @@ for (const [id, route, [x, y, z, yaw, pitch], sec, again] of cases) {
     await p.screenshot({ path: `${OUT}/creepy-${id}-2.jpg`, quality: 80 });
   }
   await p.evaluate(() => window.__km.force(null));
+}
+// the selfie picture itself, as the phone gets it
+{
+  const url = await p.evaluate(() => {
+    const g = window.__km;
+    g.setRoute('K');
+    g.debugView(-3, 4.25, 0, Math.PI / 2, 0);
+    g.eyeY = 4.25;
+    console.log('pos', g.pos.toArray(), 'eye', g.eyeY, 'yaw', g.yaw);
+    return g.snapBehind();
+  });
+  fs.writeFileSync(`${OUT}/creepy-selfie-picture.jpg`, Buffer.from(url.split(',')[1], 'base64'));
 }
 // the guard asleep in his chair, and woken
 for (const [name, from, wake] of [['asleep', [-1.2, F1, 4.4, Math.PI / 2 + 0.05, -0.18], false], ['asleep-side', [-4.2, F1, 2.5, Math.atan2(0.42, -2.21), -0.22], false], ['asleep-back', [-6.4, F1, 3.2, Math.atan2(-1.78, -1.51), -0.28], false], ['woken', [-2.4, F1, 4.6, Math.PI / 2, -0.1], true]]) {

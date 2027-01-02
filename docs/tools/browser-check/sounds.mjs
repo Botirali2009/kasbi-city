@@ -5,7 +5,8 @@ fs.mkdirSync(`${OUT}/snd`, { recursive: true });
 const api = 'https://commons.wikimedia.org/w/api.php';
 const UA = { 'User-Agent': 'kasbi-city-sound-check/1.0 (https://github.com/Botirali2009/kasbi-city)' };
 const seen = new Map();
-for (const q of ['chalk blackboard ogg', 'chalk blackboard wav', 'chalkboard writing sound', 'chalk on blackboard', 'chalk blackboard', 'chalk writing', 'chalkboard', 'writing on blackboard', 'chalk board sound', 'marker whiteboard writing', 'chalk']) {
+for (const q of ['chalk filetype:audio', 'blackboard filetype:audio', 'chalkboard filetype:audio', 'writing filetype:audio', 'marker filetype:audio', 'scratch filetype:audio']) {
+  await new Promise((r) => setTimeout(r, 2500));
   const u = `${api}?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=40&gsrsearch=${encodeURIComponent(q)}&prop=imageinfo&iiprop=url|size|mime|extmetadata&iiextmetadatafilter=LicenseShortName|Artist|ImageDescription`;
   const r = await fetch(u, { headers: UA }).then((r) => r.json()).catch((e) => ({ error: String(e) }));
   const pages = Object.values(r?.query?.pages ?? {});
