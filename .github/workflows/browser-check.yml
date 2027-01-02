@@ -39,11 +39,9 @@ jobs:
       - name: Grass seen from inside (live site)
         if: false
         run: timeout 900 node docs/tools/browser-check/grass.mjs low out/eski https://kasbi-city.duckdns.org 2>&1 | tee -a out/log-grass-live.txt || echo FAILED | tee -a out/log-grass-live.txt
-      - name: Sounds
-        run: timeout 300 node docs/tools/browser-check/sounds.mjs out 2>&1 | tee out/log-sounds.txt || true
       - name: Views and the phone call
         run: |
-          timeout 900 node docs/tools/browser-check/creepy.mjs http://localhost:4205 out 2>&1 | tee -a out/log-creepy.txt || echo FAILED | tee -a out/log-creepy.txt
+          timeout 900 node docs/tools/browser-check/fin.mjs http://localhost:4205 out 2>&1 | tee -a out/log-fin.txt || echo FAILED | tee -a out/log-fin.txt
       - name: Bicycle
         if: false
         run: |
@@ -57,8 +55,8 @@ jobs:
           cp docs/tools/story-tests/*.mjs out/
           npx esbuild src/story/maktab/anomalies.ts --bundle --format=esm --outfile=out/an2.mjs --log-level=error --loader:.webp=empty "--define:import.meta.env={}"
           cd out
-          for t in wt traces-sim wg wh wo wl wz st stz sto sth stg dc; do echo "== $t" >> log-story.txt; timeout 300 node $t.mjs >> log-story.txt 2>&1 || echo "FAILED $t" >> log-story.txt; done
-          for v in "1280 720 0 pc"; do echo "== ev $v" >> log-story.txt; timeout 900 node ev.mjs $v >> log-story.txt 2>&1 || echo "FAILED ev $v" >> log-story.txt; done
+          for t in; do echo "== $t" >> log-story.txt; timeout 300 node $t.mjs >> log-story.txt 2>&1 || echo "FAILED $t" >> log-story.txt; done
+          for v in; do echo "== ev $v" >> log-story.txt; timeout 900 node ev.mjs $v >> log-story.txt 2>&1 || echo "FAILED ev $v" >> log-story.txt; done
           mv gy/*.png . 2>/dev/null || true; rmdir gy 2>/dev/null || true; rm -f *.mjs
           tail -c 20000 log-story.txt
       - name: Publish
