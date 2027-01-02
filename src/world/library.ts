@@ -1082,12 +1082,10 @@ export function buildLibraryInterior(
         m.visible = false;
       });
     } else if (q === 'medium') {
-      booksInst.count = Math.min(1500, totalBooks);
+      // every book: one instanced draw either way, and the cut left whole stacks empty with no impostor over them
+      booksInst.count = totalBooks;
       lowImpostors.forEach((m) => {
         m.visible = false;
-      });
-      medImpostors.forEach((m) => {
-        m.visible = true;
       });
     } else {
       booksInst.count = Math.min(600, totalBooks);

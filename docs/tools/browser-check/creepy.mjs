@@ -18,16 +18,34 @@ await p.evaluate(() => {
   g.startInCorridor(8);
 });
 const F1 = 0.75, F2 = 4.25;
+// is she drawn at all: three steps ahead in the lit corridor
+console.log('girl', await p.evaluate(() => {
+  const g = window.__km;
+  g.setRoute('K');
+  g.showGirlAt(-2, 0, Math.PI / 2, 0.1);
+  g.debugView(1.5, 4.25, 0, Math.PI / 2, -0.05);
+  g.eyeY = 4.25;
+  g.step(1 / 30);
+  g.debugView(1.5, 4.25, 0, Math.PI / 2, -0.05);
+  g.renderer.render(g.scene, g.camera);
+  const h = g.girlHolder;
+  let meshes = 0, shown = 0;
+  h.traverse((o) => { if (o.isMesh) { meshes++; let v = true; for (let q = o; q; q = q.parent) v &&= q.visible; if (v) shown++; } });
+  const w = h.getWorldPosition(h.position.clone());
+  return `visible=${h.visible} inScene=${!!h.parent} meshes=${meshes} shown=${shown} at=${w.toArray().map((v) => v.toFixed(2))}`;
+}));
+await p.screenshot({ path: `${OUT}/creepy-girl-test.jpg`, quality: 80 });
+await p.evaluate(() => window.__km.showGirl(false));
 // id, route, [x, y, z, yaw, pitch], seconds, then optionally a second look [yaw, pitch, seconds]
 const cases = [
   ['x_girl_end', 'K', [10, F2, 0, Math.PI / 2, -0.02], 0.4],
-  ['x_lobby_watch', 'K', [1.2, F2, 1.0, Math.PI, -0.55], 0.3],
+  ['x_lobby_watch', 'K', [0.6, F2, 1.45, Math.PI, -0.62], 0.3],
   ['x_door_close', 'K', [3.4, F2, 0, Math.PI / 2, -0.02], 2.2, [-Math.PI / 2, -0.05, 0.3]],
   ['x_lights_follow', 'K', [10, F2, 0, Math.PI / 2, 0.05], 6],
   ['x_intercom_breath', 'K', [10, F2, 0, Math.PI / 2, 0], 4],
   ['x_selfie', 'K', [-3, F2, 0, Math.PI / 2, -0.02], 0.6],
-  ['x_books_fall', 'L', [-59.2, F2, -15.6, Math.PI / 2, -0.1], 3.5, [-Math.PI / 2, -0.45, 0.2]],
-  ['x_feet_curtain', 'Z', [-54.2, F2, 1.2, Math.atan2(-3.1, -3.8), -0.32], 0.3],
+  ['x_books_fall', 'L', [-57.75, F2, -18.6, 0, -0.1], 3.5, [Math.PI + 0.12, -0.38, 0.2]],
+  ['x_feet_curtain', 'Z', [-53.6, F2, 3.4, Math.atan2(-2.5, -1.55), -0.3], 0.3],
   ['x_ball_roll', 'S', [56, F1, -4, Math.atan2(-8.2, 10), -0.2], 1.4, [Math.atan2(-8.2, 10), -0.5, 3]],
   ['x_tap_whisper', 'O', [-42, F1, -18.5, Math.atan2(1.4, 1), -0.1], 3],
 ];
@@ -61,5 +79,25 @@ for (const [id, route, [x, y, z, yaw, pitch], sec, again] of cases) {
     await p.screenshot({ path: `${OUT}/creepy-${id}-2.jpg`, quality: 80 });
   }
   await p.evaluate(() => window.__km.force(null));
+}
+// the guard asleep in his chair, and woken
+for (const [name, from, wake] of [['asleep', [-1.2, F1, 4.4, Math.PI / 2 + 0.05, -0.18], false], ['asleep-side', [-3.0, F1, 2.2, Math.atan2(1.6, -2.5) + Math.PI, -0.2], false], ['woken', [-2.4, F1, 4.6, Math.PI / 2, -0.1], true]]) {
+  console.log('guard', name, await p.evaluate(([from, wake]) => {
+    const g = window.__km;
+    g.setRoute('H');
+    g.doze = 1;
+    g.waking = wake;
+    const [x, y, z, yaw, pitch] = from;
+    for (let t = 0; t < (wake ? 2.5 : 1); t += 1 / 30) {
+      g.debugView(x, y, z, yaw, pitch);
+      g.eyeY = y;
+      g.updateGuard(1 / 30);
+      g.school.cull(g.camera, g.pos, 1 / 30);
+      g.applyCamera();
+    }
+    g.renderer.render(g.scene, g.camera);
+    return `doze=${g.doze.toFixed(2)} guard at ${g.guard?.root.position.toArray().map((v) => v.toFixed(2))}`;
+  }, [from, wake]));
+  await p.screenshot({ path: `${OUT}/creepy-guard-${name}.jpg`, quality: 80 });
 }
 await b.close();

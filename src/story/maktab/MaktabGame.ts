@@ -58,6 +58,8 @@ const TORCH = 1.5;
 
 /** Ergash aka's place beside the reception desk. */
 const GUARD = new THREE.Vector3(-4.75, F1, 5.75);
+/** His chair behind the counter, turned to it. */
+const CHAIR = new THREE.Vector3(-4.62, F1, 4.71);
 
 /** Changes you find by ear. */
 const SOUNDS = new Set(['echo_steps', 'bell_rings', 'l_page_turn', 'z_mic_breath', 'z_applause', 'o_tap_running', 'o_fridge_silent', 'h_sprinkler', 'g_ball_bounce', 'g_whistle']);
@@ -182,6 +184,10 @@ export class MaktabGame {
   private lineDone: (() => void) | null = null;
   private foreArms: Record<string, THREE.Object3D | null> = {};
   private drawn: ReturnType<typeof drawnTextures> = null;
+  /** How far the guard has nodded off in his chair, 0 awake to 1 asleep; `waking` once he has started up. */
+  private doze = 0;
+  private waking = false;
+  private snore = 0;
   // ---- the end of the chapter: the last walk to 202, the room, the morning after
   private finale: 'none' | 'wait' | 'door' | 'morning' = 'none';
   private finT = 0;
@@ -410,6 +416,8 @@ export class MaktabGame {
   // ---------------------------------------------------------------- runs
   private resetRun() {
     this.endFinale();
+    this.doze = 0;
+    this.waking = false;
     this.events.reset(this);
     this.setChange(null);
     this.traces.found = {};
@@ -829,9 +837,18 @@ export class MaktabGame {
       this.hinted = true;
       this.say([YARD_WAY]);
     }
-    if (first && !this.told.includes(GUARD_ASKED) && p.y < F1 + 0.3 && p.z > 0.5 && !this.line) {
-      this.told.push(GUARD_ASKED);
-      this.say(YARD_GUARD);
+    // the first night out to the yard he has nodded off in his chair; he wakes with a start as you come near
+    if (first && !this.told.includes(GUARD_ASKED) && this.doze === 0 && !this.waking) this.doze = 1;
+    if (first && !this.told.includes(GUARD_ASKED) && p.y < F1 + 0.3 && p.z > 0.5 && !this.line && this.guard) {
+      const near = p.distanceTo(this.guard.root.position) < 4.3;
+      if (this.doze > 0 && near && !this.waking) {
+        this.waking = true;
+        this.audio.play('creak', { vol: 0.5, rate: 1.2 });
+      }
+      if (this.doze === 0 && (this.waking || !this.guard.root.visible)) {
+        this.told.push(GUARD_ASKED);
+        this.say(YARD_GUARD);
+      }
     }
     if (!this.through && p.z > 15.2) {
       this.through = true;
@@ -1404,8 +1421,56 @@ export class MaktabGame {
     g.lookAt(near ? cam : null);
     const want = near ? Math.atan2(cam.x - g.root.position.x, cam.z - g.root.position.z) : Math.PI * 0.86;
     const d = want - g.root.rotation.y;
+    if (this.doze > 0) {
+      this.updateDoze(g, dt);
+      return;
+    }
     g.root.rotation.y += Math.atan2(Math.sin(d), Math.cos(d)) * (1 - Math.exp(-2 * dt));
     g.update(dt);
+  }
+
+  /** Asleep in his chair, head down, breathing slow; once woken he is on his feet in a second. */
+  private updateDoze(g: Person, dt: number) {
+    if (this.waking) this.doze = Math.max(0, this.doze - dt * 1.4);
+    const k = THREE.MathUtils.smoothstep(this.doze, 0, 1);
+    g.play('Idle', 0.5);
+    g.lookAt(null);
+    g.root.position.set(THREE.MathUtils.lerp(GUARD.x, CHAIR.x, k), GUARD.y - 0.44 * k, THREE.MathUtils.lerp(GUARD.z, CHAIR.z, k));
+    g.root.rotation.y = THREE.MathUtils.lerp(Math.PI * 0.86, Math.PI / 2, k);
+    g.update(this.waking ? dt : dt * 0.5);
+    g.root.updateMatrixWorld(true);
+    // bend him round his right-hand axis: thighs forward, shins down, hands on the lap, head on the chest
+    const ry = g.root.rotation.y;
+    const right = new THREE.Vector3(-Math.cos(ry), 0, Math.sin(ry));
+    const breathe = Math.sin(this.time * 1.3) * 0.035;
+    const bend: [string, number][] = [
+      ['Bip01_Spine1', -0.1],
+      ['Bip01_L_Thigh', 1.5],
+      ['Bip01_R_Thigh', 1.5],
+      ['Bip01_L_Calf', -1.5],
+      ['Bip01_R_Calf', -1.5],
+      ['Bip01_L_UpperArm', 0.55],
+      ['Bip01_R_UpperArm', 0.55],
+      ['Bip01_L_Forearm', 0.75],
+      ['Bip01_R_Forearm', 0.75],
+      ['Bip01_Neck', -0.35 + breathe],
+      ['Bip01_Head', -0.45 + breathe],
+    ];
+    const pq = new THREE.Quaternion();
+    const turn = new THREE.Quaternion();
+    for (const [name, a] of bend) {
+      const bone = g.root.getObjectByName(name);
+      if (!bone?.parent) continue;
+      bone.parent.getWorldQuaternion(pq);
+      turn.setFromAxisAngle(right, a * k);
+      bone.quaternion.premultiply(pq.clone().invert().multiply(turn).multiply(pq));
+      bone.updateMatrixWorld(true);
+    }
+    // slow breath out, now and then, when you are near enough to hear it
+    if (!this.waking && (this.snore -= dt) < 0 && this.pos.distanceTo(g.root.position) < 9) {
+      this.snore = 4.2;
+      this.audio.play('breath', { vol: 0.22, rate: 0.72, lowpass: 900 });
+    }
   }
 
   /** The key lies in his palm, then comes to you. */

@@ -60,6 +60,7 @@ const girlEnd: Change = {
 };
 
 // ---- somebody in the dark lobby below, looking up at you; look again and nobody
+const LOBBY = { x: 0.4, z: 5.6 };
 let lobbyT = -1;
 let lobbySeen = 0;
 const lobbyWatch: Change = {
@@ -69,7 +70,7 @@ const lobbyWatch: Change = {
   on: (g) => {
     lobbyT = 0;
     lobbySeen = 0;
-    g.showGirlAt(1.6, 3.6, Math.PI, 0.4, true, F1);
+    g.showGirlAt(LOBBY.x, LOBBY.z, Math.PI, 0.4, true, F1);
   },
   off: (g) => {
     if (lobbyT >= 0) g.showGirl(false);
@@ -78,7 +79,7 @@ const lobbyWatch: Change = {
   tick: (g, dt) => {
     if (lobbyT < 0) return;
     lobbyT += dt;
-    if (g.pos.y > F2 - 0.3 && g.inView(1.6, F1 + 1.5, 3.6) && g.pitch < -0.18) lobbySeen += dt;
+    if (g.pos.y > F2 - 0.3 && g.inView(LOBBY.x, F1 + 1.5, LOBBY.z) && g.pitch < -0.18) lobbySeen += dt;
     // looked at long enough: a blink, and the lobby is empty; the change stays what it was
     if (lobbySeen > 0.9) {
       g.showGirl(false);
@@ -182,7 +183,8 @@ const intercomBreath: Change = {
 };
 
 // ---- in the library: books fall from the shelf behind you, one after another, and stay on the floor
-const SHELF = { x: -56.3, y: F2 + 1.2, z: -15.6 };
+/** A middle shelf of the stack nearest the door; the books slide out of whichever face you walked past. */
+const SHELF = { x: -56.8, y: F2 + 1.235, z: -15.6 };
 let books: THREE.Group | null = null;
 let booksT = -1;
 const fall: { o: THREE.Mesh; at: number; v: THREE.Vector3; w: THREE.Vector3; down: boolean }[] = [];
@@ -191,13 +193,7 @@ const booksFall: Change = {
   level: 1,
   on: (g) => {
     books ??= makeBooks();
-    fall.length = 0;
-    books.children.forEach((o, i) => {
-      const m = o as THREE.Mesh;
-      m.position.set(SHELF.x - 0.05, SHELF.y + m.scale.y / 2, SHELF.z + i * 0.05);
-      m.rotation.set(0, 0, 0);
-      fall.push({ o: m, at: i * 0.42 + (i % 2) * 0.13, v: new THREE.Vector3(0.9 + (i % 3) * 0.3, 0.4, (i - 2) * 0.12), w: new THREE.Vector3((i % 2 ? 1 : -1) * 5, 2, 7 + i), down: false });
-    });
+    books.visible = false;
     g.extra.add(books);
     booksT = -1;
   },
@@ -206,10 +202,22 @@ const booksFall: Change = {
     booksT = -1;
   },
   tick: (g, dt) => {
+    if (!books) return;
     const inLib = g.pos.x < -49.2 && g.pos.z < -12 && g.pos.z > -21.5 && Math.abs(g.pos.y - F2) < 0.4;
     if (booksT < 0) {
-      if (inLib && behind(g, SHELF.x, SHELF.z) && Math.hypot(g.pos.x - SHELF.x, g.pos.z - SHELF.z) > 2.2) booksT = 0;
-      return;
+      const d = Math.hypot(g.pos.x - SHELF.x, g.pos.z - SHELF.z);
+      if (!inLib || d < 2.2 || d > 7 || !behind(g, SHELF.x, SHELF.z)) return;
+      booksT = 0;
+      // out of the face on your side, into your aisle
+      const side = g.pos.x < SHELF.x ? -1 : 1;
+      fall.length = 0;
+      books.children.forEach((o, i) => {
+        const m = o as THREE.Mesh;
+        m.position.set(SHELF.x + side * 0.24, SHELF.y + m.scale.y / 2, SHELF.z + i * 0.055);
+        m.rotation.set(0, 0, 0);
+        fall.push({ o: m, at: i * 0.42 + (i % 2) * 0.13, v: new THREE.Vector3(side * (0.7 + (i % 3) * 0.25), 0.35, (i - 2) * 0.1), w: new THREE.Vector3((i % 2 ? 1 : -1) * 5, 2, side * (7 + i)), down: false });
+      });
+      books.visible = true;
     }
     booksT += dt;
     for (const f of fall) {
@@ -221,7 +229,7 @@ const booksFall: Change = {
       f.o.rotation.z += f.w.z * dt;
       if (f.o.position.y <= F2 + 0.025) {
         f.o.position.y = F2 + 0.025;
-        f.o.rotation.set(Math.PI / 2, f.w.x * 0.3, f.w.z * 0.2);
+        f.o.rotation.set(Math.PI / 2, f.w.x * 0.3, f.w.z * 0.02);
         f.down = true;
         g.audio.play(f.at < 0.5 ? 'topple' : 'page', { vol: 0.5, pan: pan(g, f.o.position.x, f.o.position.z), rate: 1.2 + f.at * 0.1 });
       }
@@ -248,7 +256,7 @@ const feetCurtain: Change = {
   on: (g) => {
     if (!feet) {
       feet = new THREE.Group();
-      const shoe = new THREE.MeshStandardMaterial({ color: 0x17181c, roughness: 0.45 });
+      const shoe = new THREE.MeshStandardMaterial({ color: 0xc9c4b8, roughness: 0.6 });
       for (const s of [-1, 1]) {
         const m = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.075, 0.25), shoe);
         m.geometry.translate(0, 0.0375, -0.04);
