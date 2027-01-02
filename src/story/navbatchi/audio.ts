@@ -2,7 +2,7 @@
 const SAMPLES = [
   'step0', 'step1', 'step2', 'step3', 'step4', 'creak', 'door_open', 'door_close', 'bell', 'phone_ring', 'phone_vibrate',
   'phone_sms', 'intercom_static', 'intercom_click', 'static_long', 'switch_off', 'breaker', 'alarm', 'gurgle', 'hum', 'vent',
-  'room_morning', 'eerie', 'lock', 'musicbox', 'floor_ring', 'page', 'breath', 'applause', 'neck', 'fridge', 'tap', 'crickets', 'mew', 'ball', 'whistle', 'topple', 'slam_far', 'knocks', 'upstairs', 'tin', 'bustle', 'humming', 'waltz', 'dread', 'drag', 'rustle', 'shutter', 'drawer',
+  'room_morning', 'eerie', 'lock', 'musicbox', 'floor_ring', 'page', 'breath', 'applause', 'neck', 'fridge', 'tap', 'crickets', 'mew', 'ball', 'whistle', 'topple', 'slam_far', 'knocks', 'upstairs', 'tin', 'bustle', 'humming', 'waltz', 'dread', 'drag', 'rustle', 'shutter', 'drawer', 'pen',
 ] as const;
 export type SampleName = (typeof SAMPLES)[number];
 
@@ -14,6 +14,8 @@ interface PlayOpts {
   lowpass?: number;
   duration?: number;
   loop?: boolean;
+  /** Seconds into the recording to start from. */
+  offset?: number;
 }
 
 /** Web Audio for the night corridor: recorded samples with small synth fallbacks. */
@@ -253,9 +255,9 @@ export class NavbatchiAudio {
     if (o.duration !== undefined) {
       g.gain.setValueAtTime(o.vol ?? 1, t + o.duration);
       g.gain.linearRampToValueAtTime(0, t + o.duration + 0.25);
-      src.start(t);
+      src.start(t, o.offset ?? 0);
       src.stop(t + o.duration + 0.3);
-    } else src.start(t);
+    } else src.start(t, o.offset ?? 0);
     return src;
   }
 

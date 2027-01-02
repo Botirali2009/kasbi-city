@@ -26,7 +26,7 @@ Hammasi `main`da va saytda. Ish branch'i `claude/upbeat-babbage-o1wvvo` `main` b
 
 - Kodda yarim qolgan ish yo'q.
 - 5-bosqichdan izlar va 4 ta voqea (branch'da) qilindi. Qo'rqinchli qatlam va yakun boshlanmagan.
-- Voqea C dagi bo'r ovozi hozircha eshik g'ijirlashining tezlatilgani; haqiqiy CC0 marker ovozi kerak (Freesound bu muhitdan ochilmaydi). Rejadagi "26 ning yarmi qoldi" qilinmadi: keyingi halqada 203 eshigi yopiq, ko'rinmaydi.
+- Voqea C dagi doska ovozi: haqiqiy CC0 marker yozuvi (`pen.mp3`, Freesound 377124, Wikimedia Commons orqali). Rejadagi "26 ning yarmi qoldi" qilinmadi: keyingi halqada 203 eshigi yopiq, ko'rinmaydi.
 - Voqealardagi 10 ta yangi gap faqat yozuv: Ergash aka 6 ta (A 3 ta, 5-halqa 1 ta, B 2 ta), Dilnoza 1 ta, qahramon o'ylari 3 ta. VoiceLab krediti qaytganda yozdiriladi.
 - Hozir 20-halqada faqat oddiy tugash sahifasi chiqadi (`finish()`), 202-xona yakuni yo'q. Topilgan izlar soni hali yakunga ta'sir qilmaydi.
 - Kirish zalida mudrayotgan Ergash aka yo'q (o'tirish animatsiyasi yo'q).

@@ -71,3 +71,5 @@ Story, sports hall: `ball.mp3` cut from "ball basketball drop" by shakaharu (htt
 Story, photographs: `shutter.mp3` from "Modern Nikon Zf Mirrorles Camera Shutter" by AandGphoto (https://freesound.org/s/831761/) and `drawer.mp3` cut from "Wooden Drawer Opening Closing" by minorain (https://freesound.org/s/714367/), both CC0 1.0.
 
 Open site, graduate girls: `public/models/npc/bitiruvchi_2027.glb` is our own model, made by Botirali in Astra (Mixamo skeleton, its own Idle, Walk, Talk, Sit and Wave clips).
+
+Story, the board of 203: `pen.mp3` cut from "marker-lines" (drawing an S with a permanent marker) by tubbsmedia (https://freesound.org/s/377124/), CC0 1.0, via Wikimedia Commons.

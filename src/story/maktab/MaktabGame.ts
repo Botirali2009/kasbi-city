@@ -58,6 +58,8 @@ const TORCH = 1.5;
 
 /** Ergash aka's place beside the reception desk. */
 const GUARD = new THREE.Vector3(-4.75, F1, 5.75);
+/** His chair behind the counter, turned to it. */
+const CHAIR = new THREE.Vector3(-4.62, F1, 4.71);
 
 /** Changes you find by ear. */
 const SOUNDS = new Set(['echo_steps', 'bell_rings', 'l_page_turn', 'z_mic_breath', 'z_applause', 'o_tap_running', 'o_fridge_silent', 'h_sprinkler', 'g_ball_bounce', 'g_whistle']);
@@ -182,6 +184,12 @@ export class MaktabGame {
   private lineDone: (() => void) | null = null;
   private foreArms: Record<string, THREE.Object3D | null> = {};
   private drawn: ReturnType<typeof drawnTextures> = null;
+  /** How far the guard has nodded off in his chair, 0 awake to 1 asleep; `waking` once he has started up. */
+  private doze = 0;
+  private waking = false;
+  private snore = 0;
+  private dozeNear = 0;
+  private selfieCam: THREE.PerspectiveCamera | null = null;
   // ---- the end of the chapter: the last walk to 202, the room, the morning after
   private finale: 'none' | 'wait' | 'door' | 'morning' = 'none';
   private finT = 0;
@@ -410,6 +418,9 @@ export class MaktabGame {
   // ---------------------------------------------------------------- runs
   private resetRun() {
     this.endFinale();
+    this.doze = 0;
+    this.dozeNear = 0;
+    this.waking = false;
     this.events.reset(this);
     this.setChange(null);
     this.traces.found = {};
@@ -822,16 +833,27 @@ export class MaktabGame {
   }
 
   /** Down the central stairs, out to the front yard and in again by the side door. */
-  private updateYard() {
+  private updateYard(dt: number) {
     const p = this.pos;
     const first = !this.rooms.includes('H');
     if (first && !this.hinted && this.inLoopArea() && p.x < 14 && !this.line) {
       this.hinted = true;
       this.say([YARD_WAY]);
     }
-    if (first && !this.told.includes(GUARD_ASKED) && p.y < F1 + 0.3 && p.z > 0.5 && !this.line) {
-      this.told.push(GUARD_ASKED);
-      this.say(YARD_GUARD);
+    // the first night out to the yard he has nodded off in his chair; he wakes with a start as you come near
+    if (first && !this.told.includes(GUARD_ASKED) && this.doze === 0 && !this.waking) this.doze = 1;
+    if (first && !this.told.includes(GUARD_ASKED) && p.y < F1 + 0.3 && p.z > 0.5 && !this.line && this.guard) {
+      const d = p.distanceTo(this.guard.root.position);
+      // a few seconds to see him asleep from the lobby; right up at the desk he wakes at once
+      this.dozeNear = d < 4.3 ? this.dozeNear + dt : 0;
+      if (this.doze > 0 && (d < 2.4 || this.dozeNear > 2.8) && !this.waking) {
+        this.waking = true;
+        this.audio.play('creak', { vol: 0.5, rate: 1.2 });
+      }
+      if (this.doze === 0 && (this.waking || !this.guard.root.visible)) {
+        this.told.push(GUARD_ASKED);
+        this.say(YARD_GUARD);
+      }
     }
     if (!this.through && p.z > 15.2) {
       this.through = true;
@@ -871,10 +893,10 @@ export class MaktabGame {
     }
   }
 
-  private updateRoute() {
+  private updateRoute(dt: number) {
     hum(this);
     sound(this, 'crickets', this.route !== 'H' ? 0 : this.outside ? 0.5 : this.pos.y < F1 + 1 ? 0.1 : 0);
-    if (this.route === 'H') return this.updateYard();
+    if (this.route === 'H') return this.updateYard(dt);
     if (this.route === 'S') return this.updateGym();
     if (this.route === 'O') return this.updateCanteen();
     if (this.route === 'K' || !this.inLoopArea()) return;
@@ -1164,7 +1186,7 @@ export class MaktabGame {
       this.move(dt);
       this.stairLoop();
       this.updateGuide();
-      this.updateRoute();
+      this.updateRoute(dt);
       this.updateStory(dt);
       this.change?.tick?.(this, dt);
       this.events.update(this, dt);
@@ -1404,8 +1426,56 @@ export class MaktabGame {
     g.lookAt(near ? cam : null);
     const want = near ? Math.atan2(cam.x - g.root.position.x, cam.z - g.root.position.z) : Math.PI * 0.86;
     const d = want - g.root.rotation.y;
+    if (this.doze > 0) {
+      this.updateDoze(g, dt);
+      return;
+    }
     g.root.rotation.y += Math.atan2(Math.sin(d), Math.cos(d)) * (1 - Math.exp(-2 * dt));
     g.update(dt);
+  }
+
+  /** Asleep in his chair, head down, breathing slow; once woken he is on his feet in a second. */
+  private updateDoze(g: Person, dt: number) {
+    if (this.waking) this.doze = Math.max(0, this.doze - dt * 1.4);
+    const k = THREE.MathUtils.smoothstep(this.doze, 0, 1);
+    g.play('Idle', 0.5);
+    g.lookAt(null);
+    g.root.position.set(THREE.MathUtils.lerp(GUARD.x, CHAIR.x, k), GUARD.y - 0.44 * k, THREE.MathUtils.lerp(GUARD.z, CHAIR.z, k));
+    g.root.rotation.y = THREE.MathUtils.lerp(Math.PI * 0.86, Math.PI / 2, k);
+    g.update(this.waking ? dt : dt * 0.5);
+    g.root.updateMatrixWorld(true);
+    // bend him round his right-hand axis: thighs forward, shins down, hands on the lap, head on the chest
+    const ry = g.root.rotation.y;
+    const right = new THREE.Vector3(-Math.cos(ry), 0, Math.sin(ry));
+    const breathe = Math.sin(this.time * 1.3) * 0.035;
+    const bend: [string, number][] = [
+      ['Bip01_Spine1', -0.1],
+      ['Bip01_L_Thigh', 1.5],
+      ['Bip01_R_Thigh', 1.5],
+      ['Bip01_L_Calf', -1.5],
+      ['Bip01_R_Calf', -1.5],
+      ['Bip01_L_UpperArm', 0.55],
+      ['Bip01_R_UpperArm', 0.55],
+      ['Bip01_L_Forearm', 0.75],
+      ['Bip01_R_Forearm', 0.75],
+      ['Bip01_Neck', -0.35 + breathe],
+      ['Bip01_Head', -0.45 + breathe],
+    ];
+    const pq = new THREE.Quaternion();
+    const turn = new THREE.Quaternion();
+    for (const [name, a] of bend) {
+      const bone = g.root.getObjectByName(name);
+      if (!bone?.parent) continue;
+      bone.parent.getWorldQuaternion(pq);
+      turn.setFromAxisAngle(right, a * k);
+      bone.quaternion.premultiply(pq.clone().invert().multiply(turn).multiply(pq));
+      bone.updateMatrixWorld(true);
+    }
+    // slow breath out, now and then, when you are near enough to hear it
+    if (!this.waking && (this.snore -= dt) < 0 && this.pos.distanceTo(g.root.position) < 9) {
+      this.snore = 4.2;
+      this.audio.play('breath', { vol: 0.22, rate: 0.72, lowpass: 900 });
+    }
   }
 
   /** The key lies in his palm, then comes to you. */
@@ -1440,9 +1510,9 @@ export class MaktabGame {
   }
 
   /** The girl somewhere in the corridor, gone once you are within `vanish` metres of her. */
-  showGirlAt(x: number, z: number, ry: number, vanish: number, on = true) {
+  showGirlAt(x: number, z: number, ry: number, vanish: number, on = true, y = F2) {
     this.girlHolder.visible = on;
-    this.girlHolder.position.set(x, F2, z);
+    this.girlHolder.position.set(x, y, z);
     this.girlHolder.rotation.y = ry;
     this.girlNear = vanish;
     this.girlT = on ? 0 : -1;
@@ -1507,7 +1577,7 @@ export class MaktabGame {
     const pb = this.player;
     if (!pb) return;
     const b = pb.body;
-    b.root.visible = this.phase === 'playing' || this.phase === 'paused';
+    b.root.visible = (this.phase === 'playing' || this.phase === 'paused') && this.finale !== 'morning';
     b.root.position.set(this.pos.x + Math.sin(this.yaw) * 0.2, this.eyeY, this.pos.z + Math.cos(this.yaw) * 0.2);
     b.root.rotation.y = this.yaw + Math.PI;
     b.play(Math.hypot(this.vx, this.vz) > 0.4 ? 'Walk' : 'Idle', 0.25);
@@ -1694,16 +1764,97 @@ export class MaktabGame {
   }
 
   /** A recorded sound from a place in the school: louder near, from the side it is on. */
-  soundAt(name: Parameters<NavbatchiAudio['play']>[0], x: number, z: number, vol: number, rate = 1, duration?: number, lowpass?: number): void {
+  soundAt(name: Parameters<NavbatchiAudio['play']>[0], x: number, z: number, vol: number, rate = 1, duration?: number, lowpass?: number, offset?: number): void {
     const dx = x - this.pos.x;
     const dz = z - this.pos.z;
     const d = Math.hypot(dx, dz);
     const pan = d > 0.3 ? THREE.MathUtils.clamp((dx * Math.cos(this.yaw) - dz * Math.sin(this.yaw)) / d, -1, 1) * 0.8 : 0;
     const k = Math.max(0.06, 1 - d / 24) ** 1.6;
-    this.audio.play(name, { vol: vol * k, rate, pan, duration, lowpass: lowpass ?? (d > 8 ? 1800 : undefined) });
+    this.audio.play(name, { vol: vol * k, rate, pan, duration, offset, lowpass: lowpass ?? (d > 8 ? 1800 : undefined) });
   }
 
   /** All lights out for a moment, the telephone's lamp too. */
+  /** The girl's model has arrived. */
+  get hasGirl(): boolean {
+    return !!this.girl;
+  }
+
+  /** Somebody is saying something just now. */
+  get speaking(): boolean {
+    return !!this.line || this.ringT >= 0 || this.callStart >= 0;
+  }
+
+  /** The telephone is up in the hand. */
+  get phoneShown(): boolean {
+    return this.phoneUp;
+  }
+
+  /**
+   * What the phone's front camera sees: the corridor behind you in the dark, and her standing in it, a few steps
+   * away. She is put there only for the picture.
+   */
+  snapBehind(): string {
+    const el = this.renderer.domElement;
+    const fx = -Math.sin(this.yaw);
+    const fz = -Math.cos(this.yaw);
+    const was = { visible: this.girlHolder.visible, x: this.girlHolder.position.x, y: this.girlHolder.position.y, z: this.girlHolder.position.z, ry: this.girlHolder.rotation.y };
+    this.girlHolder.visible = true;
+    this.girlHolder.position.set(this.pos.x - fx * 2.3, this.pos.y, this.pos.z - fz * 2.3);
+    this.girlHolder.rotation.y = Math.atan2(fx, fz);
+    this.girl?.update(0);
+    const arm = this.player?.arm.visible ?? false;
+    const body = this.player?.body.root.visible ?? false;
+    if (this.player) this.player.arm.visible = this.player.body.root.visible = false;
+    // the phone's own camera, held a little below the eyes, looking back past your shoulder
+    const c = (this.selfieCam ??= new THREE.PerspectiveCamera(64, 0.75, 0.05, 80));
+    c.rotation.order = 'YXZ';
+    c.rotation.set(0.04, this.yaw + Math.PI, 0);
+    c.position.set(this.pos.x + fx * 0.25, this.eyeY + EYE - 0.15, this.pos.z + fz * 0.25);
+    c.updateMatrixWorld(true);
+    const light = this.torch.intensity;
+    // the glow of the screen, the only light on her
+    this.torch.intensity = 0.55;
+    this.school.cull(c, this.pos, 0);
+    const h = Math.min(el.height, 640);
+    const w = Math.round(h * 0.75);
+    const ratio = this.renderer.getPixelRatio();
+    this.renderer.setViewport(0, 0, w / ratio, h / ratio);
+    this.renderer.render(this.scene, c);
+    const out = document.createElement('canvas');
+    out.width = 300;
+    out.height = 400;
+    const x = out.getContext('2d')!;
+    // a front camera: mirrored, grainy in the dark
+    x.translate(300, 0);
+    x.scale(-1, 1);
+    x.drawImage(el, 0, el.height - h, w, h, 0, 0, 300, 400);
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    const img = x.getImageData(0, 0, 300, 400);
+    for (let i = 0; i < img.data.length; i += 4) {
+      const n = (Math.random() - 0.5) * 26;
+      img.data[i] = Math.max(0, img.data[i] * 1.5 + n);
+      img.data[i + 1] = Math.max(0, img.data[i + 1] * 1.55 + n);
+      img.data[i + 2] = Math.max(0, img.data[i + 2] * 1.75 + n);
+    }
+    x.putImageData(img, 0, 0);
+    const v = x.createRadialGradient(150, 190, 80, 150, 200, 260);
+    v.addColorStop(0, 'rgba(0,0,0,0)');
+    v.addColorStop(1, 'rgba(0,0,0,0.7)');
+    x.fillStyle = v;
+    x.fillRect(0, 0, 300, 400);
+    this.renderer.setViewport(0, 0, el.width / ratio, el.height / ratio);
+    this.torch.intensity = light;
+    this.girlHolder.visible = was.visible;
+    this.girlHolder.position.set(was.x, was.y, was.z);
+    this.girlHolder.rotation.y = was.ry;
+    if (this.player) {
+      this.player.arm.visible = arm;
+      this.player.body.root.visible = body;
+    }
+    this.applyCamera();
+    return out.toDataURL('image/jpeg', 0.8);
+  }
+
   blinkOut(sec: number): void {
     this.blink = Math.max(this.blink, sec);
   }
