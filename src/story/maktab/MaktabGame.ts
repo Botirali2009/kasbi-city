@@ -1440,9 +1440,9 @@ export class MaktabGame {
   }
 
   /** The girl somewhere in the corridor, gone once you are within `vanish` metres of her. */
-  showGirlAt(x: number, z: number, ry: number, vanish: number, on = true) {
+  showGirlAt(x: number, z: number, ry: number, vanish: number, on = true, y = F2) {
     this.girlHolder.visible = on;
-    this.girlHolder.position.set(x, F2, z);
+    this.girlHolder.position.set(x, y, z);
     this.girlHolder.rotation.y = ry;
     this.girlNear = vanish;
     this.girlT = on ? 0 : -1;
@@ -1507,7 +1507,7 @@ export class MaktabGame {
     const pb = this.player;
     if (!pb) return;
     const b = pb.body;
-    b.root.visible = this.phase === 'playing' || this.phase === 'paused';
+    b.root.visible = (this.phase === 'playing' || this.phase === 'paused') && this.finale !== 'morning';
     b.root.position.set(this.pos.x + Math.sin(this.yaw) * 0.2, this.eyeY, this.pos.z + Math.cos(this.yaw) * 0.2);
     b.root.rotation.y = this.yaw + Math.PI;
     b.play(Math.hypot(this.vx, this.vz) > 0.4 ? 'Walk' : 'Idle', 0.25);
@@ -1704,6 +1704,93 @@ export class MaktabGame {
   }
 
   /** All lights out for a moment, the telephone's lamp too. */
+  /** The girl's model has arrived. */
+  get hasGirl(): boolean {
+    return !!this.girl;
+  }
+
+  /** Somebody is saying something just now. */
+  get speaking(): boolean {
+    return !!this.line || this.ringT >= 0 || this.callStart >= 0;
+  }
+
+  /** The telephone is up in the hand. */
+  get phoneShown(): boolean {
+    return this.phoneUp;
+  }
+
+  /**
+   * What the phone's front camera sees: the corridor behind you in the dark, and her standing in it, a few steps
+   * away. She is put there only for the picture.
+   */
+  snapBehind(): string {
+    const c = this.camera;
+    const el = this.renderer.domElement;
+    const fx = -Math.sin(this.yaw);
+    const fz = -Math.cos(this.yaw);
+    const was = { visible: this.girlHolder.visible, x: this.girlHolder.position.x, y: this.girlHolder.position.y, z: this.girlHolder.position.z, ry: this.girlHolder.rotation.y };
+    this.girlHolder.visible = true;
+    this.girlHolder.position.set(this.pos.x - fx * 2.3, this.pos.y, this.pos.z - fz * 2.3);
+    this.girlHolder.rotation.y = Math.atan2(fx, fz);
+    this.girl?.update(0);
+    const arm = this.player?.arm.visible ?? false;
+    const body = this.player?.body.root.visible ?? false;
+    if (this.player) this.player.arm.visible = this.player.body.root.visible = false;
+    const { fov, aspect } = c;
+    const rot = c.rotation.clone();
+    const light = this.torch.intensity;
+    c.rotation.set(0.06, this.yaw + Math.PI, 0);
+    c.position.y -= 0.12;
+    c.fov = 64;
+    c.aspect = 0.75;
+    c.updateProjectionMatrix();
+    c.updateMatrixWorld(true);
+    // the glow of the screen, the only light on her
+    this.torch.intensity = 0.55;
+    this.school.cull(c, this.pos, 0);
+    const h = Math.min(el.height, 640);
+    const w = Math.round(h * 0.75);
+    const ratio = this.renderer.getPixelRatio();
+    this.renderer.setViewport(0, 0, w / ratio, h / ratio);
+    this.renderer.render(this.scene, c);
+    const out = document.createElement('canvas');
+    out.width = 300;
+    out.height = 400;
+    const x = out.getContext('2d')!;
+    // a front camera: mirrored, grainy in the dark
+    x.translate(300, 0);
+    x.scale(-1, 1);
+    x.drawImage(el, 0, el.height - h, w, h, 0, 0, 300, 400);
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    const img = x.getImageData(0, 0, 300, 400);
+    for (let i = 0; i < img.data.length; i += 4) {
+      const n = (Math.random() - 0.5) * 26;
+      img.data[i] = Math.max(0, img.data[i] * 1.5 + n);
+      img.data[i + 1] = Math.max(0, img.data[i + 1] * 1.55 + n);
+      img.data[i + 2] = Math.max(0, img.data[i + 2] * 1.75 + n);
+    }
+    x.putImageData(img, 0, 0);
+    const v = x.createRadialGradient(150, 190, 80, 150, 200, 260);
+    v.addColorStop(0, 'rgba(0,0,0,0)');
+    v.addColorStop(1, 'rgba(0,0,0,0.7)');
+    x.fillStyle = v;
+    x.fillRect(0, 0, 300, 400);
+    this.renderer.setViewport(0, 0, el.width / ratio, el.height / ratio);
+    Object.assign(c, { fov, aspect });
+    c.rotation.copy(rot);
+    c.updateProjectionMatrix();
+    this.torch.intensity = light;
+    this.girlHolder.visible = was.visible;
+    this.girlHolder.position.set(was.x, was.y, was.z);
+    this.girlHolder.rotation.y = was.ry;
+    if (this.player) {
+      this.player.arm.visible = arm;
+      this.player.body.root.visible = body;
+    }
+    this.applyCamera();
+    return out.toDataURL('image/jpeg', 0.8);
+  }
+
   blinkOut(sec: number): void {
     this.blink = Math.max(this.blink, sec);
   }

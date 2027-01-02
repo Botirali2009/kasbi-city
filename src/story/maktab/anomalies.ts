@@ -1,3 +1,4 @@
+import { CREEPY_CANTEEN, CREEPY_CORRIDOR, CREEPY_GYM, CREEPY_HALL, CREEPY_LIBRARY } from './creepy';
 import * as THREE from 'three';
 import { gone, matOf, none, real, spin, thing, tint, type Change, type Level } from './changes';
 import { F2 } from './levels';
@@ -358,6 +359,12 @@ function paintLocker(g: MaktabGame, hex: number | null) {
 export type Room = 'L' | 'Z' | 'O' | 'H' | 'S';
 export type Route = 'K' | Room;
 const ROOM: Record<Room, Change[]> = { L: LIBRARY, Z: HALL, O: CANTEEN, H: YARD, S: GYM };
+CORRIDOR.push(...CREEPY_CORRIDOR);
+LIBRARY.push(...CREEPY_LIBRARY);
+HALL.push(...CREEPY_HALL);
+CANTEEN.push(...CREEPY_CANTEEN);
+GYM.push(...CREEPY_GYM);
+
 export const ALL: Change[] = [...CORRIDOR, ...LIBRARY, ...HALL, ...CANTEEN, ...YARD, ...GYM];
 
 /** Which way the next loop goes. A room is met at its own number; later the open ones come back at random. */
@@ -381,7 +388,10 @@ export function pickChange(seen: string[], count: number, plainStreak: number, r
   if (count === 0) return null;
   // about 7 in 10 corridors are changed, and never more than two plain ones in a row
   if (plainStreak < 2 && rnd() < 0.32) return null;
-  const fresh = (c: Change) => !seen.includes(c.id) && (c.ready?.(g) ?? true);
+  // a creepy one comes at most once in every four changes, so it keeps its weight
+  const lastCreepy = seen.map((id) => id.startsWith('x_')).lastIndexOf(true);
+  const creepyOk = lastCreepy < 0 || seen.length - lastCreepy > 3;
+  const fresh = (c: Change) => !seen.includes(c.id) && (c.ready?.(g) ?? true) && (creepyOk || !c.id.startsWith('x_'));
   const room = route === 'K' ? [] : ROOM[route];
   // the way through a room is long: mostly it is the room that has changed
   const inRoom = room.some(fresh) && rnd() < 0.7;
