@@ -281,7 +281,7 @@ export function buildMainBuilding(gb: GeometryBuilder): void {
     const swBounds: Array<[number, number, RoomKind]> = [
       [-32.7, -22.88, 'class'], // 54.0 m2 (30 students)
       [-22.88, -12.75, 'class'], // 55.7 m2 (30 students)
-      [-12.75, -6.0, 'class'], // 37.1 m2 (15-student language/group room)
+      [-12.75, -6.0, f === 1 ? 'guard' : 'class'], // ground floor: the night guard's room off the lobby; above: 37.1 m2 group rooms
     ];
     ops = [];
     swBounds.forEach(([xa, xb, kind], idx) => {
@@ -469,7 +469,9 @@ export function buildMainBuilding(gb: GeometryBuilder): void {
     (f === 1 ? [9.2, 17.6, 25.0] : [12.75, 22.88]).forEach((px) => {
       gb.wall({ ax: 'z', c: px, a0: 1.7, a1: 7.2, y0: w0, y1: w1, mn: 'intWall', mp: 'intWall' });
     });
-    gb.wall({ ax: 'z', c: -6, a0: 1.7, a1: 7.2, y0: w0, y1: w1, mn: 'intWall', mp: 'corWall' });
+    // on the ground floor the guard's room opens on the lobby, in the corner beside the reception wall
+    gb.wall({ ax: 'z', c: -6, a0: 1.7, a1: 7.2, y0: w0, y1: w1, mn: 'intWall', mp: 'corWall', ops: f === 1 ? [{ a: 1.82, b: 2.68, y0: 0, y1: 2.15, k: 'd', leaf: 1, hinge: 'a' }] : undefined });
+    if (f === 1) gb.plateZ(103, 2.25, -6, -1, y);
     gb.wall({ ax: 'z', c: 6, a0: 1.7, a1: 7.2, y0: w0, y1: w1, mn: 'corWall', mp: 'intWall' });
     gb.wall({ ax: 'z', c: -27, a0: -7.2, a1: -1.5, y0: w0, y1: w1, mn: 'corWall', mp: 'intWall' });
     gb.wall({ ax: 'z', c: 27, a0: -7.2, a1: -1.5, y0: w0, y1: w1, mn: 'intWall', mp: 'corWall' });

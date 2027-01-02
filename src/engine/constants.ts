@@ -19,7 +19,7 @@ export const ROOM_NAMES: Record<number, string> = {
   // 1st floor
   101: 'Matematika',
   102: 'Ona tili',
-  103: 'Xorijiy til',
+  103: 'Qorovulxona',
   113: 'Hamshira xonasi',
   104: 'Kimyo laboratoriyasi',
   105: 'Geografiya',

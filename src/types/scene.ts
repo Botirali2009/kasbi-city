@@ -9,6 +9,7 @@ export type QualityPreset = 'low' | 'medium' | 'high';
 
 export type RoomKind =
   | 'class'
+  | 'guard'
   | 'physics'
   | 'chemistry'
   | 'biology'

@@ -113,6 +113,8 @@ float nStair(vec3 q) {
   return q.z < -1.5 && q.z > -7.6 && ((ax > 26.95 && ax < 32.8) || (q.x > 1.55 && q.x < 6.45)) ? 1.0 : 0.0;
 }
 float nAtrium(vec3 q) { return abs(q.x) < 6.05 && q.z > 1.45 && q.z < 7.3 ? 1.0 : 0.0; }
+// the guard's room off the lobby, ground floor: his desk lamp and the camera screen
+float nGuard(vec3 q) { return q.x > -12.75 && q.x < -6.0 && q.z > 1.6 && q.z < 7.3 && q.y < 4.0 ? 1.0 : 0.0; }
 float nCorridor(vec3 q) {
   if (abs(q.z) < 1.64) return 1.0 - smoothstep(33.0, 41.0, abs(q.x));
   return max(nStair(q) * smoothstep(3.5, 1.6, -q.z), nAtrium(q));
@@ -133,6 +135,7 @@ float nGlow(vec3 q) {
     return 0.0;
   }
   if (nStair(q) > 0.5) return uSconce * uPower;
+  if (nGuard(q) > 0.5) return distance(q, vec3(-10.2, 1.93, 6.08)) < 0.2 ? uAtrium * uPower : 0.0;
   if (nAtrium(q) > 0.5) return 0.0;
   if ((q.x < -33.0 && q.z < 7.4) || (q.x > 33.0 && q.x < 66.0 && q.z < 8.8)) {
     for (int i = 0; i < ${ROOM_LAMPS.length}; i++) {
@@ -239,6 +242,24 @@ const LIGHT = /* glsl */ `
       RE_Direct(nl, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
       bounce += c * 0.5 / (1.0 + (up.x * up.x + up.z * up.z) * 0.16);
     }
+  }
+  if (nGuard(q) > 0.5) {
+    // the desk lamp, low and warm, and the cold glow of the camera screen by the door
+    vec3 to = vec3(-10.2, 1.9, 6.08) - q;
+    float d2 = dot(to, to);
+    vec3 L = to / sqrt(d2);
+    IncidentLight nl;
+    nl.color = vec3(1.0, 0.78, 0.5) * uAtrium * uPower * 1.1 / (d2 + 0.2);
+    nl.direction = (viewMatrix * vec4(L, 0.0)).xyz;
+    nl.visible = true;
+    RE_Direct(nl, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
+    bounce += vec3(1.0, 0.8, 0.56) * uAtrium * uPower * (0.012 + 0.06 / (1.0 + d2 * 0.35));
+    vec3 ts = vec3(-6.3, 2.62, 4.75) - q;
+    float s2 = dot(ts, ts);
+    vec3 S = ts / sqrt(s2);
+    nl.color = vec3(0.55, 0.72, 1.0) * uAtrium * uPower * 0.22 / (s2 + 0.3);
+    nl.direction = (viewMatrix * vec4(S, 0.0)).xyz;
+    RE_Direct(nl, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight);
   }
   if (nAtrium(q) > 0.5 && q.y < 10.8) {
     // one lamp left on over the desk, the rest of the lobby is dark

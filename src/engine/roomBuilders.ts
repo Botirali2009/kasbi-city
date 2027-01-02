@@ -627,6 +627,112 @@ function buildMedicalRoom(gb: GeometryBuilder, r: RoomInfo, y: number): void {
   gb.roomBins.push({ id: `bin-room-${r.id}`, x: r.x1 - 0.32, y, z: r.z0 + 2.38, yaw: -Math.PI * 0.5 });
 }
 
+/**
+ * The night guard's room off the ground-floor lobby: his desk under the window with the logbook, the phone of the
+ * intercom and a lamp, the camera screen on the wall, the board of room keys, a cot for the night, a locker, and a
+ * small table with the kettle. The door from the lobby is in the east wall, the old classroom door to the corridor stays.
+ */
+function buildGuardRoom(gb: GeometryBuilder, r: RoomInfo, y: number): void {
+  addRoomCommonFixtures(gb, r, y, { accentWall: false, projector: false, ac: true, blinds: true });
+  const xc = (r.x0 + r.x1) / 2;
+
+  // worn rug under the desk
+  gb.box(xc - 1.55, y + 0.006, r.z1 - 2.45, xc + 1.05, y + 0.02, r.z1 - 0.35, 'carpet');
+
+  // his desk under the window, facing the room and the door
+  const dx0 = xc - 1.05;
+  const dx1 = xc + 0.95;
+  const dz0 = r.z1 - 1.6;
+  const dz1 = r.z1 - 0.88;
+  const top = y + 0.76;
+  gb.box(dx0, top - 0.04, dz0, dx1, top, dz1, 'desk');
+  gb.box(dx0 + 0.02, y, dz0 + 0.03, dx0 + 0.05, top - 0.04, dz1 - 0.03, 'desk');
+  gb.box(dx1 - 0.48, y, dz0 + 0.03, dx1 - 0.02, top - 0.04, dz1 - 0.03, 'desk'); // drawer pedestal
+  for (const h of [0.2, 0.42, 0.62]) gb.box(dx1 - 0.44, y + h, dz0 + 0.005, dx1 - 0.06, y + h + 0.012, dz0 + 0.02, 'metal');
+  gb.box(dx0 + 0.05, y + 0.18, dz0 + 0.02, dx1 - 0.48, top - 0.06, dz0 + 0.04, 'desk'); // modesty panel
+  gb.addCol(dx0, dz0, dx1, dz1, y, top);
+  // the logbook, open, with a pen
+  gb.box(xc - 0.36, top, dz0 + 0.18, xc + 0.08, top + 0.012, dz0 + 0.48, 'white');
+  gb.box(xc - 0.14, top + 0.012, dz0 + 0.18, xc - 0.136, top + 0.016, dz0 + 0.48, 'chairNavy');
+  gb.box(xc - 0.02, top + 0.012, dz0 + 0.24, xc + 0.11, top + 0.02, dz0 + 0.252, 'chairNavy');
+  // the intercom phone with its handset
+  gb.box(xc + 0.22, top, dz0 + 0.22, xc + 0.44, top + 0.06, dz0 + 0.42, 'cctvDark');
+  gb.box(xc + 0.24, top + 0.06, dz0 + 0.25, xc + 0.29, top + 0.1, dz0 + 0.41, 'chairPlastic');
+  for (let i = 0; i < 3; i++) gb.box(xc + 0.32 + i * 0.035, top + 0.06, dz0 + 0.24, xc + 0.345 + i * 0.035, top + 0.068, dz0 + 0.27, 'amberLed');
+  // desk lamp with a warm shade
+  gb.box(dx0 + 0.16, top, dz1 - 0.3, dx0 + 0.3, top + 0.02, dz1 - 0.16, 'metal');
+  gb.box(dx0 + 0.22, top + 0.02, dz1 - 0.24, dx0 + 0.24, top + 0.4, dz1 - 0.22, 'metal');
+  gb.box(dx0 + 0.13, top + 0.34, dz1 - 0.33, dx0 + 0.33, top + 0.46, dz1 - 0.13, 'lampWarm');
+  // a glass of tea and his torch
+  gb.box(dx1 - 0.3, top, dz0 + 0.2, dx1 - 0.24, top + 0.09, dz0 + 0.26, 'glass');
+  gb.box(dx1 - 0.5, top, dz1 - 0.2, dx1 - 0.24, top + 0.045, dz1 - 0.15, 'cctvDark');
+  // his chair behind it
+  addSwivelChair(gb, xc - 0.1, y, r.z1 - 0.52, 0, -1, 'chairNavy', { executive: true });
+
+  // the camera screen on the wall by the door: four dark views of the school, lit by the story
+  const sx = r.x1 - 0.02;
+  const sz0 = r.z0 + 2.35;
+  const sz1 = r.z0 + 3.75;
+  gb.box(sx - 0.06, y + 1.45, sz0, sx, y + 2.28, sz1, 'cctvDark');
+  gb.box(sx - 0.065, y + 1.5, sz0 + 0.05, sx - 0.06, y + 2.23, sz1 - 0.05, 'screen');
+  gb.box(sx - 0.03, y + 1.82, sz1 - 0.2, sx, y + 1.9, sz1 - 0.1, 'metal');
+
+  // the board of room keys on the corridor wall, a tag of colour under every hook
+  const kz = r.z0 + 0.02;
+  const kx0 = xc - 0.2;
+  const kx1 = xc + 1.0;
+  gb.box(kx0, y + 1.25, kz, kx1, y + 1.95, kz + 0.03, 'desk');
+  const tags = ['chairB', 'chairOrange', 'chairYellow', 'chairG', 'fireRed', 'chairNavy'];
+  for (let row = 0; row < 3; row++)
+    for (let c = 0; c < 6; c++) {
+      if ((row * 6 + c) % 7 === 3) continue; // a few keys are out
+      const hx = kx0 + 0.13 + c * 0.19;
+      const hy = y + 1.82 - row * 0.2;
+      gb.box(hx - 0.006, hy - 0.006, kz + 0.03, hx + 0.006, hy + 0.006, kz + 0.06, 'gold');
+      gb.box(hx - 0.012, hy - 0.075, kz + 0.035, hx + 0.012, hy - 0.01, kz + 0.042, 'gold');
+      gb.box(hx - 0.022, hy - 0.13, kz + 0.036, hx + 0.022, hy - 0.08, kz + 0.044, tags[(row + c) % tags.length]);
+    }
+
+  // a narrow cot for the night along the west wall, blanket folded at the foot
+  const cx0 = r.x0 + 0.08;
+  const cx1 = r.x0 + 0.9;
+  const cz0 = r.z0 + 2.2;
+  const cz1 = r.z0 + 4.15;
+  gb.box(cx0, y + 0.32, cz0, cx1, y + 0.4, cz1, 'metal');
+  for (const [lx, lz] of [[cx0, cz0], [cx1 - 0.04, cz0], [cx0, cz1 - 0.04], [cx1 - 0.04, cz1 - 0.04]]) gb.box(lx, y, lz, lx + 0.04, y + 0.32, lz + 0.04, 'metal');
+  gb.box(cx0 + 0.03, y + 0.4, cz0 + 0.03, cx1 - 0.03, y + 0.5, cz1 - 0.03, 'chairG');
+  gb.box(cx0 + 0.1, y + 0.5, cz1 - 0.5, cx1 - 0.1, y + 0.6, cz1 - 0.12, 'white');
+  gb.box(cx0 + 0.05, y + 0.5, cz0 + 0.06, cx1 - 0.05, y + 0.6, cz0 + 0.5, 'ikatB');
+  gb.addCol(cx0, cz0, cx1, cz1, y, y + 0.6);
+
+  // his locker in the corner by the window
+  gb.box(r.x0 + 0.05, y, r.z1 - 1.35, r.x0 + 0.6, y + 1.9, r.z1 - 0.55, 'lockerGrey');
+  gb.box(r.x0 + 0.6, y + 0.9, r.z1 - 1.0, r.x0 + 0.615, y + 1.05, r.z1 - 0.97, 'metal');
+  gb.addCol(r.x0 + 0.05, r.z1 - 1.35, r.x0 + 0.6, r.z1 - 0.55, y, y + 1.9);
+
+  // small table with the kettle and two glasses
+  const tx0 = r.x0 + 0.1;
+  const tz0 = r.z0 + 4.45;
+  addGroundedTable(gb, tx0, y, tz0, tx0 + 0.6, tz0 + 0.55, 0.7, 'wood');
+  gb.box(tx0 + 0.12, y + 0.7, tz0 + 0.15, tx0 + 0.3, y + 0.92, tz0 + 0.33, 'white');
+  gb.box(tx0 + 0.18, y + 0.92, tz0 + 0.2, tx0 + 0.24, y + 0.95, tz0 + 0.28, 'chairPlastic');
+  gb.box(tx0 + 0.38, y + 0.7, tz0 + 0.12, tx0 + 0.44, y + 0.79, tz0 + 0.18, 'glass');
+  gb.box(tx0 + 0.42, y + 0.7, tz0 + 0.3, tx0 + 0.48, y + 0.79, tz0 + 0.36, 'glass');
+  gb.addCol(tx0, tz0, tx0 + 0.6, tz0 + 0.55, y, y + 0.7);
+
+  // coat rack by the door with his winter jacket
+  const rx = r.x1 - 0.35;
+  const rz = r.z0 + 4.3;
+  gb.box(rx - 0.02, y, rz - 0.02, rx + 0.02, y + 1.78, rz + 0.02, 'metal');
+  gb.box(rx - 0.2, y, rz - 0.02, rx + 0.2, y + 0.03, rz + 0.02, 'metal');
+  gb.box(rx - 0.02, y, rz - 0.2, rx + 0.02, y + 0.03, rz + 0.2, 'metal');
+  gb.box(rx - 0.18, y + 0.95, rz - 0.17, rx + 0.02, y + 1.7, rz + 0.17, 'chairNavy');
+
+  gb.liveClocks.push({ x: r.x0 + 0.015, y: y + 2.3, z: r.z0 + 4.9, nx: 1, nz: 0, radius: 0.18 });
+  gb.plants.push([r.x1 - 0.45, y, r.z1 - 0.5]);
+  gb.roomBins.push({ id: `bin-room-${r.id}`, x: dx1 + 0.3, y, z: r.z1 - 1.2, yaw: 0 });
+}
+
 function buildPsychologistRoom(gb: GeometryBuilder, r: RoomInfo, y: number): void {
   addRoomCommonFixtures(gb, r, y, { accentWall: true, projector: false, ac: true, blinds: true });
   const xc = (r.x0 + r.x1) / 2;
@@ -937,6 +1043,9 @@ export function populateRoomInterior(gb: GeometryBuilder, r: RoomInfo, y: number
       break;
     case 'store':
       buildStoreRoom(gb, r, y);
+      break;
+    case 'guard':
+      buildGuardRoom(gb, r, y);
       break;
     default:
       buildModernClassroom(gb, r, y);

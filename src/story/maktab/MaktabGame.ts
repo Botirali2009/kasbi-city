@@ -56,10 +56,12 @@ const WALK = 2.3;
 const RUN = 3.9;
 const TORCH = 1.5;
 
-/** Ergash aka's place beside the reception desk. */
-const GUARD = new THREE.Vector3(-4.75, F1, 5.75);
-/** His chair behind the counter, turned to it. */
-const CHAIR = new THREE.Vector3(-4.62, F1, 4.71);
+/** Ergash aka's place in his room off the lobby: on his feet at the end of his desk. */
+const GUARD = new THREE.Vector3(-7.95, F1, 6.0);
+/** Which way he looks when nobody is near: at the door from the lobby. */
+const GUARD_RY = Math.atan2(-6.1 - GUARD.x, 2.25 - GUARD.z);
+/** His chair behind the desk, under the window, facing the room. */
+const CHAIR = new THREE.Vector3(-9.45, F1, 6.72);
 
 /** Changes you find by ear. */
 const SOUNDS = new Set(['echo_steps', 'bell_rings', 'l_page_turn', 'z_mic_breath', 'z_applause', 'o_tap_running', 'o_fridge_silent', 'h_sprinkler', 'g_ball_bounce', 'g_whistle']);
@@ -190,6 +192,12 @@ export class MaktabGame {
   private snore = 0;
   private dozeNear = 0;
   private selfieCam: THREE.PerspectiveCamera | null = null;
+  /** The camera screen on the wall of the guard's room: four grey views of the school, drawn when you come near. */
+  private monitorCanvas = Object.assign(document.createElement('canvas'), { width: 640, height: 360 });
+  private monitorMap = Object.assign(new THREE.CanvasTexture(this.monitorCanvas), { colorSpace: THREE.SRGBColorSpace });
+  private monitor = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.73), new THREE.MeshBasicMaterial({ map: this.monitorMap, color: 0x000000, toneMapped: false }));
+  private monitorCam = new THREE.PerspectiveCamera(58, 16 / 9, 0.1, 90);
+  private monitorT = -1;
   // ---- the end of the chapter: the last walk to 202, the room, the morning after
   private finale: 'none' | 'wait' | 'door' | 'morning' = 'none';
   private finT = 0;
@@ -242,6 +250,9 @@ export class MaktabGame {
     this.looseSign.visible = false;
     this.girlHolder.visible = false;
     this.scene.add(this.looseSign, this.girlHolder, this.things.group, this.traces.group, this.extra, this.events.group);
+    this.monitor.position.set(-6.188, F1 + 1.865, 4.75);
+    this.monitor.rotation.y = -Math.PI / 2;
+    this.scene.add(this.monitor);
     this.clocks = new Clocks(this.school.loose, this.scene);
     this.makeChalk();
     this.school.night.patch(this.scene);
@@ -271,7 +282,7 @@ export class MaktabGame {
           torch.visible = false;
           torch.removeFromParent();
           person.root.position.copy(GUARD);
-          person.root.rotation.y = Math.PI / 2;
+          person.root.rotation.y = GUARD_RY;
           this.scene.add(person.root, key);
           this.events.attachBeam(person);
           this.school.night.patch(person.root);
@@ -462,7 +473,7 @@ export class MaktabGame {
     this.inLoop = false;
     this.armed = true;
     this.farX = Infinity;
-    this.place(-1.5, F1, 4.0, 2.0, -0.02);
+    this.place(-8.3, F1, 3.55, Math.atan2(-(GUARD.x + 0.4 - -8.3), -(GUARD.z - 3.55)), -0.04);
     this.school.board.set(0);
     this.showChalk();
     const b = this.school.barriers;
@@ -846,7 +857,8 @@ export class MaktabGame {
       const d = p.distanceTo(this.guard.root.position);
       // a few seconds to see him asleep from the lobby; right up at the desk he wakes at once
       this.dozeNear = d < 4.3 ? this.dozeNear + dt : 0;
-      if (this.doze > 0 && (d < 2.4 || this.dozeNear > 2.8) && !this.waking) {
+      // the front door, opened on the way out, wakes him too; he calls after you from his room
+      if (this.doze > 0 && (d < 2.4 || this.dozeNear > 2.8 || p.z > 7.6) && !this.waking) {
         this.waking = true;
         this.audio.play('creak', { vol: 0.5, rate: 1.2 });
       }
@@ -1200,6 +1212,7 @@ export class MaktabGame {
     this.applyCamera();
     this.updateBody(dt);
     this.updateGuard(dt);
+    this.updateMonitor(dt);
     this.updateKey(dt);
     this.updateGirl(dt);
     this.clocks.update(dt, this.now);
@@ -1424,7 +1437,7 @@ export class MaktabGame {
     const near = far < 4.5 && this.pos.y < F2 - 0.5;
     const cam = this.camera.position;
     g.lookAt(near ? cam : null);
-    const want = near ? Math.atan2(cam.x - g.root.position.x, cam.z - g.root.position.z) : Math.PI * 0.86;
+    const want = near ? Math.atan2(cam.x - g.root.position.x, cam.z - g.root.position.z) : GUARD_RY;
     const d = want - g.root.rotation.y;
     if (this.doze > 0) {
       this.updateDoze(g, dt);
@@ -1434,6 +1447,78 @@ export class MaktabGame {
     g.update(dt);
   }
 
+  /** Redraw the guard's camera screen now and then while you are near enough to see it. */
+  private updateMonitor(dt: number) {
+    // with the power cut the screen goes black too
+    this.monitor.visible = this.school.night.power.value > 0.5;
+    const near = this.pos.y < F1 + 1 && this.pos.x < -1 && this.pos.x > -13 && this.pos.z > 1.2 && this.pos.z < 7.4;
+    if (!near || !this.monitor.visible) {
+      this.monitorT = -1;
+      return;
+    }
+    if (this.monitorT >= 0 && (this.monitorT -= dt) > 0) return;
+    this.monitorT = 12;
+    this.drawMonitor();
+  }
+
+  private drawMonitor() {
+    const el = this.renderer.domElement;
+    const x = this.monitorCanvas.getContext('2d')!;
+    const ratio = this.renderer.getPixelRatio();
+    const w = Math.min(320, Math.floor(el.width / 2));
+    const h = Math.round((w * 9) / 16);
+    const c = this.monitorCam;
+    const light = this.torch.intensity;
+    this.torch.intensity = 0;
+    const views: [number, number, number, number, number, number, string][] = [
+      [28.5, F2 + 2.9, 1.3, 0, F2, 0, 'KAM 1  2-QAVAT'],
+      [5.6, F1 + 3.0, 6.9, -2.5, F1, 2.5, 'KAM 2  VESTIBYUL'],
+      [0, 3.6, 11.5, 0, 0.4, 32, 'KAM 3  DARVOZA'],
+      [-5.2, F1 + 2.9, 1.3, 20, F1, 0, 'KAM 4  1-QAVAT'],
+    ];
+    x.fillStyle = '#000';
+    x.fillRect(0, 0, 640, 360);
+    views.forEach(([px, py, pz, tx, ty, tz, label], i) => {
+      c.position.set(px, py, pz);
+      c.lookAt(tx, ty, tz);
+      c.updateMatrixWorld(true);
+      this.school.cull(c, c.position, 0);
+      this.renderer.setViewport(0, 0, w / ratio, h / ratio);
+      this.renderer.render(this.scene, c);
+      const ox = (i % 2) * 320;
+      const oy = Math.floor(i / 2) * 180;
+      x.drawImage(el, 0, el.height - h, w, h, ox + 2, oy + 2, 316, 176);
+    });
+    this.renderer.setViewport(0, 0, el.width / ratio, el.height / ratio);
+    this.torch.intensity = light;
+    this.school.cull(this.camera, this.pos, 0);
+    // a cheap camera in the dark: grey, a little green, grainy, lifted shadows, and the time in the corner
+    const img = x.getImageData(0, 0, 640, 360);
+    const d = img.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const v = Math.min(255, 18 + (d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11) * 2.1 + (Math.random() - 0.5) * 22);
+      d[i] = v * 0.86;
+      d[i + 1] = v;
+      d[i + 2] = v * 0.9;
+    }
+    x.putImageData(img, 0, 0);
+    x.fillStyle = 'rgba(0,0,0,0.16)';
+    for (let yy = 0; yy < 360; yy += 3) x.fillRect(0, yy, 640, 1);
+    x.font = '600 13px monospace';
+    x.fillStyle = 'rgba(235,245,235,0.85)';
+    views.forEach(([, , , , , , label], i) => {
+      const ox = (i % 2) * 320;
+      const oy = Math.floor(i / 2) * 180;
+      x.fillText(label, ox + 10, oy + 20);
+      x.fillText(`25.05  ${this.clock()}`, ox + 196, oy + 170);
+    });
+    x.fillStyle = '#000';
+    x.fillRect(318, 0, 4, 360);
+    x.fillRect(0, 178, 640, 4);
+    this.monitorMap.needsUpdate = true;
+    this.monitor.material.color.setHex(0xffffff);
+  }
+
   /** Asleep in his chair, head down, breathing slow; once woken he is on his feet in a second. */
   private updateDoze(g: Person, dt: number) {
     if (this.waking) this.doze = Math.max(0, this.doze - dt * 1.4);
@@ -1441,7 +1526,7 @@ export class MaktabGame {
     g.play('Idle', 0.5);
     g.lookAt(null);
     g.root.position.set(THREE.MathUtils.lerp(GUARD.x, CHAIR.x, k), GUARD.y - 0.44 * k, THREE.MathUtils.lerp(GUARD.z, CHAIR.z, k));
-    g.root.rotation.y = THREE.MathUtils.lerp(Math.PI * 0.86, Math.PI / 2, k);
+    g.root.rotation.y = THREE.MathUtils.lerp(GUARD_RY, Math.PI, k);
     g.update(this.waking ? dt : dt * 0.5);
     g.root.updateMatrixWorld(true);
     // bend him round his right-hand axis: thighs forward, shins down, hands on the lap, head on the chest
@@ -1757,7 +1842,7 @@ export class MaktabGame {
     const g = this.guard;
     if (!g) return;
     g.root.position.copy(GUARD);
-    g.root.rotation.y = Math.PI / 2;
+    g.root.rotation.y = GUARD_RY;
     g.lookAt(null);
     g.talking = false;
     g.play('Idle', 0.01);

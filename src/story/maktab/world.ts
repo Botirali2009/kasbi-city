@@ -216,6 +216,12 @@ export class NightSchool {
     cars?.parent?.remove(cars);
     const lab = interactables.doorAt(7.1, F2, 1.6);
     if (lab) lab.open = true;
+    // Ergash aka's room: open to the lobby, its old door to the ground-floor corridor shut and not to be passed
+    const guardRoom = interactables.doorAt(-6, F1, 2.25);
+    if (guardRoom) guardRoom.open = true;
+    const guardBack = interactables.doorAt(-11.65, F1, 1.6);
+    if (guardBack) guardBack.open = false;
+    this.walker.blockers.push([-12.4, 1.45, -10.9, 1.8, F1, F1 + 2.2]);
     // its benches can be walked round, not through
     for (const x of [8.65, 10.6]) for (const z of [3.25, 5.65]) this.walker.blockers.push([x, z - 0.9, x + 0.78, z + 0.9, F2, F2 + 1]);
     this.walker.blockers.push([12.1, 1.7, 12.65, 7.2, F2, F2 + 2.2]);

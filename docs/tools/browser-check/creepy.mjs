@@ -50,7 +50,7 @@ const cases = [
   ['x_ball_roll', 'S', [56, F1, -4, Math.atan2(-8.2, 10), -0.2], 1.4, [Math.atan2(-8.2, 10), -0.5, 3]],
   ['x_tap_whisper', 'O', [-42, F1, -18.5, Math.atan2(1.4, 1), -0.1], 3],
 ];
-for (const [id, route, [x, y, z, yaw, pitch], sec, again] of cases) {
+for (const [id, route, [x, y, z, yaw, pitch], sec, again] of process.argv[4] === 'all' ? cases : []) {
   const info = await p.evaluate(([id, route, x, y, z, yaw, pitch, sec]) => {
     const g = window.__km;
     g.setRoute(route);
@@ -93,24 +93,32 @@ for (const [id, route, [x, y, z, yaw, pitch], sec, again] of cases) {
   });
   fs.writeFileSync(`${OUT}/creepy-selfie-picture.jpg`, Buffer.from(url.split(',')[1], 'base64'));
 }
-// the guard asleep in his chair, and woken
-for (const [name, from, wake] of [['asleep', [-1.2, F1, 4.4, Math.PI / 2 + 0.05, -0.18], false], ['asleep-side', [-4.2, F1, 2.5, Math.atan2(0.42, -2.21), -0.22], false], ['asleep-back', [-6.4, F1, 3.2, Math.atan2(-1.78, -1.51), -0.28], false], ['woken', [-2.4, F1, 4.6, Math.PI / 2, -0.1], true]]) {
-  console.log('guard', name, await p.evaluate(([from, wake]) => {
+// the guard's room off the lobby: from the lobby, inside, its camera screen, him asleep and woken
+const look = (fx, fz, tx, tz) => Math.atan2(-(tx - fx), -(tz - fz));
+for (const [name, [x, z, tx, tz, pitch], doze, wake] of [
+  ['room-door', [-1.8, 3.4, -6, 2.25, -0.05], 0, false],
+  ['room-inside', [-8.3, 3.55, -7.6, 6.0, -0.06], 0, false],
+  ['room-monitor', [-8.6, 4.75, -6.1, 4.75, 0.02], 0, false],
+  ['room-west', [-7.0, 6.5, -12.6, 3.2, -0.18], 0, false],
+  ['asleep', [-8.2, 3.9, -9.45, 6.7, -0.2], 1, false],
+  ['woken', [-8.2, 3.9, -8.2, 6.0, -0.08], 1, true],
+]) {
+  console.log('guard', name, await p.evaluate(([x, z, yaw, pitch, doze, wake]) => {
     const g = window.__km;
     g.setRoute('H');
-    g.doze = 1;
+    g.doze = doze;
     g.waking = wake;
-    const [x, y, z, yaw, pitch] = from;
     for (let t = 0; t < (wake ? 2.5 : 1); t += 1 / 30) {
-      g.debugView(x, y, z, yaw, pitch);
-      g.eyeY = y;
+      g.debugView(x, 0.75, z, yaw, pitch);
+      g.eyeY = 0.75;
       g.updateGuard(1 / 30);
       g.school.cull(g.camera, g.pos, 1 / 30);
       g.applyCamera();
     }
+    g.drawMonitor();
     g.renderer.render(g.scene, g.camera);
-    return `doze=${g.doze.toFixed(2)} guard at ${g.guard?.root.position.toArray().map((v) => v.toFixed(2))}`;
-  }, [from, wake]));
-  await p.screenshot({ path: `${OUT}/creepy-guard-${name}.jpg`, quality: 80 });
+    return `doze=${g.doze.toFixed(2)} guard at ${g.guard?.root.position.toArray().map((v) => v.toFixed(2))} visible=${g.guard?.root.visible}`;
+  }, [x, z, look(x, z, tx, tz), pitch, doze, wake]));
+  await p.screenshot({ path: `${OUT}/guard-${name}.jpg`, quality: 80 });
 }
 await b.close();
