@@ -134,6 +134,14 @@ function sentence(lines: string[]): { pts: [number, number][]; len: number }[] {
  * The interactive board of 203 wakes up by itself in the dark: the blank page of its pen programme, and then a hand
  * nobody holds writes on it, stroke by stroke. It glows, so the room and the doorway take its cold light.
  */
+/** The four marker strokes in pen.mp3, in seconds. */
+const PEN: [number, number][] = [
+  [0.05, 1.28],
+  [1.37, 3.24],
+  [3.33, 4.58],
+  [4.67, 6.1],
+];
+
 class BoardWriting {
   readonly group = new THREE.Group();
   private ctx: CanvasRenderingContext2D;
@@ -603,8 +611,11 @@ export class Events {
     const started = k > 0 ? this.writing.draw(k) : 0;
     while (this.cStroke < started) {
       this.cStroke++;
-      // the squeak comes from the back of the room, not from the board
-      game.soundAt('creak', -7.2, 6.4, 0.32 + Math.random() * 0.12, 2.5 + Math.random() * 0.5, 0.22 + Math.random() * 0.16, 5200);
+      // a marker squeaking on the board, a short piece of one of its four strokes each time;
+      // it comes from the back of the room, not from the board
+      const [a, b] = PEN[Math.floor(Math.random() * PEN.length)];
+      const len = 0.2 + Math.random() * 0.25;
+      game.soundAt('pen', -7.2, 6.4, 0.55 + Math.random() * 0.15, 0.94 + Math.random() * 0.12, len, undefined, a + Math.random() * Math.max(0, b - a - len));
     }
     if (k >= 1) {
       this.cT = -1;

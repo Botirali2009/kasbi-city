@@ -1764,13 +1764,13 @@ export class MaktabGame {
   }
 
   /** A recorded sound from a place in the school: louder near, from the side it is on. */
-  soundAt(name: Parameters<NavbatchiAudio['play']>[0], x: number, z: number, vol: number, rate = 1, duration?: number, lowpass?: number): void {
+  soundAt(name: Parameters<NavbatchiAudio['play']>[0], x: number, z: number, vol: number, rate = 1, duration?: number, lowpass?: number, offset?: number): void {
     const dx = x - this.pos.x;
     const dz = z - this.pos.z;
     const d = Math.hypot(dx, dz);
     const pan = d > 0.3 ? THREE.MathUtils.clamp((dx * Math.cos(this.yaw) - dz * Math.sin(this.yaw)) / d, -1, 1) * 0.8 : 0;
     const k = Math.max(0.06, 1 - d / 24) ** 1.6;
-    this.audio.play(name, { vol: vol * k, rate, pan, duration, lowpass: lowpass ?? (d > 8 ? 1800 : undefined) });
+    this.audio.play(name, { vol: vol * k, rate, pan, duration, offset, lowpass: lowpass ?? (d > 8 ? 1800 : undefined) });
   }
 
   /** All lights out for a moment, the telephone's lamp too. */
